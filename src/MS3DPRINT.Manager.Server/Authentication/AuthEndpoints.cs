@@ -12,6 +12,7 @@ public static class AuthEndpoints
         group.MapPost("/login", Login).RequireRateLimiting("login");
         group.MapGet("/session", () => Results.Ok(new SessionResponse(true))).RequireAuthorization();
         group.MapPost("/logout", Logout).RequireAuthorization();
+        group.MapPost("/logout-all", LogoutAll).RequireAuthorization();
     }
 
     private static async Task<IResult> Login(LoginRequest request, HttpContext context, IAntiforgery antiforgery, SessionStore sessions, TimeProvider clock)
@@ -36,6 +37,15 @@ public static class AuthEndpoints
         if (context.User.FindFirst("transport")?.Value == "cookie" && !await CheckCsrf(context, antiforgery))
             return Results.BadRequest();
         sessions.Revoke((string)context.Items[SessionAuthenticationHandler.TokenItem]!);
+        context.Response.Cookies.Delete(SessionAuthenticationHandler.CookieName, Cookie(null));
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> LogoutAll(HttpContext context, IAntiforgery antiforgery, SessionStore sessions)
+    {
+        if (context.User.FindFirst("transport")?.Value == "cookie" && !await CheckCsrf(context, antiforgery))
+            return Results.BadRequest();
+        sessions.RevokeAll();
         context.Response.Cookies.Delete(SessionAuthenticationHandler.CookieName, Cookie(null));
         return Results.NoContent();
     }

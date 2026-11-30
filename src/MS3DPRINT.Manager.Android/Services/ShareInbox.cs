@@ -30,8 +30,11 @@ public static class ShareInbox
             if (input is null) { Failure = "Le fichier partagé n’a pas pu être ouvert."; }
             else
             {
+                // Read no further than the limit: a huge shared file must not fill the phone's memory before being refused.
                 using var memory = new MemoryStream();
-                input.CopyTo(memory);
+                var buffer = new byte[81920];
+                int read;
+                while (memory.Length <= MaxBytes && (read = input.Read(buffer, 0, buffer.Length)) > 0) memory.Write(buffer, 0, read);
                 if (memory.Length == 0) Failure = "Le fichier partagé est vide.";
                 else if (memory.Length > MaxBytes) Failure = "Le fichier partagé est trop volumineux (25 Mo maximum).";
                 else Pending = (memory.ToArray(), DisplayName(activity, uri));

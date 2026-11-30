@@ -106,7 +106,15 @@ function renderDownloads() {
 }
 function render() {
   const detail = state.project || state.client;
-  document.querySelectorAll("[data-view]").forEach(node => { const active = node.dataset.view === state.view; node.classList.toggle("active", active); if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current"); });
+  $("logout-all-button").addEventListener("click", async () => {
+  // A lost or stolen PC keeps its session for 30 days: this closes them all, this browser included.
+  if (!window.confirm("Déconnecter tous les appareils ?
+
+Tous les PC, téléphones et navigateurs connectés devront se reconnecter avec le mot de passe. Aucune donnée n’est supprimée.")) return;
+  try { await csrf(); await api("/api/v1/auth/logout-all", { method: "POST", headers: { "X-CSRF-TOKEN": state.csrf } }); state.clients = []; state.projects = []; state.client = state.project = null; showLogin(); }
+  catch (error) { message($("global-error"), error.message); }
+});
+document.querySelectorAll("[data-view]").forEach(node => { const active = node.dataset.view === state.view; node.classList.toggle("active", active); if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current"); });
   $("project-count").textContent = state.projects.length; $("client-count").textContent = state.clients.length;
   const downloads = state.view === "downloads";
   $("downloads-section").hidden = !downloads;

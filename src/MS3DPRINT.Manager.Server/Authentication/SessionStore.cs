@@ -96,6 +96,15 @@ public sealed class SessionStore
         command.ExecuteNonQuery();
     }
 
+    /// <summary>Every device signed out: for a lost or stolen device, whose session would otherwise last its 30 days.</summary>
+    public void RevokeAll()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM sessions";
+        command.ExecuteNonQuery();
+    }
+
     private SqliteConnection Open()
     {
         WorkspacePathSafety.EnsureNoLinks(_path);

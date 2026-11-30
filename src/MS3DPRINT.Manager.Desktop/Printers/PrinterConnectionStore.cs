@@ -7,8 +7,8 @@ public sealed record PrinterConnection(string Host, string Serial, string Access
 
 /// <summary>
 /// Kept on this PC only, not in the workspace: the address is only valid on this network and the access code must not
-/// be synced to the server or other devices.
-/// shortcut: the access code is stored in clear in the user's profile, encrypt it (DPAPI / libsecret) if that becomes a concern.
+/// be synced to the server or other devices. The access code gives full control of the printer on the local network: the file
+/// is encrypted with the user's account where the system allows it (<see cref="MS3DPRINT.Manager.Core.Storage.LocalProtection"/>).
 /// </summary>
 public sealed class PrinterConnectionStore(string path)
 {
@@ -21,12 +21,13 @@ public sealed class PrinterConnectionStore(string path)
         var all = Load();
         if (connection is null) all.Remove(printerId); else all[printerId] = connection;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(all));
+        File.WriteAllBytes(path, MS3DPRINT.Manager.Core.Storage.LocalProtection.Seal(JsonSerializer.SerializeToUtf8Bytes(all)));
     }
 
     private Dictionary<Guid, PrinterConnection> Load()
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<Guid, PrinterConnection>>(File.ReadAllText(path)) ?? [] : []; }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { return []; }
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<Guid, PrinterConnection>>(MS3DPRINT.Manager.Core.Storage.LocalProtection.Open(File.ReadAllBytes(path))) ?? [] : []; }
+        // InvalidDataException: encrypted by another Windows account; the codes are entered again on this one.
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { return []; }
     }
 }

@@ -75,6 +75,9 @@ Créer un projet séparé pour le compagnon. Ne modifier aucune ressource de
    Ne pas renseigner une plage réseau entière et ne pas activer
    `ASPNETCORE_FORWARDEDHEADERS_ENABLED`. Sans proxy explicitement connu, les
    requêtes HTTP autres que `/health` sont refusées, même avec un faux en-tête HTTPS.
+   Depuis la 1.0.43, une requête portant `X-Forwarded-For` sans proxy déclaré est
+   aussi refusée (421) : derrière un proxy oublié, tout le monde partagerait son
+   adresse et la limite de connexion permettrait de bloquer le propriétaire.
 4. Configurer `https://ms3dforge.fr` avec le certificat du proxy, sans publication
    directe du port 8080 sur Internet. Vérifier DNS et certificat. Contrôle de santé :
    `GET /health`, réponse 200 minimale. Une liste privée sans session renvoie 401.

@@ -40,8 +40,8 @@ internal static class Program
         if (ocr.IsAvailable) MS3DPRINT.Manager.Core.Recognition.DocumentReader.Ocr = ocr;
         MS3DPRINT.Manager.Core.Recognition.DocumentReader.Rasterizer = new MS3DPRINT.Manager.Windows.WindowsPdfRasterizer();
         DesktopApplication.RemoteSessionStoreFactory = () => new MS3DPRINT.Manager.Windows.Remote.WindowsRemoteSessionStore();
-        MS3DPRINT.Manager.Core.Remote.RemoteWorkspaceCache.Protect = MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect;
-        MS3DPRINT.Manager.Core.Remote.RemoteWorkspaceCache.Unprotect = MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect;
+        MS3DPRINT.Manager.Core.Storage.LocalProtection.Protect = MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect;
+        MS3DPRINT.Manager.Core.Storage.LocalProtection.Unprotect = MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect;
         DesktopApplication.ReduceMotion = !ClientAreaAnimationsEnabled();
         ConfigureUpdates();
         DesktopApplication.BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

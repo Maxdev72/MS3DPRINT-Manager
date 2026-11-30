@@ -81,4 +81,21 @@ public sealed class AuthenticationTests
         browser.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         browser.DefaultRequestHeaders.Add("X-CSRF-TOKEN", json.GetProperty("requestToken").GetString());
     }
+
+    [Fact]
+    public async Task Signing_out_every_device_closes_the_other_sessions_too()
+    {
+        // A lost PC keeps its session for 30 days unless every session can be closed from another device.
+        using var host = new ServerFixture();
+        using var lost = await host.AuthenticatedClient();
+        using var here = host.Browser();
+        here.DefaultRequestHeaders.Add("X-MS3DFORGE-Client", "native");
+        var login = await here.PostAsJsonAsync("/api/v1/auth/login", new { name = "owner", password = host.Password });
+        here.DefaultRequestHeaders.Authorization = new("Bearer", (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await lost.GetAsync("/api/v1/auth/session")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await here.PostAsync("/api/v1/auth/logout-all", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await lost.GetAsync("/api/v1/auth/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await here.GetAsync("/api/v1/auth/session")).StatusCode);
+    }
 }

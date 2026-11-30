@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Version 1.0.44 — 30 novembre 2026
+
+- Sécurité : les codes d’accès des imprimantes Bambu sont chiffrés avec votre compte Windows.
+- Site : bouton « Déconnecter tous les appareils » pour fermer toutes les sessions (PC, téléphone, navigateur) en cas de perte ou de vol.
+- Application Android : un fichier partagé trop volumineux est refusé sans saturer la mémoire du téléphone.
+
 ## Version 1.0.43 — 30 novembre 2026
 
 - Fiabilité : après une erreur imprévue du logiciel, il propose de redémarrer pour repartir des données enregistrées ; une erreur de fichier ou d’accès reste un simple message.
