@@ -45,6 +45,10 @@
       <SolidColorBrush x:Key="DangerBrush" Color="#F57F7F" />
       <SolidColorBrush x:Key="DangerSoftBrush" Color="#3A1A1F" />
       <!-- Native dropdowns, including their separate popup host, share the app palette. -->
+      <StaticResource x:Key="FlyoutPresenterBackground" ResourceKey="SurfaceBrush" />
+      <StaticResource x:Key="FlyoutBorderThemeBrush" ResourceKey="BorderBrush" />
+      <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceBrush" />
+      <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="BorderBrush" />
       <StaticResource x:Key="ComboBoxDropDownBackground" ResourceKey="SurfaceBrush" />
       <StaticResource x:Key="ComboBoxDropDownBorderBrush" ResourceKey="BorderBrush" />
       <StaticResource x:Key="AutoCompleteBoxSuggestionsListBackground" ResourceKey="RaisedSurfaceBrush" />

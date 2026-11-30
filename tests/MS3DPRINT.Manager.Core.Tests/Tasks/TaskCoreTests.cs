@@ -172,11 +172,12 @@ public sealed class TaskCoreTests : IDisposable
         var tasks = new[] { Task("Imprimer", Monday), Task("Livrer", Monday.AddDays(3)), Task("Sans date", null) };
         var shown = TaskViews.ByProject(tasks, Monday).Projects.Single().Tasks;
 
-        var changes = TaskViews.Move(shown, shown[2].Id, -1);
-        var moved = tasks.Select(t => changes.Any(c => c.Id == t.Id) ? t with { Order = changes.First(c => c.Id == t.Id).Order } : t).ToArray();
+        WorkTask[] Apply(IReadOnlyList<(Guid Id, double Order)> changes) => tasks.Select(t => changes.Any(c => c.Id == t.Id) ? t with { Order = changes.First(c => c.Id == t.Id).Order } : t).ToArray();
+        string[] Titles(WorkTask[] all) => TaskViews.ByProject(all, Monday).Projects.Single().Tasks.Select(t => t.Title).ToArray();
 
-        Assert.Equal(["Imprimer", "Sans date", "Livrer"], TaskViews.ByProject(moved, Monday).Projects.Single().Tasks.Select(t => t.Title));
-        Assert.Empty(TaskViews.Move(shown, shown[0].Id, -1)); // already first
-        Assert.Empty(TaskViews.Move(shown, shown[2].Id, 1)); // already last
+        Assert.Equal(["Imprimer", "Sans date", "Livrer"], Titles(Apply(TaskViews.Move(shown, shown[2].Id, 1))));
+        Assert.Equal(["Sans date", "Imprimer", "Livrer"], Titles(Apply(TaskViews.Move(shown, shown[2].Id, 0)))); // dragged to the top
+        Assert.Empty(TaskViews.Move(shown, shown[0].Id, 0)); // already there
+        Assert.Empty(TaskViews.Move(shown, shown[2].Id, 3)); // past the end
     }
 }

@@ -40,12 +40,12 @@ public sealed partial class EstimateUiTests
     }
 
     private static Button RowButton(MainWindow owner, string name) => Named<Button>(TaskListOf(owner), name);
-    private static TextBox PickerSearch(Button owner) => (TextBox)((StackPanel)((Flyout)owner.Flyout!).Content!).Children[0];
-    private static string[] PickerChoices(Button owner) => ((StackPanel)((StackPanel)((Flyout)owner.Flyout!).Content!).Children[2]).Children
+    private static TextBox PickerSearch(Button owner) => ((StackPanel)((Flyout)owner.Flyout!).Content!).Children.OfType<TextBox>().Single();
+    private static string[] PickerChoices(Button owner) => ((StackPanel)((StackPanel)((Flyout)owner.Flyout!).Content!).Children.OfType<ScrollViewer>().Single().Content!).Children
         .Select(c => AutomationProperties.GetName(c)!).ToArray();
 
     [Fact]
-    public Task Project_picker_offers_recent_projects_then_searches_reference_name_and_client() => Run(async () =>
+    public Task Project_picker_lists_every_project_recent_first_then_searches_reference_name_and_client() => Run(async () =>
     {
         var clients = new WorkspaceClientCreator();
         clients.CreateIndividual(_root, "Fabrice", "Romby", "FR");
@@ -61,21 +61,23 @@ public sealed partial class EstimateUiTests
         try
         {
             var add = owner.FindControl<Button>("NewTaskProjectButton")!;
-            // Nothing typed: the recent projects only (the one with a task first), then « Aucun projet ».
+            // Nothing typed: every project (the one with a task first), then « Aucun projet ».
             var recent = PickerChoices(add);
-            Assert.Equal(TaskProjectPicker.Recent + 1, recent.Length);
+            Assert.Equal(12 + 1, recent.Length);
             Assert.Contains("Coque téléphone", recent[0]);
             Assert.Equal("Projet : Aucun projet", recent[^1]);
+            add.Flyout!.ShowAt(add); Settle(owner); CaptureDraftUi(owner, "tasks-project-picker"); add.Flyout.Hide();
 
             var search = PickerSearch(add);
             search.Text = "support"; Settle(owner);
-            Assert.Equal(TaskProjectPicker.Matches + 1, PickerChoices(add).Length); // capped, still short with 200 projects
+            Assert.Equal(11 + 1, PickerChoices(add).Length); // every match, the list scrolls
             search.Text = "ecrin"; Settle(owner); // the client's name, without its accent
             Assert.Contains("Coque téléphone", Assert.Single(PickerChoices(add).SkipLast(1)));
 
-            // The filter only offers projects that still have something to do.
+            // The filter offers every project too, the one with tasks first.
             var filter = owner.FindControl<Button>("TaskProjectFilterButton")!;
-            Assert.Contains("Coque téléphone · Paul Ecrin", Assert.Single(PickerChoices(filter).SkipLast(1))); // the name and the client, not a bare code
+            Assert.Contains("Coque téléphone · Paul Ecrin", PickerChoices(filter)[0]); // the name and the client, not a bare code
+            Assert.Equal(12 + 1, PickerChoices(filter).Length);
             var filterSearch = PickerSearch(filter);
             filterSearch.Text = "coque";
             Press(filterSearch, Key.Enter);

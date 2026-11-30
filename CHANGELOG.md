@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## Version 1.0.49 — 30 novembre 2026
+
+- Tâches : une poignée en début de ligne permet de glisser une tâche à sa place (↑ ↓ au clavier).
+- Tâches : le choix du projet liste tous les projets en cours, avec le client, la référence et les tâches restantes.
+- Tâches : « Archiver le projet » apparaît quand toutes ses tâches sont faites.
+- Tâches : survol, déplacement et nouvelle tâche s’animent en douceur.
+- Thème : les menus déroulants reprennent les couleurs du logiciel.
+
 ## Version 1.0.48 — 30 novembre 2026
 
 - Surveillance : les textes, icônes et la caméra grandissent avec la taille des cartes, en proportion.

@@ -81,16 +81,17 @@ public static class TaskViews
     }
 
     /// <summary>
-    /// Moves a task one place up (-1) or down (+1) among the tasks of its project as shown: the block is renumbered so ties
-    /// never block a move. Returns only the tasks whose order changes (empty at either end).
+    /// Moves a task to the place <paramref name="target"/> among the tasks of its project as shown (dragged, or one step with
+    /// the keyboard): the block is renumbered so ties never block a move. Returns only the tasks whose order changes.
     /// </summary>
-    public static IReadOnlyList<(Guid Id, double Order)> Move(IReadOnlyList<WorkTask> shown, Guid id, int direction)
+    public static IReadOnlyList<(Guid Id, double Order)> Move(IReadOnlyList<WorkTask> shown, Guid id, int target)
     {
         var items = shown.ToList();
         var index = items.FindIndex(t => t.Id == id);
-        var target = index + direction;
-        if (index < 0 || direction is not (-1 or 1) || target < 0 || target >= items.Count) return [];
-        (items[index], items[target]) = (items[target], items[index]);
+        if (index < 0 || target < 0 || target >= items.Count || target == index) return [];
+        var task = items[index];
+        items.RemoveAt(index);
+        items.Insert(target, task);
         return items.Select((t, i) => (t, i)).Where(c => c.t.Order != c.i).Select(c => (c.t.Id, (double)c.i)).ToArray();
     }
 

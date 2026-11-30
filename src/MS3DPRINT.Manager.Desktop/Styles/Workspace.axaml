@@ -257,8 +257,42 @@
   <Style Selector="Border.task-project"><Setter Property="Background" Value="{DynamicResource RaisedSurfaceBrush}" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="8,12,12,12" /><Setter Property="BorderThickness" Value="6,0,0,0" /><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></Style>
   <Style Selector="Border.task-project.late"><Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" /></Style>
   <Style Selector="Border.task-add"><Setter Property="Background" Value="{DynamicResource RaisedSurfaceBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="12,4" /></Style>
-  <Style Selector="Border.task-row.highlight"><Setter Property="Background" Value="{DynamicResource RaisedSurfaceBrush}" /><Setter Property="CornerRadius" Value="6" /></Style>
-  <Style Selector="Border.task-row Button.task-quiet"><Setter Property="Opacity" Value="0.35" /></Style>
+  <!-- Task lines: a soft hover, the others slide aside while one is dragged, a new line fades in. -->
+  <Style Selector="Border.task-row">
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+        <BrushTransition Property="Background" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.task-row:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
+  <Style Selector="Border.task-row.dragging">
+    <Setter Property="Background" Value="{DynamicResource RaisedSurfaceBrush}" />
+    <Setter Property="BoxShadow" Value="0 8 24 0 #66000000" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <!-- The dragged line follows the pointer at once; only the others glide. -->
+    <Setter Property="Transitions"><Transitions /></Setter>
+  </Style>
+  <Style Selector="Border.task-row.highlight">
+    <Setter Property="Background" Value="{DynamicResource RaisedSurfaceBrush}" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.45" Easing="CubicEaseOut" FillMode="Forward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Border.task-grip"><Setter Property="Opacity" Value="0.35" /><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12" /></Transitions></Setter></Style>
+  <Style Selector="Border.task-row:pointerover Border.task-grip, Border.task-grip:focus-visible, Border.task-row.dragging Border.task-grip"><Setter Property="Opacity" Value="1" /></Style>
+  <Style Selector="Border.task-grip:focus-visible"><Setter Property="Background" Value="{DynamicResource CyanSoftBrush}" /></Style>
+  <Style Selector="Border.task-grip Path.icon"><Setter Property="Stroke" Value="{DynamicResource AccentBrush}" /></Style>
+  <Style Selector="Border.task-project"><Setter Property="Transitions"><Transitions><BrushTransition Property="BorderBrush" Duration="0:0:0.15" /></Transitions></Setter></Style>
+  <Style Selector="Border.task-project:pointerover"><Setter Property="BorderBrush" Value="{DynamicResource FocusBorderBrush}" /></Style>
+  <Style Selector="Border.task-row Button.task-quiet"><Setter Property="Opacity" Value="0.35" /><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12" /></Transitions></Setter></Style>
   <Style Selector="Border.task-row:pointerover Button.task-quiet, Border.task-row Button.task-quiet:focus-visible"><Setter Property="Opacity" Value="1" /></Style>
   <Style Selector="Border.task-chip"><Setter Property="Background" Value="{DynamicResource RaisedSurfaceBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="10" /><Setter Property="Padding" Value="12,4" /></Style>
   <Style Selector="Button.task-group"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="4,4" /></Style>

@@ -84,21 +84,30 @@ public partial class MainWindow
     private ProjectSummary? TaskProject(Guid? id) => id is null ? null : _taskProjects.FirstOrDefault(p => p.Profile!.Id == id);
 
     /// <summary>
-    /// The project picker of the page (adding, filter, each task): a search box, the recent projects when nothing is typed,
-    /// up to 8 matches otherwise, and the « none » choice. Enter takes the first match.
+    /// The project picker of the page (adding, filter, each task): what the choice does, a search box, every active project
+    /// (recently used first) in a scrolling list — its name, its client and reference, its tasks left — then the « none » choice.
+    /// Enter takes the first match.
     /// </summary>
-    private Flyout ProjectPicker(Guid? current, string none, bool withOpenTasks, Func<Guid?, Task> apply)
+    private Flyout ProjectPicker(Guid? current, string purpose, string none, Func<Guid?, Task> apply)
     {
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-        var search = new TextBox { PlaceholderText = "Chercher un projet, un client…" };
+        var search = new TextBox { PlaceholderText = "Chercher un projet, un client, une référence…" };
         AutomationProperties.SetName(search, "Chercher un projet");
         var heading = new TextBlock { Classes = { "caption" } };
-        var results = new StackPanel { Spacing = 4 };
-        Button Choice(Guid? id, string label)
+        var results = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 12, 0) }; // room for the scroll bar
+        Button Choice(Guid? id, string name, string? detail, int open)
         {
-            var button = new Button { Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis }, Classes = { "filter-chip" },
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+            var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis } } };
+            if (detail is not null) text.Children.Add(new TextBlock { Text = detail, Classes = { "caption" }, TextTrimming = TextTrimming.CharacterEllipsis });
+            var side = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            if (open > 0) side.Children.Add(new TextBlock { Text = open == 1 ? "1 à faire" : $"{open} à faire", Classes = { "caption" }, VerticalAlignment = VerticalAlignment.Center });
+            if (id == current) side.Children.Add(Icons.Glyph("IconCheck", 16));
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12, Children = { text } };
+            Grid.SetColumn(side, 1); grid.Children.Add(side);
+            var button = new Button { Content = grid, Classes = { "filter-chip", "project-choice" }, Padding = new Thickness(12, 8),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             button.Classes.Set("selected", id == current);
+            var label = detail is null ? name : $"{name} · {detail}";
             AutomationProperties.SetName(button, "Projet : " + label);
             ToolTip.SetTip(button, label);
             button.Click += async (_, _) => { flyout.Hide(); await apply(id); };
@@ -107,12 +116,17 @@ public partial class MainWindow
         void Fill()
         {
             results.Children.Clear();
-            var typed = !string.IsNullOrWhiteSpace(search.Text);
-            var found = TaskProjectPicker.Rank(_taskProjects, _tasks, search.Text, withOpenTasks, current);
-            heading.Text = typed ? (found.Count == 0 ? "Aucun projet trouvé" : found.Count == TaskProjectPicker.Matches ? "Premiers résultats · précisez pour affiner" : "Résultats")
-                : found.Count == 0 ? "Tapez pour chercher un projet" : "Récents";
-            foreach (var project in found) results.Children.Add(Choice(project.Profile!.Id, $"{project.Title()} · {project.ClientTitle()} · {project.Reference}"));
-            results.Children.Add(Choice(null, none));
+            var found = TaskProjectPicker.Rank(_taskProjects, _tasks, search.Text, current);
+            var open = _tasks.Where(t => !t.IsDeleted && !t.IsCompleted && t.ProjectId is not null).GroupBy(t => t.ProjectId!.Value).ToDictionary(g => g.Key, g => g.Count());
+            heading.Text = found.Count switch
+            {
+                0 => string.IsNullOrWhiteSpace(search.Text) ? "Aucun projet en cours" : "Aucun projet trouvé",
+                1 => "1 projet",
+                var n => $"{n} projets" + (string.IsNullOrWhiteSpace(search.Text) ? " · les derniers utilisés d’abord" : "")
+            };
+            foreach (var project in found)
+                results.Children.Add(Choice(project.Profile!.Id, project.Title(), $"{project.ClientTitle()} · {project.Reference}", open.GetValueOrDefault(project.Profile!.Id)));
+            results.Children.Add(Choice(null, none, null, 0));
         }
         search.TextChanged += (_, _) => Fill();
         search.KeyDown += (_, e) =>
@@ -123,8 +137,10 @@ public partial class MainWindow
         };
         flyout.Opened += (_, _) => { search.Text = ""; Fill(); Dispatcher.UIThread.Post(() => search.Focus()); };
         Fill();
-        // A fixed width: long project names are cut with « … » instead of widening the popup past the screen.
-        flyout.Content = new StackPanel { Spacing = 8, Width = 420, Children = { search, heading, results } };
+        var title = new TextBlock { Text = purpose, FontSize = Ui.Text.Section, FontWeight = FontWeight.SemiBold };
+        // A fixed width: long project names are cut with « … » instead of widening the popup past the screen; the list scrolls.
+        flyout.Content = new StackPanel { Spacing = 8, Width = 440, Children = { title, search, heading,
+            new ScrollViewer { Content = results, MaxHeight = 380, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } } };
         return flyout;
     }
 
@@ -137,7 +153,7 @@ public partial class MainWindow
             Children = { new TextBlock { Text = project?.Title() ?? "Tous les projets", MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }, Icons.Glyph("IconChevronDown", 14) }
         };
         ToolTip.SetTip(TaskProjectFilterButton, project is null ? "Afficher les tâches d’un seul projet" : project.Title() + " · changer de projet");
-        TaskProjectFilterButton.Flyout = ProjectPicker(_taskProjectFilter, "Tous les projets", withOpenTasks: true, id =>
+        TaskProjectFilterButton.Flyout = ProjectPicker(_taskProjectFilter, "Afficher les tâches de…", "Tous les projets", id =>
         {
             _taskProjectFilter = id;
             _newTaskProject = id;
@@ -165,6 +181,8 @@ public partial class MainWindow
         TaskList.Children.Clear();
         var searching = !string.IsNullOrWhiteSpace(TaskFilterBox.Text);
         var (blocks, done) = TaskViews.ByProject(_tasks, today, _taskProjectFilter, TaskFilterBox.Text);
+        // An archived project with nothing left leaves the sheet; its tasks ticked before today stay under « Terminées ».
+        blocks = blocks.Where(b => b.Open > 0 || TaskProject(b.ProjectId) is not { IsArchived: true }).ToArray();
         if (blocks.Count == 0 && done.Count == 0)
         {
             TaskList.Children.Add(searching
@@ -246,6 +264,15 @@ public partial class MainWindow
         facts.Children.Add(Chip(block.Open switch { 0 => "Tout est fait", 1 => "1 à faire", _ => $"{block.Open} à faire" }));
         if (block.Late) facts.Children.Add(Chip("En retard", warning: true));
         else if (block.Next is { } next) facts.Children.Add(Chip("Prochaine : " + DueLabel(next, today)));
+        // Everything ticked: the project can be closed from here, like from its sheet (Terminé, folder to the archives).
+        if (block.Open == 0 && project is { IsArchived: false })
+        {
+            var archive = new Button { Content = Icons.Label("IconCheck", "Archiver le projet", 14), Classes = { "primary-action", "task-archive" }, Padding = new Thickness(12, 4), MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(archive, "Passer le projet en Terminé et ranger son dossier dans les archives du client");
+            AutomationProperties.SetName(archive, "Archiver le projet " + project.Title());
+            archive.Click += async (_, _) => { archive.IsEnabled = false; await ArchiveTaskProjectAsync(project); };
+            facts.Children.Add(archive);
+        }
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
         Grid.SetColumn(title, 1); Grid.SetColumn(facts, 2);
@@ -253,6 +280,27 @@ public partial class MainWindow
         var card = new Border { Child = grid, Classes = { "task-project" }, Margin = new Thickness(0, 16, 0, 4) };
         card.Classes.Set("late", block.Late);
         return card;
+    }
+
+    /// <summary>Same change as « Terminé » on the project sheet: status saved, folder moved to the client's archives, then the sheet read again.</summary>
+    private async Task ArchiveTaskProjectAsync(ProjectSummary project)
+    {
+        try
+        {
+            var root = WorkspaceRoot;
+            var profile = project.Profile!;
+            var updated = await Task.Run(() => new WorkspaceProfileEditor().UpdateProject(root, profile, ProjectStatus.Completed, profile.DueDate, profile.Description, profile.Notes));
+            var (_, note) = await SyncProjectArchiveAsync(root, project with { Profile = updated }, ProjectStatus.Completed);
+            Notify($"« {project.Title()} » terminé." + note);
+            if (_taskProjectFilter == profile.Id) { _taskProjectFilter = null; _newTaskProject = null; }
+            await LoadTasksAsync();
+            await PreloadAsync(force: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            Notify(exception.Message, error: true);
+            RenderTasks();
+        }
     }
 
     private void TaskBack_Click(object? sender, RoutedEventArgs e) => ShowAllTaskProjects();
@@ -274,7 +322,7 @@ public partial class MainWindow
         var project = TaskProject(_newTaskProject);
         NewTaskProjectButton.Content = Icons.Label("IconProjects", project is null ? "Projet" : project.Title().Length > 28 ? project.Title()[..27] + "…" : project.Title(), 14);
         ToolTip.SetTip(NewTaskProjectButton, project is null ? "Rattacher la nouvelle tâche à un projet" : $"{project.Title()} · {project.ClientTitle()}");
-        NewTaskProjectButton.Flyout = ProjectPicker(_newTaskProject, "Aucun projet", withOpenTasks: false, id => { _newTaskProject = id; RenderNewTaskChips(TaskToday); return Task.CompletedTask; });
+        NewTaskProjectButton.Flyout = ProjectPicker(_newTaskProject, "Projet de la nouvelle tâche", "Aucun projet", id => { _newTaskProject = id; RenderNewTaskChips(TaskToday); return Task.CompletedTask; });
     }
 
     private async void NewTaskBox_KeyDown(object? sender, KeyEventArgs e)
@@ -296,6 +344,7 @@ public partial class MainWindow
         {
             DueDate = _newTaskDate, ProjectId = project?.Profile!.Id, ClientId = project?.Profile!.ClientId
         };
+        _selectedTaskId = task.Id; // the new line arrives with its entrance animation
         var error = await RunTaskWriteAsync(root => new TaskStore(new WorkspaceMetadataPaths(root)).Create(task));
         if (error is not null) { FormKit.ShowError(_newTaskError, NewTaskBox, error); return; }
         NewTaskBox.Text = "";
@@ -368,20 +417,6 @@ public partial class MainWindow
             notes.Click += (_, _) => ToggleTaskNotes(task.Id);
             cells.Add(notes);
         }
-        if (siblings is not null)
-        {
-            var index = siblings.ToList().FindIndex(t => t.Id == task.Id);
-            foreach (var (direction, icon, label) in new[] { (-1, "IconArrowLeft", "Monter"), (1, "IconArrowRight", "Descendre") })
-            {
-                var glyph = Icons.Glyph(icon, 14);
-                glyph.RenderTransform = new RotateTransform(90); // ← and → turned into ↑ and ↓
-                var move = new Button { Content = glyph, Classes = { "tool", "task-quiet" }, VerticalAlignment = VerticalAlignment.Center,
-                    IsEnabled = index + direction >= 0 && index + direction < siblings.Count };
-                ToolTip.SetTip(move, label); AutomationProperties.SetName(move, label + " : " + task.Title);
-                move.Click += async (_, _) => await MoveTaskAsync(siblings, task.Id, direction);
-                cells.Add(move);
-            }
-        }
         var flagged = task.Priority != ProjectPriority.None;
         var flagGlyph = Icons.Glyph("IconFlag", 16);
         // The icon's stroke comes from its own style, not from the button: the colour goes on the drawing itself.
@@ -406,27 +441,112 @@ public partial class MainWindow
         AutomationProperties.SetName(more, "Actions : " + task.Title); ToolTip.SetTip(more, "Notes, projet, supprimer");
         var notesItem = new MenuItem { Header = string.IsNullOrWhiteSpace(task.Notes) ? "Ajouter une note" : "Notes", Icon = Icons.Glyph("IconEdit", 14) };
         notesItem.Click += (_, _) => { _openTaskNotes.Add(task.Id); RenderTasks(); };
-        var projectItem = new MenuItem { Header = "Projet…", Icon = Icons.Glyph("IconProjects", 14) };
+        var projectItem = new MenuItem { Header = task.ProjectId is null ? "Rattacher à un projet…" : "Changer de projet…", Icon = Icons.Glyph("IconProjects", 14) };
         // The picker opens from the line once the menu has closed.
-        projectItem.Click += (_, _) => Dispatcher.UIThread.Post(() => ProjectPicker(task.ProjectId, "Aucun projet", withOpenTasks: false, id =>
+        projectItem.Click += (_, _) => Dispatcher.UIThread.Post(() => ProjectPicker(task.ProjectId, "Rattacher « " + (task.Title.Length > 40 ? task.Title[..39] + "…" : task.Title) + " » à", "Aucun projet", id =>
             SaveTaskChangeAsync(task.Id, t => t with { ProjectId = id, ClientId = id is null ? t.ClientId : TaskProject(id)?.Profile!.ClientId ?? t.ClientId })).ShowAt(more));
         var remove = new MenuItem { Header = "Supprimer…", Icon = Icons.Glyph("IconTrash", 14), Classes = { "menu-destructive" } };
         remove.Click += async (_, _) => await RemoveTaskAsync(task);
         more.Flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight, Items = { notesItem, projectItem, new Separator(), remove } };
         cells.Add(more);
 
+        // The grip, first on the line: drag it to reorder; without siblings (done tasks) an empty slot keeps the boxes aligned.
+        var grip = new Border { Width = 24, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch };
         var row = new Grid { ColumnSpacing = 8, MinHeight = 44 };
         row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        row.Children.Add(check);
-        Grid.SetColumn(title, 1); row.Children.Add(title);
+        row.Children.Add(grip);
+        Grid.SetColumn(check, 1); row.Children.Add(check);
+        Grid.SetColumn(title, 2); row.Children.Add(title);
         foreach (var cell in cells)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             Grid.SetColumn(cell, row.ColumnDefinitions.Count - 1);
             row.Children.Add(cell);
         }
-        return new Border { Child = row, Tag = task.Id, Classes = { "project-task-row", "task-row" }, Padding = new Thickness(8, 0, 4, 0) };
+        var line = new Border { Child = row, Tag = task.Id, Classes = { "project-task-row", "task-row" }, Padding = new Thickness(0, 0, 4, 0) };
+        if (siblings is not null)
+        {
+            grip.Child = Icons.Glyph("IconGrip", 16, dots: true);
+            grip.Classes.Add("task-grip");
+            grip.Tag = task.Id;
+            grip.Focusable = true;
+            grip.Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
+            ToolTip.SetTip(grip, "Glisser pour déplacer · ↑ ↓ au clavier");
+            AutomationProperties.SetName(grip, "Déplacer : " + task.Title);
+            AttachTaskDrag(grip, line, siblings, task.Id);
+        }
+        return line;
+    }
+
+    /// <summary>
+    /// Reordering by the grip: the line follows the pointer, the other lines of the project slide aside, and the drop saves the
+    /// new order. With the grip focused, ↑ and ↓ move the task one place.
+    /// </summary>
+    private void AttachTaskDrag(Border grip, Border line, IReadOnlyList<WorkTask> siblings, Guid id)
+    {
+        Point? start = null;
+        List<Control> lines = [];
+        int index = 0, target = 0;
+        static void Shift(Control control, double y) => control.RenderTransform = y == 0 ? null
+            : Avalonia.Media.Transformation.TransformOperations.Parse($"translateY({y.ToString(CultureInfo.InvariantCulture)}px)");
+        void Reset()
+        {
+            foreach (var control in lines) { Shift(control, 0); control.ZIndex = 0; }
+            line.Classes.Remove("dragging");
+            lines = [];
+            start = null;
+        }
+        grip.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            // shortcut: an open notes box under a line is not moved with it; the drop still lands where the lines show.
+            lines = siblings.Select(t => TaskList.Children.FirstOrDefault(c => c.Classes.Contains("task-row") && c.Tag is Guid g && g == t.Id)).OfType<Control>().ToList();
+            index = target = lines.IndexOf(line);
+            if (index < 0) { lines = []; return; }
+            start = e.GetPosition(TaskList);
+            line.Classes.Add("dragging");
+            line.ZIndex = 10;
+            e.Pointer.Capture(grip);
+            e.Handled = true;
+        };
+        grip.PointerMoved += (_, e) =>
+        {
+            if (start is not { } origin) return;
+            var dy = e.GetPosition(TaskList).Y - origin.Y;
+            Shift(line, dy);
+            var center = line.Bounds.Center.Y + dy;
+            target = index;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (i == index) continue;
+                var middle = lines[i].Bounds.Center.Y;
+                var shift = i > index && middle < center ? -line.Bounds.Height : i < index && middle > center ? line.Bounds.Height : 0;
+                target += shift < 0 ? 1 : shift > 0 ? -1 : 0;
+                Shift(lines[i], shift);
+            }
+        };
+        grip.PointerReleased += async (_, e) =>
+        {
+            if (start is null) return;
+            var to = target;
+            start = null; // before releasing the capture, so its « lost » event does not undo the drop
+            e.Pointer.Capture(null);
+            if (to == index) { Reset(); return; }
+            await MoveTaskAsync(siblings, id, to); // the sheet is drawn again in the new order
+        };
+        grip.PointerCaptureLost += (_, _) => { if (start is not null) Reset(); };
+        grip.KeyDown += async (_, e) =>
+        {
+            var step = e.Key switch { Key.Up => -1, Key.Down => 1, _ => 0 };
+            if (step == 0 || e.KeyModifiers != KeyModifiers.None) return;
+            e.Handled = true;
+            var from = siblings.ToList().FindIndex(t => t.Id == id);
+            await MoveTaskAsync(siblings, id, from + step);
+            // The grip of the same task keeps the focus, so ↑ ↓ can be pressed again.
+            TaskList.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("task-grip") && b.Tag is Guid g && g == id)?.Focus();
+        };
     }
 
     /// <summary>The notes, unfolded under the line; saved when leaving the box.</summary>
@@ -510,9 +630,9 @@ public partial class MainWindow
         if (error is not null) Notify(error, error: true);
     }
 
-    private async Task MoveTaskAsync(IReadOnlyList<WorkTask> shown, Guid id, int direction)
+    private async Task MoveTaskAsync(IReadOnlyList<WorkTask> shown, Guid id, int target)
     {
-        var changes = TaskViews.Move(shown, id, direction);
+        var changes = TaskViews.Move(shown, id, target);
         if (changes.Count == 0) return;
         var error = await RunTaskWriteAsync(root =>
         {
