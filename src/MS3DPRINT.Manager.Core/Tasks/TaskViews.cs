@@ -57,8 +57,8 @@ public static class TaskViews
     }
 
     /// <summary>
-    /// The « Tâches » page by project: one block per project (then the tasks without project), its tasks by date — late, then
-    /// soonest, undated last, flagged first on the same day. A task ticked today keeps its place, struck through. Blocks come
+    /// The « Tâches » page by project: one block per project (then the tasks without project), its tasks in the order set with
+    /// ↑ ↓, then by date — soonest, undated last, flagged first on the same day. A task ticked today keeps its place, struck through. Blocks come
     /// by urgency: a late one first, then the nearest date; « Terminées » holds the last 7 days (every done one when searching).
     /// </summary>
     public static (IReadOnlyList<TaskProjectBlock> Projects, IReadOnlyList<WorkTask> Done) ByProject(IEnumerable<WorkTask> tasks, DateOnly today, Guid? projectId = null, string? search = null)
@@ -68,7 +68,8 @@ public static class TaskViews
         var blocks = shown.Where(t => !t.IsCompleted || DoneToday(t)).GroupBy(t => t.ProjectId)
             .Select(g =>
             {
-                var items = g.OrderBy(t => t.DueDate is null).ThenBy(t => t.DueDate).ThenByDescending(t => t.Priority != ProjectPriority.None).ThenBy(t => t.Order).ToArray();
+                // The order the user set with ↑ ↓ first; dates only break ties (tasks never moved).
+                var items = g.OrderBy(t => t.Order).ThenBy(t => t.DueDate is null).ThenBy(t => t.DueDate).ThenByDescending(t => t.Priority != ProjectPriority.None).ToArray();
                 var open = items.Where(t => !t.IsCompleted).ToArray();
                 return new TaskProjectBlock(g.Key, items, open.Length, open.Any(t => t.DueDate < today), open.Where(t => t.DueDate is not null).Min(t => t.DueDate));
             })
@@ -77,6 +78,20 @@ public static class TaskViews
         var done = shown.Where(t => t.CompletedAt is { } at && !DoneToday(t) && (!string.IsNullOrWhiteSpace(search) || DateOnly.FromDateTime(at.ToLocalTime().DateTime) > since))
             .OrderByDescending(t => t.CompletedAt).ToArray();
         return (blocks, done);
+    }
+
+    /// <summary>
+    /// Moves a task one place up (-1) or down (+1) among the tasks of its project as shown: the block is renumbered so ties
+    /// never block a move. Returns only the tasks whose order changes (empty at either end).
+    /// </summary>
+    public static IReadOnlyList<(Guid Id, double Order)> Move(IReadOnlyList<WorkTask> shown, Guid id, int direction)
+    {
+        var items = shown.ToList();
+        var index = items.FindIndex(t => t.Id == id);
+        var target = index + direction;
+        if (index < 0 || direction is not (-1 or 1) || target < 0 || target >= items.Count) return [];
+        (items[index], items[target]) = (items[target], items[index]);
+        return items.Select((t, i) => (t, i)).Where(c => c.t.Order != c.i).Select(c => (c.t.Id, (double)c.i)).ToArray();
     }
 
     public static IReadOnlyList<string> Lists(IEnumerable<WorkTask> tasks) => tasks.Where(t => !t.IsDeleted && t.List is not null)

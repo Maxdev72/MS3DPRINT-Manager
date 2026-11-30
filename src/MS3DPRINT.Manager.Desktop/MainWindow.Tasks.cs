@@ -173,11 +173,12 @@ public partial class MainWindow
             return;
         }
         Control? highlighted = null;
-        void Rows(IEnumerable<WorkTask> tasks)
+        void Rows(IReadOnlyList<WorkTask> tasks, bool movable = false)
         {
             foreach (var task in tasks)
             {
-                var row = BuildTaskRow(task, today);
+                // While searching, hidden tasks sit between the shown ones: no reordering then.
+                var row = BuildTaskRow(task, today, movable && !searching ? tasks : null);
                 if (task.Id == _selectedTaskId) highlighted = row;
                 TaskList.Children.Add(row);
                 if (_openTaskNotes.Contains(task.Id)) TaskList.Children.Add(BuildTaskNotes(task));
@@ -190,7 +191,7 @@ public partial class MainWindow
             var collapsed = _collapsedTaskGroups.Contains(key) && !searching;
             // Showing one project, its name is already the page title.
             if (_taskProjectFilter is null) TaskList.Children.Add(BuildTaskProjectHeading(block, key, collapsed, today));
-            if (!collapsed) Rows(block.Tasks);
+            if (!collapsed) Rows(block.Tasks, movable: true);
         }
         if (done.Count > 0)
         {
@@ -220,7 +221,7 @@ public partial class MainWindow
         AutomationProperties.SetName(fold, (collapsed ? "Déplier " : "Replier ") + label);
         fold.Click += (_, _) => { if (!_collapsedTaskGroups.Add(key)) _collapsedTaskGroups.Remove(key); RenderTasks(); };
 
-        var name = new TextBlock { Text = label, FontSize = Ui.Text.Section, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var name = new TextBlock { Text = label, FontSize = Ui.Text.Title, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { name } };
         if (project is not null) text.Children.Add(new TextBlock { Text = $"{project.ClientTitle()} · {project.Reference}", Classes = { "caption" }, TextTrimming = TextTrimming.CharacterEllipsis });
         // Without a project the name is plain text: the button padding is added so both names line up.
@@ -305,7 +306,8 @@ public partial class MainWindow
 
     // ───────────── One line per task ─────────────
 
-    private Control BuildTaskRow(WorkTask task, DateOnly today)
+    /// <param name="siblings">The tasks of its project as shown, to move it up or down among them; null: no arrows.</param>
+    private Control BuildTaskRow(WorkTask task, DateOnly today, IReadOnlyList<WorkTask>? siblings = null)
     {
         var check = new CheckBox { IsChecked = task.IsCompleted, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(check, (task.IsCompleted ? "Rouvrir : " : "Terminer : ") + task.Title);
@@ -366,10 +368,26 @@ public partial class MainWindow
             notes.Click += (_, _) => ToggleTaskNotes(task.Id);
             cells.Add(notes);
         }
+        if (siblings is not null)
+        {
+            var index = siblings.ToList().FindIndex(t => t.Id == task.Id);
+            foreach (var (direction, icon, label) in new[] { (-1, "IconArrowLeft", "Monter"), (1, "IconArrowRight", "Descendre") })
+            {
+                var glyph = Icons.Glyph(icon, 14);
+                glyph.RenderTransform = new RotateTransform(90); // ← and → turned into ↑ and ↓
+                var move = new Button { Content = glyph, Classes = { "tool", "task-quiet" }, VerticalAlignment = VerticalAlignment.Center,
+                    IsEnabled = index + direction >= 0 && index + direction < siblings.Count };
+                ToolTip.SetTip(move, label); AutomationProperties.SetName(move, label + " : " + task.Title);
+                move.Click += async (_, _) => await MoveTaskAsync(siblings, task.Id, direction);
+                cells.Add(move);
+            }
+        }
         var flagged = task.Priority != ProjectPriority.None;
-        var flag = new Button { Content = Icons.Glyph("IconFlag", 16), Classes = { "tool" }, VerticalAlignment = VerticalAlignment.Center };
-        if (flagged) flag.Foreground = (IBrush?)Application.Current?.FindResource("WarningBrush") ?? Brushes.Orange;
-        else flag.Classes.Add("task-quiet");
+        var flagGlyph = Icons.Glyph("IconFlag", 16);
+        // The icon's stroke comes from its own style, not from the button: the colour goes on the drawing itself.
+        if (flagGlyph is Viewbox { Child: Avalonia.Controls.Shapes.Path flagPath }) flagPath.Classes.Set("icon-warning", flagged);
+        var flag = new Button { Content = flagGlyph, Classes = { "tool" }, VerticalAlignment = VerticalAlignment.Center };
+        if (!flagged) flag.Classes.Add("task-quiet");
         var flagTip = flagged ? "Important · cliquer pour retirer" : "Marquer comme important";
         ToolTip.SetTip(flag, flagTip); AutomationProperties.SetName(flag, (flagged ? "Retirer Important : " : "Important : ") + task.Title);
         flag.Click += async (_, _) => await SaveTaskChangeAsync(task.Id, t => t with { Priority = t.Priority == ProjectPriority.None ? ProjectPriority.High : ProjectPriority.None });
@@ -490,6 +508,19 @@ public partial class MainWindow
             if (store.Find(task.Id) is { IsDeleted: false } current) store.Remove(current);
         });
         if (error is not null) Notify(error, error: true);
+    }
+
+    private async Task MoveTaskAsync(IReadOnlyList<WorkTask> shown, Guid id, int direction)
+    {
+        var changes = TaskViews.Move(shown, id, direction);
+        if (changes.Count == 0) return;
+        var error = await RunTaskWriteAsync(root =>
+        {
+            var store = new TaskStore(new WorkspaceMetadataPaths(root));
+            foreach (var (taskId, order) in changes)
+                if (store.Find(taskId) is { } current) store.Update(current with { Order = order });
+        });
+        if (error is not null) { Notify(error, error: true); RenderTasks(); }
     }
 
     private bool TaskContextCurrent(string root) => IsVisible && TasksWorkspacePanel.IsVisible && string.Equals(root, WorkspaceRoot, StringComparison.OrdinalIgnoreCase);

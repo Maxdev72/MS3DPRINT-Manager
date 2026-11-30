@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Version 1.0.45 — 30 novembre 2026
+
+- Tâches : les flèches ↑ ↓ de chaque ligne rangent les tâches d’un projet dans l’ordre voulu.
+- Tâches : le drapeau « Important » s’allume en orange au clic.
+- Tâches : le nom de chaque projet ressort davantage.
+
 ## Version 1.0.44 — 30 novembre 2026
 
 - Sécurité : les codes d’accès des imprimantes Bambu sont chiffrés avec votre compte Windows.

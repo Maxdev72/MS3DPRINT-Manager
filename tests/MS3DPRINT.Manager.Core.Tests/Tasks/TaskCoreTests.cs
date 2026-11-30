@@ -163,4 +163,20 @@ public sealed class TaskCoreTests : IDisposable
         Assert.Equal(["Fait hier"], done.Select(t => t.Title));
         Assert.Equal([soon], TaskViews.ByProject(tasks, Monday, soon).Projects.Select(p => p.ProjectId));
     }
+
+    [Fact]
+    public void Moving_a_task_renumbers_its_project_and_the_new_order_wins_over_dates()
+    {
+        var project = Guid.NewGuid();
+        WorkTask Task(string title, DateOnly? due) => WorkTask.New(title, 0) with { ProjectId = project, DueDate = due };
+        var tasks = new[] { Task("Imprimer", Monday), Task("Livrer", Monday.AddDays(3)), Task("Sans date", null) };
+        var shown = TaskViews.ByProject(tasks, Monday).Projects.Single().Tasks;
+
+        var changes = TaskViews.Move(shown, shown[2].Id, -1);
+        var moved = tasks.Select(t => changes.Any(c => c.Id == t.Id) ? t with { Order = changes.First(c => c.Id == t.Id).Order } : t).ToArray();
+
+        Assert.Equal(["Imprimer", "Sans date", "Livrer"], TaskViews.ByProject(moved, Monday).Projects.Single().Tasks.Select(t => t.Title));
+        Assert.Empty(TaskViews.Move(shown, shown[0].Id, -1)); // already first
+        Assert.Empty(TaskViews.Move(shown, shown[2].Id, 1)); // already last
+    }
 }
