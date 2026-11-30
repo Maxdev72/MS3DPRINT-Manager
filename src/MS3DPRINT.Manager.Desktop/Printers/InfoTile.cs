@@ -18,7 +18,7 @@ public sealed class InfoTile : Border
     private readonly Run _main = new(), _suffix = new() { FontWeight = FontWeight.Normal, FontSize = Ui.Text.Caption };
     private readonly TextBlock _value = new() { FontSize = Ui.Text.Title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _note = new() { Classes = { "caption" }, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly Border _gauge = new() { Height = 3, CornerRadius = new(Ui.Radius.Pill), VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
+    private readonly Border _gauge = new() { Height = 3, CornerRadius = new(Ui.Radius.Pill), VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false, Opacity = 0.6 };
     private double _gaugeFraction;
 
     public InfoTile(string label, string icon)
@@ -36,6 +36,7 @@ public sealed class InfoTile : Border
         if (glyph is Viewbox { Child: Avalonia.Controls.Shapes.Path path }) path.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, path.GetResourceObservable("AccentBrush"));
         _gauge.Transitions = DesktopApplication.ReduceMotion ? null : [new Avalonia.Animation.DoubleTransition { Property = WidthProperty, Duration = TimeSpan.FromMilliseconds(700), Easing = new Avalonia.Animation.Easings.CubicEaseOut() }];
         SizeChanged += (_, _) => SizeGauge();
+        _gauge.Bind(BackgroundProperty, _gauge.GetResourceObservable("AccentBrush"));
         Child = new Panel
         {
             // Same soft light from the top as the cards.
@@ -72,13 +73,12 @@ public sealed class InfoTile : Border
         AutomationProperties.SetName(this, $"{_label.Text} : {value}{suffix} {note}".Trim());
     }
 
-    /// <summary>Heating toward a target: amber while it climbs, green once reached; hidden without a target.</summary>
+    /// <summary>Heating toward a target, in the accent colour at low key; hidden without a target.</summary>
     public void SetGauge(double? current, double? target)
     {
         _gauge.IsVisible = current is not null && target is > 0;
         if (!_gauge.IsVisible) return;
         _gaugeFraction = Math.Clamp(current!.Value / target!.Value, 0, 1);
-        _gauge.Bind(BackgroundProperty, _gauge.GetResourceObservable(_gaugeFraction >= 0.97 ? "SuccessBrush" : "WarningBrush"));
         SizeGauge();
     }
 

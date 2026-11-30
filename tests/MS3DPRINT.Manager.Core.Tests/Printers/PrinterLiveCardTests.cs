@@ -57,12 +57,19 @@ public sealed class PrinterLiveCardTests
             Assert.NotNull(frame);
             frame.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             Assert.Equal("Hors ligne", offline.GetVisualDescendantsText().First(t => t is "Hors ligne"));
+            // Every state keeps the same card size; done and offline show one panel in place of the facts.
+            double Content(PrinterLiveCard card) => ((Panel)card.Child!).Children.OfType<LayoutTransformControl>().Single().Child!.DesiredSize.Height;
+            Assert.Equal(Content(printing), Content(idle), 1);
+            Assert.Equal(Content(printing), Content(offline), 1);
+            Assert.Contains(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(idle).OfType<TextBlock>(), t => t.Text == "Impression terminée" && t.IsEffectivelyVisible);
+            Assert.Contains(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(offline).OfType<TextBlock>(), t => t.Text == "Nouvel essai automatique" && t.IsEffectivelyVisible);
+            Assert.DoesNotContain(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text is "Impression terminée" or "Nouvel essai automatique" && t.IsEffectivelyVisible);
             // Compact: temperatures and AMS hidden, the camera and the progress stay.
             foreach (var card in new[] { printing, idle, offline }) card.SetCompact(true);
             window.Width = 1100;
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using (var compact = window.CaptureRenderedFrame()) compact!.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance-compact.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
-            Assert.DoesNotContain(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text == "Températures" && t.IsEffectivelyVisible);
+            Assert.DoesNotContain(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text == "TEMPÉRATURES" && t.IsEffectivelyVisible);
             Assert.Contains(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text == "Fin prévue" && t.IsEffectivelyVisible);
             // Larger cards scale their text with them.
             var before = printing.Bounds.Width;

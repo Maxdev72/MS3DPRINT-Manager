@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## Version 1.0.51 — 30 novembre 2026
+
+- Surveillance : la vidéo en direct occupe toute la largeur de la carte.
+- Surveillance : barre d’avancement minimaliste, en une seule couleur, avec un point qui suit la progression ; elle passe au vert avec une coche quand l’impression est terminée.
+- Surveillance : impression terminée ou imprimante hors ligne : un panneau remplace Fin prévue, Restant et Couche ; en mode détaillé, températures et AMS restent visibles, estompés.
+- Surveillance : toutes les cartes gardent la même taille, quel que soit l’état de l’imprimante.
+
 ## Version 1.0.50 — 30 novembre 2026
 
 - Surveillance : nouvelle barre d’avancement, avec le pourcentage dans une pastille et des hachures sur la partie restante ; le chiffre défile quand il change.

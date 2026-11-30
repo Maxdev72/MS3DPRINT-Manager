@@ -33,15 +33,30 @@ public sealed class PrinterLiveCard : Border, IDisposable
     private readonly TextBlock _job = new() { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, Height = 40 };
     private readonly List<Image> _mirrors = [];
     private readonly Run _percent = new(), _percentUnit = new("%") { FontSize = Ui.Text.Micro };
-    private readonly Border _track = new() { Height = 40, CornerRadius = new(Ui.Radius.Control), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border _fill = new() { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new(Ui.Radius.Control), ClipToBounds = true };
-    /// <summary>The fill never gets narrower than the percent chip it carries.</summary>
-    private const double ChipWidth = 72;
+    private readonly Border _track = new() { Height = 6, CornerRadius = new(Ui.Radius.Pill), VerticalAlignment = VerticalAlignment.Center };
+    // A small dot riding the end of the progress, ringed with the card colour.
+    private readonly Avalonia.Controls.Shapes.Ellipse _dot = new() { Width = 14, Height = 14, StrokeThickness = 3, IsVisible = false };
+    // Print done: the dot becomes a green check that pops in once.
+    private readonly Border _done = new() { Width = 22, Height = 22, CornerRadius = new(Ui.Radius.Pill), BorderThickness = new(3), IsVisible = false, RenderTransformOrigin = RelativePoint.Center };
+    private bool _finished;
+    private readonly Border _fill = new() { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new(Ui.Radius.Pill) };
     private int? _shownPercent;
     private DispatcherTimer? _count;
     private readonly InfoTile _finish = new("Fin prévue", "IconClock"), _remaining = new("Restant", "IconHourglass"), _layer = new("Couche", "IconLayers");
+    // Print done: one tile replaces the end time, time left and layer.
+    // Done or offline: one large panel takes the place of the facts, temperatures and AMS, so the card keeps its size.
+    private readonly Border _statePanel = new() { CornerRadius = new(Ui.Radius.Control), IsVisible = false };
+    private readonly TextBlock _stateTitle = new() { FontSize = Ui.Text.Title, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _stateNote = new() { Classes = { "caption" }, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly Control _stateDone = Icons.Glyph("IconCheck", 28), _stateOffline = Icons.Glyph("IconAlert", 28);
+    private Grid _info = null!;
+    private Grid _progress = null!;
+    private bool _offline;
+    private DateTime? _finishedAt;
+    private string? _lastState;
     private readonly InfoTile _nozzle = new("Buse", "IconNozzle"), _bed = new("Plateau", "IconHeat"), _chamber = new("Enceinte", "IconCube");
-    private readonly WrapPanel _trays = new();
+    // At least one row of spools, so a card with none keeps the height of the others.
+    private readonly WrapPanel _trays = new() { MinHeight = 52 };
     // State colour along the top edge, and a « En direct » mark while frames arrive.
     private readonly Border _strip = new() { Height = 3 };
     private static Avalonia.Controls.Shapes.Ellipse LiveDot => new() { Width = 7, Height = 7, Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0x4D, 0x4D)), VerticalAlignment = VerticalAlignment.Center };
@@ -98,16 +113,6 @@ public sealed class PrinterLiveCard : Border, IDisposable
         _alerts.Flyout = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = _alertsList } };
         ToolTip.SetTip(_alerts, "Lire les alertes de l’imprimante");
         _track.Bind(BackgroundProperty, _track.GetResourceObservable("NeutralSoftBrush"));
-        // Diagonal hatching on the part still to print.
-        var hatch = new Avalonia.Controls.Shapes.Line { StartPoint = new Point(0, 12), EndPoint = new Point(12, 0), Stroke = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)), StrokeThickness = 3 };
-        var hatching = new Border
-        {
-            Background = new VisualBrush
-            {
-                Visual = new Canvas { Width = 12, Height = 12, Children = { hatch } }, TileMode = TileMode.Tile, Stretch = Stretch.None,
-                SourceRect = new RelativeRect(0, 0, 12, 12, RelativeUnit.Absolute), DestinationRect = new RelativeRect(0, 0, 12, 12, RelativeUnit.Absolute)
-            }
-        };
         _track.SizeChanged += (_, _) => SizeFill();
 
         var mark = new Border { Classes = { "icon-chip" }, Width = 32, Height = 32, Child = Icons.Glyph("IconPrinters", 18) };
@@ -133,30 +138,46 @@ public sealed class PrinterLiveCard : Border, IDisposable
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
                 GradientStops = { new GradientStop(Color.FromRgb(0x0E, 0x16, 0x26), 0), new GradientStop(Color.FromRgb(0x04, 0x07, 0x0D), 1) }
             },
-            CornerRadius = new(Ui.Radius.Control), ClipToBounds = true, Margin = new(16, 0), BorderBrush = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255)), BorderThickness = new(1), Child = new Grid { Children = { _camera, waiting, _live, fullScreen } } };
+            // Edge to edge: the live video is the heart of the card.
+            ClipToBounds = true, Child = new Grid { Children = { _camera, waiting, _live, fullScreen } } };
         _cameraNote.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) _live.IsVisible = !_cameraNote.IsVisible; };
         cameraFrame.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width * 9 / 16 - cameraFrame.Height) > 0.5) cameraFrame.Height = e.NewSize.Width * 9 / 16; };
         cameraFrame.Height = 230;
         cameraFrame.DoubleTapped += (_, _) => OpenFullScreen();
 
         _percentUnit.FontSize = Ui.Text.Caption;
-        // One thick bar with its value written inside, centred; the shadow keeps it readable on the fill and on a light theme.
-        // The figure sits in a light chip at the end of the fill.
-        var percent = new TextBlock { FontSize = Ui.Text.Section, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Inlines = new InlineCollection { _percent, _percentUnit } };
-        var chip = new Border
-        {
-            Width = ChipWidth - 8, Margin = new(4), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new(Ui.Radius.Control - 2),
-            Background = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255)),
-            Child = percent
-        };
-        _fill.Child = chip;
-        _track.Child = new Panel { Children = { hatching, _fill } };
+        // Minimal: a thin line and the figure in plain text at its end.
+        var percent = new TextBlock { FontSize = Ui.Text.Title, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MinWidth = 56, TextAlignment = TextAlignment.Right, Inlines = new InlineCollection { _percent, _percentUnit } };
+        _percentUnit.Bind(TextElement.ForegroundProperty, _percentUnit.GetResourceObservable("MutedTextBrush"));
+        Grid.SetColumn(percent, 1);
+        _track.Child = _fill;
+        _dot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, _dot.GetResourceObservable("AccentBrush"));
+        _dot.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, _dot.GetResourceObservable("RaisedSurfaceBrush"));
+        Canvas.SetTop(_dot, -7);
+        Canvas.SetTop(_done, -11);
+        _done.Bind(BackgroundProperty, _done.GetResourceObservable("SuccessBrush"));
+        _done.Bind(BorderBrushProperty, _done.GetResourceObservable("RaisedSurfaceBrush"));
+        var check = Icons.Glyph("IconCheck", 12);
+        check.HorizontalAlignment = HorizontalAlignment.Center;
+        if (check is Viewbox { Child: Avalonia.Controls.Shapes.Path checkPath }) { checkPath.Stroke = Brushes.White; checkPath.StrokeThickness = 3; }
+        _done.Child = check;
+        var progress = _progress = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16, Height = 20, Children = { _track, new Canvas { Height = 0, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = false, Children = { _dot, _done } }, percent } };
         var job = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8, Children = { Icons.Glyph("IconCube", 16), _job } };
         job.Children[0].VerticalAlignment = VerticalAlignment.Top;
         job.Children[0].Margin = new(0, 2, 0, 0);
         Grid.SetColumn(_job, 1);
         Control[] details = [Section("Températures", "IconThermometer", Row(_nozzle, _bed, _chamber)), Section("AMS", "IconSpool", _trays)];
         _details = details;
+        _info = Row(_finish, _remaining, _layer);
+        _statePanel.Bind(BackgroundProperty, _statePanel.GetResourceObservable("NeutralSoftBrush"));
+        foreach (var icon in new[] { _stateDone, _stateOffline })
+            if (icon is Viewbox { Child: Avalonia.Controls.Shapes.Path statePath }) statePath.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, statePath.GetResourceObservable("AccentBrush"));
+        // Icon beside the title and note: the panel fits the height of the facts row it replaces.
+        _stateTitle.HorizontalAlignment = HorizontalAlignment.Left;
+        _stateNote.HorizontalAlignment = HorizontalAlignment.Left;
+        _stateNote.TextAlignment = TextAlignment.Left;
+        var stateText = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _stateTitle, _stateNote } };
+        _statePanel.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Margin = new(16), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { _stateDone, _stateOffline, stateText } };
         var body = new StackPanel
         {
             Children =
@@ -164,7 +185,8 @@ public sealed class PrinterLiveCard : Border, IDisposable
                 _strip,
                 new Grid { Margin = new(16), ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 8, Children = { mark, name, _alerts, _badge } },
                 cameraFrame,
-                Section(null, null, job, _track, Row(_finish, _remaining, _layer))
+                Section(null, null, job, progress),
+                new Grid { Margin = new(16, 0, 16, 16), Children = { _info, _statePanel } }
             }
         };
         body.Children.AddRange(details);
@@ -190,6 +212,7 @@ public sealed class PrinterLiveCard : Border, IDisposable
         {
             // Movement: progress glides to its new value, the « En direct » dot and the state halo breathe.
             _fill.Transitions = [new DoubleTransition { Property = WidthProperty, Duration = TimeSpan.FromMilliseconds(700), Easing = new Avalonia.Animation.Easings.CubicEaseOut() }];
+            _dot.Transitions = [new DoubleTransition { Property = Canvas.LeftProperty, Duration = TimeSpan.FromMilliseconds(700), Easing = new Avalonia.Animation.Easings.CubicEaseOut() }];
             _ = Breathe(((StackPanel)_live.Child!).Children[0], 0.25, 1.2);
             _ = Breathe(_halo, 0.45, 3);
         }
@@ -201,7 +224,27 @@ public sealed class PrinterLiveCard : Border, IDisposable
     /// <summary>Compact: name, state, camera, progress and end time only.</summary>
     public void SetCompact(bool compact)
     {
-        foreach (var control in _details) control.IsVisible = !compact;
+        _compact = compact;
+        ShowDetails();
+    }
+
+    private bool _compact;
+
+    /// <summary>
+    /// Printing: bar, three facts, then temperatures and AMS (not in compact mode). Done or offline: one panel over the
+    /// facts row (which keeps its room) and the details faded, so every card has the same size whatever its state.
+    /// </summary>
+    private void ShowDetails()
+    {
+        var state = _finished || _offline;
+        _progress.Opacity = _offline ? 0 : 1;
+        _info.Opacity = state ? 0 : 1;
+        _info.IsHitTestVisible = !state;
+        _statePanel.IsVisible = state;
+        _stateDone.IsVisible = !_offline;
+        _stateOffline.IsVisible = _offline;
+        // Detailed mode: temperatures and AMS stay, faded, under a done or offline card.
+        foreach (var control in _details) { control.IsVisible = !_compact; control.Opacity = state ? 0.35 : 1; }
     }
 
     /// <summary>Opens or closes the camera stream; the status link is not affected.</summary>
@@ -345,9 +388,8 @@ public sealed class PrinterLiveCard : Border, IDisposable
         CountTo(percent);
         _percentUnit.Text = percent is null ? "" : " %";
         _fraction = (percent ?? 0) / 100.0;
+        _offline = message is not null;
         SetFillColors(s?.State);
-        // Nothing to show: a quiet grey chip with its dash.
-        if (percent is null) _fill.Background = Application.Current?.FindResource("SubtleBorderBrush") as IBrush;
         SizeFill();
         var minutes = printing ? s!.RemainingMinutes ?? 0 : 0;
         var end = DateTime.Now.AddMinutes(minutes);
@@ -368,6 +410,8 @@ public sealed class PrinterLiveCard : Border, IDisposable
         if (BambuLink.HasJpegCamera(Printer.Model)) _chamber.Set("—", "non mesurée");
         else _chamber.Set(Degrees(s?.Chamber));
 
+        // Offline keeps the last spools known (hidden under the panel), so the card does not change size.
+        if (s is null && _trays.Children.Count > 0) return;
         _trays.Children.Clear();
         foreach (var tray in s?.Trays ?? [])
         {
@@ -382,7 +426,7 @@ public sealed class PrinterLiveCard : Border, IDisposable
         }
         // Same height as a row of spools, so empty cards keep the layout of the others.
         if (_trays.Children.Count == 0)
-            _trays.Children.Add(new TextBlock { Text = s is null ? "—" : "Aucune bobine détectée", Classes = { "caption" }, Height = 46, VerticalAlignment = VerticalAlignment.Center });
+            _trays.Children.Add(new TextBlock { Text = s is null ? "—" : "Aucune bobine détectée", Classes = { "caption" }, VerticalAlignment = VerticalAlignment.Center });
     }
 
     private void SetBadge(string text, string? tone)
@@ -417,14 +461,40 @@ public sealed class PrinterLiveCard : Border, IDisposable
     private void SizeFill()
     {
         var width = _track.Bounds.Width * _fraction;
-        _fill.Width = Math.Max(width, ChipWidth);
+        _fill.Width = _fraction <= 0 ? 0 : Math.Max(width, _track.Height);
+        var end = Math.Clamp(width, 0, _track.Bounds.Width);
+        _dot.IsVisible = _fraction > 0 && !_finished;
+        _done.IsVisible = _finished;
+        Canvas.SetLeft(_dot, end - _dot.Width / 2);
+        Canvas.SetLeft(_done, end - _done.Width / 2);
     }
 
-    /// <summary>One solid state colour: blue while printing, amber in pause, red on failure, green when done.</summary>
-    private void SetFillColors(string? state) => _fill.Background = Application.Current?.FindResource(state switch
+    /// <summary>One colour while printing, whatever the state; green only once the print is done.</summary>
+    private void SetFillColors(string? state)
     {
-        "PAUSE" => "WarningBrush", "FAILED" => "DangerBrush", "FINISH" => "SuccessBrush", _ => "AccentBrush"
-    }) as IBrush;
+        var done = state == "FINISH";
+        if (done && !_finished && !DesktopApplication.ReduceMotion)
+        {
+            // The check pops in the moment the print ends.
+            _done.Transitions = null;
+            _done.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(0.4)");
+            _done.Transitions = BrandMotion.Movement(420);
+            _done.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
+        }
+        // The end time is known only when the end is seen live; a print already done at start-up has none.
+        if (done && _lastState is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING") _finishedAt = DateTime.Now;
+        if (!done) _finishedAt = null;
+        _lastState = state;
+        _finished = done;
+        ShowDetails();
+        _stateTitle.Text = _offline ? "Hors ligne" : "Impression terminée";
+        _stateNote.Text = _offline ? "Nouvel essai automatique" : _finishedAt is { } at ? "à " + at.ToString("HH:mm", French) + " · " + FinishDay(at) : "";
+        _stateNote.IsVisible = _stateNote.Text.Length > 0;
+        _fill.Background = Application.Current?.FindResource(done ? "SuccessBrush" : "AccentBrush") as IBrush;
+        // A soft glow under the line, nothing more.
+        var accent = (_fill.Background as ISolidColorBrush)?.Color ?? Colors.DodgerBlue;
+        _fill.BoxShadow = new BoxShadows(new BoxShadow { Blur = 10, Color = Color.FromArgb(90, accent.R, accent.G, accent.B) });
+    }
 
     private static Color Glow(double opacity)
     {
