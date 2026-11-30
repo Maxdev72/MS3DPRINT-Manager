@@ -24,6 +24,21 @@ public sealed class PrinterLiveCardTests
     }
 
     [Fact]
+    public async Task One_failed_attempt_is_not_reported_offline()
+    {
+        // Nothing listens on the loopback MQTT port: every attempt is refused at once, so only the retry delay separates them.
+        var retry = TimeSpan.FromMilliseconds(600);
+        var reported = new TaskCompletionSource<TimeSpan>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var watch = BambuLink.WatchStatusAsync(new("127.0.0.1", "X", "x"), _ => { }, _ => reported.TrySetResult(clock.Elapsed), cancel.Token, retry);
+        var elapsed = await reported.Task.WaitAsync(cancel.Token);
+        cancel.Cancel();
+        await watch;
+        Assert.True(elapsed >= retry, $"offline reported after {elapsed.TotalMilliseconds} ms, before a second attempt");
+    }
+
+    [Fact]
     public async Task Cards_render_printing_idle_and_offline_states()
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));

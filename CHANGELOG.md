@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Version 1.0.52 — 30 novembre 2026
+
+- Surveillance : une courte coupure de la liaison avec l’imprimante n’affiche plus « Hors ligne » ; la carte se reconnecte aussitôt et ne passe hors ligne qu’après deux échecs de suite.
+
 ## Version 1.0.51 — 30 novembre 2026
 
 - Surveillance : la vidéo en direct occupe toute la largeur de la carte.

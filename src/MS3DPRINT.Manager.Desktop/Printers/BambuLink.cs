@@ -21,18 +21,22 @@ public static class BambuLink
         model.Contains("A1", StringComparison.OrdinalIgnoreCase) || model.TrimStart().StartsWith("P1", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Follows the printer until cancelled, reconnecting after a loss; <paramref name="offline"/> receives the reason.</summary>
-    public static async Task WatchStatusAsync(PrinterConnection c, Action<BambuStatus> status, Action<string> offline, CancellationToken cancel)
+    public static async Task WatchStatusAsync(PrinterConnection c, Action<BambuStatus> status, Action<string> offline, CancellationToken cancel, TimeSpan? retryDelay = null)
     {
+        // Bambu printers drop LAN MQTT clients now and then (other clients, Wi-Fi hiccups): reconnect at once and report
+        // offline only after two failed attempts in a row, so a short drop never blanks the card.
+        var misses = 0;
         while (!cancel.IsCancellationRequested)
         {
             try
             {
                 var report = new BambuReport();
                 var lost = new TaskCompletionSource();
+                var received = false;
                 using var client = new MqttClientFactory().CreateMqttClient();
                 client.ApplicationMessageReceivedAsync += e =>
                 {
-                    if (report.Apply(e.ApplicationMessage.ConvertPayloadToString()) is { } s) status(s);
+                    if (report.Apply(e.ApplicationMessage.ConvertPayloadToString()) is { } s) { received = true; status(s); }
                     return Task.CompletedTask;
                 };
                 client.DisconnectedAsync += _ => { lost.TrySetResult(); return Task.CompletedTask; };
@@ -47,11 +51,13 @@ public static class BambuLink
                 // The printer then sends only changes: ask once for the full state.
                 await client.PublishStringAsync($"device/{c.Serial}/request", """{"pushing":{"sequence_id":"0","command":"pushall"}}""", cancellationToken: cancel);
                 await lost.Task.WaitAsync(cancel);
-                offline("Connexion perdue, nouvelle tentative…");
+                // A link that delivered a status was healthy; one dropped before any status counts as a failed attempt.
+                misses = received ? 0 : misses + 1;
+                if (misses >= 2) offline("Connexion perdue, nouvelle tentative…");
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return; }
-            catch (Exception exception) { offline(OfflineReason(exception)); }
-            try { await Task.Delay(RetryDelay, cancel); } catch (OperationCanceledException) { return; }
+            catch (Exception exception) { if (++misses >= 2) offline(OfflineReason(exception)); }
+            try { await Task.Delay(misses == 0 ? TimeSpan.FromSeconds(1) : retryDelay ?? RetryDelay, cancel); } catch (OperationCanceledException) { return; }
         }
     }
 
