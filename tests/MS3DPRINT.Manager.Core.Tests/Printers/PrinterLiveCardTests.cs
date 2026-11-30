@@ -56,7 +56,7 @@ public sealed class PrinterLiveCardTests
             Assert.NotNull(frame);
             frame.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             Assert.Equal("Hors ligne", offline.GetVisualDescendantsText().First(t => t is "Hors ligne"));
-            // Compact: temperatures, AMS and camera hidden, the progress stays.
+            // Compact: temperatures and AMS hidden, the camera and the progress stay.
             foreach (var card in new[] { printing, idle, offline }) card.SetCompact(true);
             window.Width = 1100;
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();

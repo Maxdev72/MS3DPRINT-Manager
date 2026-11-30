@@ -40,7 +40,7 @@ public sealed class PrinterLiveCard : Border, IDisposable
     private readonly InfoTile _nozzle = new("Buse", "IconNozzle"), _bed = new("Plateau", "IconHeat"), _chamber = new("Enceinte", "IconCube");
     private readonly WrapPanel _trays = new();
     private double _fraction;
-    // Camera, temperatures and AMS: hidden in compact mode.
+    // Temperatures and AMS: hidden in compact mode.
     private Control[] _details = [];
     private CancellationTokenSource? _cameraCancel;
     private VlcCamera? _video;
@@ -105,7 +105,7 @@ public sealed class PrinterLiveCard : Border, IDisposable
         job.Children[0].Margin = new(0, 2, 0, 0);
         Grid.SetColumn(_job, 1);
         Control[] details = [Divider(), Section("Températures", "IconThermometer", Row(_nozzle, _bed, _chamber)), Divider(), Section("AMS", "IconSpool", _trays)];
-        _details = [cameraFrame, .. details];
+        _details = details;
         var body = new StackPanel
         {
             Children =
@@ -123,7 +123,7 @@ public sealed class PrinterLiveCard : Border, IDisposable
         _ = Task.Run(() => BambuLink.WatchStatusAsync(connection, s => Dispatcher.UIThread.Post(() => Show(s)), m => Dispatcher.UIThread.Post(() => ShowOffline(m)), token));
     }
 
-    /// <summary>Compact: name, state, progress and end time only; the caller also stops the camera.</summary>
+    /// <summary>Compact: name, state, camera, progress and end time only.</summary>
     public void SetCompact(bool compact)
     {
         foreach (var control in _details) control.IsVisible = !compact;

@@ -161,6 +161,8 @@
       <StreamGeometry x:Key="IconMove">M4 8h13 M14 5l3 3-3 3 M20 16H7 M10 13l-3 3 3 3</StreamGeometry>
       <StreamGeometry x:Key="IconGrip">M8 5h1 M15 5h1 M8 12h1 M15 12h1 M8 19h1 M15 19h1</StreamGeometry>
       <StreamGeometry x:Key="IconProjectList">M4 5h2v2H4Z M10 6h10 M4 11h2v2H4Z M10 12h10 M4 17h2v2H4Z M10 18h10</StreamGeometry>
+      <StreamGeometry x:Key="IconCardsDetailed">M5 3h14v18H5Z M5 11h14 M8 14.5h8 M8 17.5h5</StreamGeometry>
+      <StreamGeometry x:Key="IconCardsCompact">M4 4h7v7H4Z M13 4h7v7h-7Z M4 13h7v7H4Z M13 13h7v7h-7Z</StreamGeometry>
       <StreamGeometry x:Key="IconProjectTasks">M3 5l2 2 4-4 M12 5h9 M3 12l2 2 4-4 M12 12h9 M4 19h3 M12 19h9</StreamGeometry>
       <StreamGeometry x:Key="IconToday">M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4 M11 14h2v2h-2z</StreamGeometry>
       <StreamGeometry x:Key="IconInbox">M3 13h5l2 3h4l2-3h5 M5 5h14l2 8v6H3v-6z</StreamGeometry>

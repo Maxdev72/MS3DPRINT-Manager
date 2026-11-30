@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Version 1.0.47 — 30 novembre 2026
+
+- Surveillance : les cartes compactes gardent la caméra ; seules les températures et l’AMS sont masquées.
+- Surveillance : bouton « Plein écran » pour afficher la surveillance sur tout l’écran (Échap pour quitter).
+- Surveillance : le choix entre cartes détaillées et compactes se fait par deux icônes.
+
 ## Version 1.0.46 — 30 novembre 2026
 
 - Surveillance : choix entre cartes « Détaillées » et « Compactes » (nom, état, avancement et fin prévue, sans caméra).

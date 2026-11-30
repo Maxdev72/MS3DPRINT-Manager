@@ -18,8 +18,8 @@ public partial class MainWindow
         ? Path.Combine(Path.GetDirectoryName(file)!, "surveillance-window.json")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "MS3DPRINT Manager", "surveillance-window.json"));
 
-    /// <summary>Cameras run while someone can see them: detailed cards, on the page or in the separate window.</summary>
-    private bool CamerasWanted => !_monitoringView.Compact && (MonitoringWorkspacePanel.IsVisible || _monitoringWindow is not null);
+    /// <summary>Cameras run while someone can see them: on the page or in the separate window.</summary>
+    private bool CamerasWanted => MonitoringWorkspacePanel.IsVisible || _monitoringWindow is not null;
 
     private void DetachMonitoring_Click(object? sender, RoutedEventArgs e) => OpenMonitoringWindow();
 

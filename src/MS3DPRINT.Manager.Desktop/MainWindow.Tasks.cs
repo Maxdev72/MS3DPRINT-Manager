@@ -221,7 +221,7 @@ public partial class MainWindow
         AutomationProperties.SetName(fold, (collapsed ? "Déplier " : "Replier ") + label);
         fold.Click += (_, _) => { if (!_collapsedTaskGroups.Add(key)) _collapsedTaskGroups.Remove(key); RenderTasks(); };
 
-        var name = new TextBlock { Text = label, FontSize = Ui.Text.Title, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var name = new TextBlock { Text = label, FontSize = Ui.Text.Title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { name } };
         if (project is not null) text.Children.Add(new TextBlock { Text = $"{project.ClientTitle()} · {project.Reference}", Classes = { "caption" }, TextTrimming = TextTrimming.CharacterEllipsis });
         // Without a project the name is plain text: the button padding is added so both names line up.

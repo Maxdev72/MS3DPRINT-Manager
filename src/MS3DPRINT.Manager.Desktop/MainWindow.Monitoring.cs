@@ -165,15 +165,18 @@ public partial class MainWindow
     /// <summary>Détaillé / Compact and the card size; the number of columns follows the width of the window.</summary>
     private Control MonitoringViewBar()
     {
-        var detailed = new ToggleButton { Content = "Détaillées", IsChecked = !_monitoringView.Compact };
-        var compact = new ToggleButton { Content = "Compactes", IsChecked = _monitoringView.Compact };
-        ToolTip.SetTip(compact, "Nom, état, avancement et fin prévue seulement, sans caméra");
+        var detailed = new ToggleButton { Content = Icons.Glyph("IconCardsDetailed"), Classes = { "tool" }, IsChecked = !_monitoringView.Compact };
+        var compact = new ToggleButton { Content = Icons.Glyph("IconCardsCompact"), Classes = { "tool" }, IsChecked = _monitoringView.Compact };
+        ToolTip.SetTip(detailed, "Cartes détaillées : caméra, avancement, températures et AMS");
+        ToolTip.SetTip(compact, "Cartes compactes : caméra, état, avancement et fin prévue, sans températures ni AMS");
+        Avalonia.Automation.AutomationProperties.SetName(detailed, "Cartes détaillées");
+        Avalonia.Automation.AutomationProperties.SetName(compact, "Cartes compactes");
         void Choose(bool isCompact)
         {
             detailed.IsChecked = !isCompact;
             compact.IsChecked = isCompact;
             SaveMonitoringView(_monitoringView with { Compact = isCompact });
-            foreach (var live in _liveCards.Values) { live.SetCompact(isCompact); live.SetCameraActive(CamerasWanted); }
+            foreach (var live in _liveCards.Values) live.SetCompact(isCompact);
         }
         detailed.Click += (_, _) => Choose(false);
         compact.Click += (_, _) => Choose(true);
@@ -181,15 +184,30 @@ public partial class MainWindow
         Avalonia.Automation.AutomationProperties.SetName(size, "Taille des cartes");
         ToolTip.SetTip(size, "Petites cartes : plus d’imprimantes par ligne ; grandes cartes : écran éloigné ou télévision");
         size.ValueChanged += (_, e) => { SaveMonitoringView(_monitoringView with { CardWidth = e.NewValue }); UpdateMonitoringColumns(); };
+        // Fills the screen with the window that shows the cards: the page or the separate window (Échap or F11 to leave).
+        var fullScreen = new Button { Content = Icons.Label("IconExpand", "Plein écran"), Margin = new(16, 0, 0, 0) };
+        ToolTip.SetTip(fullScreen, "Afficher la surveillance sur tout l’écran (F11 ; Échap pour quitter)");
+        fullScreen.Click += (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(fullScreen) is Window window)
+                window.WindowState = window.WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+        };
+        // The separate window has its own F11 / Échap; the main window only needs Échap to leave full screen.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Escape || WindowState != WindowState.FullScreen) return;
+            WindowState = WindowState.Normal;
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         return new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
             Children =
             {
-                new TextBlock { Text = "Cartes", Classes = { "caption" }, VerticalAlignment = VerticalAlignment.Center },
                 detailed, compact,
                 new TextBlock { Text = "Taille", Classes = { "caption" }, VerticalAlignment = VerticalAlignment.Center, Margin = new(16, 0, 0, 0) },
-                size
+                size,
+                fullScreen
             }
         };
     }
