@@ -49,7 +49,8 @@ public sealed class PrinterLiveCardTests
                 244, 245, 70, 70, 34, [new(0x05000100, 0x00030004, new DateTime(2026, 11, 25, 15, 36, 0)), new(0x05030000, 0x00030029)], [new("PLA", "F28C38"), new("PETG", "FFFFFF"), new("PP-GF", "FFFFFF"), new("PLA-S", "1E1E1E")], SecondNozzle: 47)));
             var idle = Card("A1", c => Show(c, new BambuStatus("FINISH", 100, 0, 200, 200, "Support", 26, 0, 24, 0, null, [], [new("PLA", "3D7BD9")])));
             var offline = Card("H2S", c => typeof(PrinterLiveCard).GetMethod("ShowOffline", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(c, ["Imprimante injoignable : vérifiez l’adresse et qu’elle est allumée."]));
-            var window = new Window { Width = 1440, Height = 1040, Content = new StackPanel { Margin = new(24), Spacing = 24, Children = { Summary(), new UniformGrid { Columns = 3, Children = { printing, idle, offline } } } } };
+            var grid = new UniformGrid { Columns = 3, Children = { printing, idle, offline } };
+            var window = new Window { Width = 1440, Height = 1040, Content = new StackPanel { Margin = new(24), Spacing = 24, Children = { Summary(), grid } } };
             window.Show();
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using var frame = window.CaptureRenderedFrame();
@@ -63,6 +64,13 @@ public sealed class PrinterLiveCardTests
             using (var compact = window.CaptureRenderedFrame()) compact!.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance-compact.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             Assert.DoesNotContain(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text == "Températures" && t.IsEffectivelyVisible);
             Assert.Contains(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text == "Fin prévue" && t.IsEffectivelyVisible);
+            // Larger cards scale their text with them.
+            var before = printing.Bounds.Width;
+            grid.Columns = 2;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using (var large = window.CaptureRenderedFrame()) large!.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance-large.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            var scale = ((Avalonia.Media.ScaleTransform)((LayoutTransformControl)printing.Child!).LayoutTransform!).ScaleX;
+            Assert.True(printing.Bounds.Width > before && scale > 1.1, $"card {printing.Bounds.Width} px, scale {scale}");
             foreach (var card in new[] { printing, idle, offline }) card.Dispose();
             window.Close();
             return true;

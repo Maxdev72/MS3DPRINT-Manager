@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Version 1.0.48 — 30 novembre 2026
+
+- Surveillance : les textes, icônes et la caméra grandissent avec la taille des cartes, en proportion.
+
 ## Version 1.0.47 — 30 novembre 2026
 
 - Surveillance : les cartes compactes gardent la caméra ; seules les températures et l’AMS sont masquées.

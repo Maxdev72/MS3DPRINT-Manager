@@ -40,6 +40,8 @@ public sealed class PrinterLiveCard : Border, IDisposable
     private readonly InfoTile _nozzle = new("Buse", "IconNozzle"), _bed = new("Plateau", "IconHeat"), _chamber = new("Enceinte", "IconCube");
     private readonly WrapPanel _trays = new();
     private double _fraction;
+    /// <summary>Card width at which the content shows at its normal size.</summary>
+    public const double DesignWidth = 400;
     // Temperatures and AMS: hidden in compact mode.
     private Control[] _details = [];
     private CancellationTokenSource? _cameraCancel;
@@ -116,7 +118,14 @@ public sealed class PrinterLiveCard : Border, IDisposable
             }
         };
         body.Children.AddRange(details);
-        Child = body;
+        // Proportional: the content is laid out for DesignWidth and scaled to the card, so text grows with the card.
+        var scaled = new LayoutTransformControl { Child = body };
+        Child = scaled;
+        SizeChanged += (_, e) =>
+        {
+            var scale = Math.Max(0.5, (e.NewSize.Width - BorderThickness.Left - BorderThickness.Right) / DesignWidth);
+            if (scaled.LayoutTransform is not ScaleTransform current || Math.Abs(current.ScaleX - scale) > 0.005) scaled.LayoutTransform = new ScaleTransform(scale, scale);
+        };
         Render(null, "Connexion…", null);
         if (!connect) return;
         var token = _cancel.Token;
