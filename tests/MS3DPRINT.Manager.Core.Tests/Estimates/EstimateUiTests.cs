@@ -105,7 +105,17 @@ public sealed partial class EstimateUiTests : IDisposable
     {
         Environment.SetEnvironmentVariable("MS3DPRINT_WORKSPACE", _oldWorkspace);
         Environment.SetEnvironmentVariable("MS3DPRINT_WINDOW_FILE", _oldWindowFile);
-        Directory.Delete(_root, true);
+        // A closed window may still be finishing a background write (mobile snapshot, preload) in the workspace: retry for a
+        // moment, and never turn a passed test into a failure over its temporary folder.
+        for (var attempt = 0; ; attempt++)
+        {
+            try { if (Directory.Exists(_root)) Directory.Delete(_root, true); return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 20) return;
+                Thread.Sleep(100);
+            }
+        }
     }
     private static object? Invoke(MainWindow window, string method, params object?[] args)
     {
