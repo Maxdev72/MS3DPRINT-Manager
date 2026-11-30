@@ -85,9 +85,12 @@ public static class SlicerEstimateReader
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
         if (archive.GetEntry("Metadata/slice_info.config") is { Length: < ScanBytes } info)
         {
+            // The announced length is not trusted: at most ScanBytes characters are read.
             using var reader = new StreamReader(info.Open(), Encoding.UTF8);
+            var summary = new char[ScanBytes];
+            var length = reader.ReadBlock(summary, 0, summary.Length);
             decimal grams = 0, seconds = 0; var plates = 0;
-            foreach (var plate in reader.ReadToEnd().Split("<plate>", StringSplitOptions.RemoveEmptyEntries).Skip(1))
+            foreach (var plate in new string(summary, 0, length).Split("<plate>", StringSplitOptions.RemoveEmptyEntries).Skip(1))
             {
                 var values = PlateMeta.Matches(plate).ToDictionary(m => m.Groups[1].Value.ToLowerInvariant(), m => decimal.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
                 if (!values.TryGetValue("prediction", out var plateSeconds) || plateSeconds <= 0) continue;

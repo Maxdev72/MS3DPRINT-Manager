@@ -155,7 +155,9 @@ public partial class MainWindow
         if (_taskProjectFilter is { } filter && TaskProject(filter) is null) _taskProjectFilter = null;
         TaskViewTitle.Text = TaskProject(_taskProjectFilter)?.Title() ?? "Tâches";
         var open = _tasks.Count(t => !t.IsDeleted && !t.IsCompleted && (_taskProjectFilter is null || t.ProjectId == _taskProjectFilter));
-        TasksSummary.Text = open switch { 0 => "Rien à faire", 1 => "1 tâche", _ => $"{open} tâches" };
+        // Ticked tasks stay on the sheet for the day: with nothing left, it says so rather than « Rien à faire ».
+        var ticked = _tasks.Any(t => !t.IsDeleted && t.IsCompleted && (_taskProjectFilter is null || t.ProjectId == _taskProjectFilter));
+        TasksSummary.Text = open switch { 0 => ticked ? "Tout est fait" : "Rien à faire", 1 => "1 tâche", _ => $"{open} tâches" };
         RenderTaskProjectFilter();
         RenderNewTaskChips(today);
 

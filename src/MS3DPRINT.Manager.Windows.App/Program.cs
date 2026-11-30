@@ -14,7 +14,8 @@ internal static class Program
         // One Manager per user session: a second one could not hold the remote cache and would run without its server connection.
         using var single = new Mutex(false, @"Local\MS3DPRINT-Manager-single-instance");
         bool owned;
-        try { owned = single.WaitOne(1500); } catch (AbandonedMutexException) { owned = true; }
+        // After « Redémarrer le logiciel » the previous instance is still closing: wait for it rather than wake it.
+        try { owned = single.WaitOne(args.Contains("--after-restart") ? 15000 : 1500); } catch (AbandonedMutexException) { owned = true; }
         var showSurveillance = args.Any(a => a.StartsWith(WindowsToast.SurveillanceLink, StringComparison.OrdinalIgnoreCase));
         // A notification click starts this executable with the "ms3dprint://surveillance" link: wake the running one.
         using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MS3DPRINT-Manager-show-surveillance");
@@ -39,6 +40,8 @@ internal static class Program
         if (ocr.IsAvailable) MS3DPRINT.Manager.Core.Recognition.DocumentReader.Ocr = ocr;
         MS3DPRINT.Manager.Core.Recognition.DocumentReader.Rasterizer = new MS3DPRINT.Manager.Windows.WindowsPdfRasterizer();
         DesktopApplication.RemoteSessionStoreFactory = () => new MS3DPRINT.Manager.Windows.Remote.WindowsRemoteSessionStore();
+        MS3DPRINT.Manager.Core.Remote.RemoteWorkspaceCache.Protect = MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect;
+        MS3DPRINT.Manager.Core.Remote.RemoteWorkspaceCache.Unprotect = MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect;
         DesktopApplication.ReduceMotion = !ClientAreaAnimationsEnabled();
         ConfigureUpdates();
         DesktopApplication.BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

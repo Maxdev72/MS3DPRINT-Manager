@@ -67,8 +67,9 @@ public partial class MainWindow
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Notify(e.Message, error: true); }
         };
         var folder = MobileInbox.FolderFor(root);
-        var pending = 0;
-        try { var scan = MobileInbox.Scan(root); pending = scan.Items.Count + scan.Revenues.Count; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        // The exchange folder may sit in Nextcloud « on demand »: it is scanned off the UI thread, the count filled in after.
+        var pendingRow = SettingsValueRow("Saisies du téléphone à importer", "…");
+        _ = CountMobilePendingAsync(root, (TextBlock)((Grid)((Border)pendingRow).Child!).Children[^1]);
         var last = _mobilePublishedAt == DateTimeOffset.MinValue ? "pas encore publié depuis l’ouverture du logiciel" : $"publié à {_mobilePublishedAt:HH:mm}";
         var open = new Button { Content = Icons.Label("IconOpen", "Ouvrir le dossier d’échange", 16) };
         open.Click += (_, _) =>
@@ -82,10 +83,20 @@ public partial class MainWindow
         {
             SettingsValueRow("Dossier d’échange", MobileExchange.FolderName),
             SettingsValueRow("État de l’atelier", last + (_mobilePublishError is null ? "" : " · erreur : " + _mobilePublishError)),
-            SettingsValueRow("Saisies du téléphone à importer", pending.ToString())
+            pendingRow
         } };
         var header = SettingsCardHeader("IconUpload", "Application mobile", "Le téléphone lit l’état de l’atelier et dépose ses saisies (achats, recettes, photos) dans le dossier « " + MobileExchange.FolderName + " » ; vous les importez ici, après vérification.");
         return new Border { Classes = { "card-raised" }, Child = new StackPanel { Spacing = 16, Children = { header, publish, details, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { open, now } } } } };
+    }
+
+    private static async Task CountMobilePendingAsync(string root, TextBlock value)
+    {
+        try
+        {
+            var scan = await Task.Run(() => MobileInbox.Scan(root));
+            value.Text = (scan.Items.Count + scan.Revenues.Count).ToString();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { value.Text = "Illisible"; }
     }
 
     /// <summary>Imports the collections noted on the phone, after confirmation. A line already recorded (same id) is only filed away.</summary>

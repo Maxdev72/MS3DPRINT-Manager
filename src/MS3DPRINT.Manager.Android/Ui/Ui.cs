@@ -17,7 +17,7 @@ public static class Pal
     public static readonly IBrush Border = Brush.Parse("#2A4664");
     public static readonly IBrush Subtle = Brush.Parse("#1C334E");
     public static readonly IBrush Text = Brush.Parse("#F5F9FF");
-    public static readonly IBrush Muted = Brush.Parse("#B1C2D9");
+    public static readonly IBrush Muted = Brush.Parse("#C8D5E6");
     public static readonly IBrush Faint = Brush.Parse("#91AAC8");
     public static readonly IBrush Accent = Brush.Parse("#76B8FF");
     public static readonly IBrush AccentSoft = Brush.Parse("#142C59");

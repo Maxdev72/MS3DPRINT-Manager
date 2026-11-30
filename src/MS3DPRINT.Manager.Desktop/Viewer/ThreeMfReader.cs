@@ -18,6 +18,9 @@ public static class ThreeMfReader
     /// <summary>What the XML of all the models may weigh once unpacked: a small ZIP can hide gigabytes.</summary>
     private const long MaxUnpackedBytes = 800L * 1024 * 1024;
     private const int MaxTriangles = 25_000_000;
+    /// <summary>Vertices are capped too: a file of vertices without triangles would otherwise fill the memory.</summary>
+    private const int MaxVertices = 25_000_000;
+    private const string TooLarge = "Ce fichier 3MF est trop volumineux une fois décompressé pour être affiché.";
     private const int MaxDepth = 16;
 
     private sealed record Component(string? Path, int ObjectId, Matrix4x4 Transform);
@@ -59,7 +62,9 @@ public static class ThreeMfReader
     {
         using var archive = ZipFile.OpenRead(path);
         var unpacked = archive.Entries.Where(entry => entry.FullName.EndsWith(".model", StringComparison.OrdinalIgnoreCase)).Sum(entry => entry.Length);
-        if (unpacked > MaxUnpackedBytes) throw new InvalidDataException("Ce fichier 3MF est trop volumineux une fois décompressé pour être affiché.");
+        if (unpacked > MaxUnpackedBytes) throw new InvalidDataException(TooLarge);
+        // The sizes above are what the ZIP announces: the bytes really unpacked are counted as they are read.
+        var budget = new MS3DPRINT.Manager.Core.Files.ReadBudget(MaxUnpackedBytes);
 
         var parts = new Dictionary<string, ModelPart>(StringComparer.OrdinalIgnoreCase);
         ModelPart Part(string partPath)
@@ -67,10 +72,10 @@ public static class ThreeMfReader
             var key = Normalise(partPath);
             if (parts.TryGetValue(key, out var known)) return known;
             var entry = Find(archive, key) ?? throw new InvalidDataException("Fichier 3MF incomplet : le modèle « " + key + " » est introuvable.");
-            return parts[key] = ReadPart(entry, cancellationToken);
+            return parts[key] = ReadPart(entry, budget, cancellationToken);
         }
 
-        var rootPath = RootModelPath(archive);
+        var rootPath = RootModelPath(archive, budget);
         var root = Part(rootPath);
         var objects = new List<(string, MeshModel)>();
         var triangles = 0;
@@ -126,11 +131,11 @@ public static class ThreeMfReader
         => archive.Entries.FirstOrDefault(entry => string.Equals(Normalise(entry.FullName), normalisedPath, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The main model of the package, as its relationships name it (usually <c>3D/3dmodel.model</c>).</summary>
-    private static string RootModelPath(ZipArchive archive)
+    private static string RootModelPath(ZipArchive archive, MS3DPRINT.Manager.Core.Files.ReadBudget budget)
     {
         if (Find(archive, RelationshipsPath) is { } relationships)
         {
-            using var stream = relationships.Open();
+            using var stream = new MS3DPRINT.Manager.Core.Files.LimitedReadStream(relationships.Open(), budget, TooLarge);
             using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             while (reader.Read())
             {
@@ -145,14 +150,15 @@ public static class ThreeMfReader
 
     // ---- one model file -------------------------------------------------------------------------------------------------
 
-    private static ModelPart ReadPart(ZipArchiveEntry entry, CancellationToken cancellationToken)
+    private static ModelPart ReadPart(ZipArchiveEntry entry, MS3DPRINT.Manager.Core.Files.ReadBudget budget, CancellationToken cancellationToken)
     {
         var part = new ModelPart();
-        using var stream = entry.Open();
+        using var stream = new MS3DPRINT.Manager.Core.Files.LimitedReadStream(entry.Open(), budget, TooLarge);
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         ModelObject? current = null;
         var currentId = 0;
         var triangles = 0;
+        var vertices = 0;
         while (reader.Read())
         {
             if ((triangles & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
@@ -174,6 +180,7 @@ public static class ThreeMfReader
                     if (reader.IsEmptyElement) { part.Objects[currentId] = current; current = null; }
                     break;
                 case "vertex" when current is not null:
+                    if (++vertices > MaxVertices) throw new InvalidDataException("Ce fichier 3MF contient trop de sommets pour être affiché.");
                     current.Vertices.Add(new Vector3(Float(reader.GetAttribute("x")), Float(reader.GetAttribute("y")), Float(reader.GetAttribute("z"))));
                     break;
                 case "triangle" when current is not null:

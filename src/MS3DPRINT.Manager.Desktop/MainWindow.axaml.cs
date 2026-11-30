@@ -336,12 +336,43 @@ public partial class MainWindow : Window
         if (SearchResultsPanel.IsVisible) Dispatcher.UIThread.Post(PositionSearchResults, DispatcherPriority.Render);
     }
 
-    /// <summary>Last line of defence: an unexpected error is shown and logged, and the work in progress stays open.</summary>
+    private bool _askingRestart;
+
+    /// <summary>
+    /// Last line of defence. A disk or access error changed nothing in memory: it is shown and the work goes on. A program error
+    /// may have left an operation half done: after logging it, the user is offered to restart from what is saved.
+    /// </summary>
     public void ReportUnexpectedError(Exception exception)
     {
         ErrorLog.Write(exception);
-        Notify("Une erreur inattendue s’est produite. Réessayez ; si elle persiste, le détail est dans erreurs.log. (" + exception.Message + ")", error: true);
         EndBusyAll();
+        if (exception is IOException or UnauthorizedAccessException)
+        {
+            Notify("Le fichier ou le dossier est indisponible. Réessayez ; si l’erreur persiste, le détail est dans erreurs.log. (" + exception.Message + ")", error: true);
+            return;
+        }
+        if (_askingRestart) return;
+        _askingRestart = true;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                if (await new ConfirmRestartWindow(exception.Message).ShowDialog<bool>(this)) RestartApplication();
+                else Notify("Le logiciel continue. En cas de comportement étrange, redémarrez-le.", error: true);
+            }
+            finally { _askingRestart = false; }
+        });
+    }
+
+    /// <summary>Starts a new instance (it waits for this one to close), then closes normally so drafts and window position are kept.</summary>
+    private void RestartApplication()
+    {
+        if (Environment.ProcessPath is { } exe)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { "--after-restart" } })?.Dispose(); }
+            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException) { ErrorLog.Write(exception); }
+        }
+        QuitApplication();
     }
 
     private void EndBusyAll()

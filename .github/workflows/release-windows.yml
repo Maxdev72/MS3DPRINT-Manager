@@ -19,5 +19,5 @@ jobs:
           dotnet publish src/MS3DPRINT.Manager.Windows.App -c Release -r win-x64 --self-contained true -p:Version=$v -o publish
           # previous release first, so delta packages are built (fails harmlessly on the very first release)
           vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }}
-          vpk pack --packId MS3DPRINTManager --packTitle "MS3DPRINT Manager" --packVersion $v --packDir publish --mainExe MS3DPRINT.Manager.Windows.App.exe --icon src/MS3DPRINT.Manager.Windows.App/Assets/app-icon.ico
+          vpk pack --packId MS3DPRINTManager --packTitle "MS3DPRINT Manager" --packAuthors "MS3DPRINT" --packVersion $v --packDir publish --mainExe MS3DPRINT.Manager.Windows.App.exe --icon src/MS3DPRINT.Manager.Windows.App/Assets/app-icon.ico
           vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} --tag ${{ github.ref_name }} --publish --releaseName "MS3DPRINT Manager $v"

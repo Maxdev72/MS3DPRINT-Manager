@@ -9,6 +9,6 @@ $root = Split-Path $PSScriptRoot
 dotnet publish "$root\src\MS3DPRINT.Manager.Windows.App" -c Release -r win-x64 --self-contained true -p:Version=$Version -o "$root\outputs\velopack-publish"
 if ($LASTEXITCODE) { throw 'publish failed' }
 # Previous release files (for delta packages): vpk download github --repoUrl https://github.com/Maxdev72/MS3DPRINT-Manager
-vpk pack --packId MS3DPRINTManager --packTitle "MS3DPRINT Manager" --packVersion $Version `
+vpk pack --packId MS3DPRINTManager --packTitle "MS3DPRINT Manager" --packAuthors "MS3DPRINT" --packVersion $Version `
     --packDir "$root\outputs\velopack-publish" --mainExe MS3DPRINT.Manager.Windows.App.exe `
     --icon "$root\src\MS3DPRINT.Manager.Windows.App\Assets\app-icon.ico" --outputDir "$root\outputs\velopack"

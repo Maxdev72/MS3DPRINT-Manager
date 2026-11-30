@@ -18,7 +18,7 @@
       <StreamGeometry x:Key="IconCopy">M8 8H20V20H8Z M16 8V4H4V16H8</StreamGeometry>
       <!-- Text roles retain strong contrast on the navy surfaces. -->
       <SolidColorBrush x:Key="TextBrush" Color="#F5F9FF" />
-      <SolidColorBrush x:Key="MutedTextBrush" Color="#B1C2D9" />
+      <SolidColorBrush x:Key="MutedTextBrush" Color="#C8D5E6" />
       <SolidColorBrush x:Key="FaintTextBrush" Color="#A5BBD3" />
       <SolidColorBrush x:Key="PlaceholderBrush" Color="#7D91AA" />
       <!-- Accent and states -->

@@ -13,7 +13,7 @@ ne pas écrire de valeur hexadécimale ailleurs.
 | Surface / surélevée | SurfaceBrush / RaisedSurfaceBrush | #0C1A2D / #11243B |
 | Survol / appui | HoverBrush / PressedBrush | #183650 / #234967 |
 | Bordures | BorderBrush / SubtleBorderBrush | #2A4664 / #1C334E |
-| Texte / atténué / discret | TextBrush / MutedTextBrush / FaintTextBrush | #F5F9FF / #B1C2D9 / #A5BBD3 |
+| Texte / atténué / discret | TextBrush / MutedTextBrush / FaintTextBrush | #F5F9FF / #C8D5E6 / #A5BBD3 (trois niveaux à écart égal ; « discret » reste à 4,5:1 sur PressedBrush) |
 | Contours des champs | ControlBorderBrush | #7F9ABA |
 | Accent lisible / texte sur accent | AccentBrush / OnAccentBrush | #76B8FF / #071225 |
 | Action principale / texte | BrandBlueBrush / AccentForegroundBrush | #245CFF / #FFFFFF |

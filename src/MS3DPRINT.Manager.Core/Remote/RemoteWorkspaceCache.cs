@@ -16,6 +16,13 @@ public sealed class RemoteWorkspaceCache(string path)
     private readonly string _path = Path.GetFullPath(path);
     private static readonly JsonSerializerOptions Json = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
+    /// <summary>
+    /// Encryption of the copy on disk, set by the host where the system offers it (Windows: the user's account). The copy holds
+    /// client addresses and notes; without it (Linux) it stays plain JSON in the user's private folder.
+    /// </summary>
+    public static Func<byte[], byte[]>? Protect { get; set; }
+    public static Func<byte[], byte[]>? Unprotect { get; set; }
+
     public IDisposable AcquireLease()
     {
         WorkspacePathSafety.EnsureNoLinks(_path);
@@ -32,7 +39,10 @@ public sealed class RemoteWorkspaceCache(string path)
         if (new FileInfo(_path).Length > MaximumBytes) throw new InvalidDataException("Copie distante trop volumineuse.");
         try
         {
-            var copy = JsonSerializer.Deserialize<RemoteWorkspaceCopy>(File.ReadAllBytes(_path), Json)
+            var bytes = File.ReadAllBytes(_path);
+            // A copy saved before encryption is plain JSON: still read, and encrypted at the next save.
+            if (bytes.Length > 0 && bytes[0] != (byte)'{' && Unprotect is { } unprotect) bytes = unprotect(bytes);
+            var copy = JsonSerializer.Deserialize<RemoteWorkspaceCopy>(bytes, Json)
                 ?? throw new InvalidDataException("Copie distante vide.");
             Validate(copy);
             return copy;
@@ -45,6 +55,7 @@ public sealed class RemoteWorkspaceCache(string path)
         Validate(copy);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(copy, Json);
         if (bytes.Length > MaximumBytes) throw new InvalidDataException("Copie distante trop volumineuse.");
+        if (Protect is { } protect) bytes = protect(bytes);
         WorkspacePathSafety.EnsureNoLinks(_path);
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";

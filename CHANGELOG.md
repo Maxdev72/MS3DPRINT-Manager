@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## Version 1.0.43 — 30 novembre 2026
+
+- Fiabilité : après une erreur imprévue du logiciel, il propose de redémarrer pour repartir des données enregistrées ; une erreur de fichier ou d’accès reste un simple message.
+- Sécurité : les fichiers 3MF sont lus avec un plafond réel de taille et de sommets ; la copie hors ligne des clients est chiffrée avec votre compte Windows ; les dossiers temporaires des anciens rendus sont supprimés.
+- Serveur : une connexion relayée par un proxy non déclaré est refusée.
+- Paramètres : la carte « Application mobile » ne fige plus la page pendant la lecture du dossier d’échange.
+- Lisibilité : les trois niveaux de texte (normal, atténué, discret) sont mieux distincts.
+- Tâches : « Filtrer les tâches » et « Tout est fait » quand tout est coché.
+- Antivirus : le logiciel et l’installeur indiquent leur éditeur ; le chiffrement passe par la bibliothèque signée de Microsoft.
+
 ## Version 1.0.42 — 26 novembre 2026
 
 - Tâches : regroupées par projet, chaque projet avec un en-tête bien visible (nom, client, référence, nombre à faire, prochaine échéance ou retard) ; bouton « Tous les projets » et Échap pour revenir ; le choix du projet ne déborde plus de l’écran.

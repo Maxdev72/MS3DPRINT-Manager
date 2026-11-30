@@ -53,6 +53,22 @@ public sealed class ServerBoundaryTests
     }
 
     [Fact]
+    public async Task A_request_relayed_by_an_undeclared_proxy_is_refused()
+    {
+        // Behind an undeclared proxy everyone shares its address: the login limit would let anyone lock the owner out.
+        using var host = new ServerFixture();
+        var response = await host.Server.SendAsync(context =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.20");
+            context.Request.Scheme = "https";
+            context.Request.Method = "GET";
+            context.Request.Path = "/api/v1/clients";
+            context.Request.Headers["X-Forwarded-For"] = "198.51.100.7";
+        });
+        Assert.Equal(421, response.Response.StatusCode);
+    }
+
+    [Fact]
     public async Task Health_is_minimal_and_private_routes_require_login()
     {
         using var host = new ServerFixture();

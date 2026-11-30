@@ -61,6 +61,7 @@ public static class ServerApplication
         var app = builder.Build();
         _ = app.Services.GetRequiredService<ServerStorage>();
         _ = app.Services.GetRequiredService<SessionStore>();
+        var proxied = builder.Configuration.GetSection("Server:TrustedProxyAddresses").GetChildren().Any();
         app.UseForwardedHeaders();
         app.UseExceptionHandler();
         app.Use(async (context, next) =>
@@ -69,6 +70,13 @@ public static class ServerApplication
             context.Response.Headers.XContentTypeOptions = "nosniff";
             context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            // Behind an undeclared proxy every request carries the proxy's address, and the per-address login limit would let
+            // anyone lock the owner out: such requests are refused until the proxy is declared.
+            if (!proxied && context.Request.Headers.ContainsKey("X-Forwarded-For") && context.Request.Path != "/health")
+            {
+                await Results.Problem(statusCode: 421, title: "Requête relayée par un proxy non déclaré : renseignez Server:TrustedProxyAddresses.").ExecuteAsync(context);
+                return;
+            }
             if (!context.Request.IsHttps && context.Request.Path != "/health")
             {
                 await Results.Problem(statusCode: 400, title: "Une connexion HTTPS est requise.").ExecuteAsync(context);

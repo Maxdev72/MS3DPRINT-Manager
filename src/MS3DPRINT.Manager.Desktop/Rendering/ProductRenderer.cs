@@ -166,7 +166,28 @@ public static class ProductRenderer
     internal static string ScriptPath() => Script.Value;
 
     /// <summary>One temporary folder per running instance, so two windows never write the same files.</summary>
-    public static string WorkFolder() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ms3dprint-render", Environment.ProcessId.ToString())).FullName;
+    public static string WorkFolder() => Work.Value;
+
+    // The folders of instances that ended (renders, settings with model paths) are removed once, when the first render starts.
+    private static readonly Lazy<string> Work = new(() =>
+    {
+        var all = Path.Combine(Path.GetTempPath(), "ms3dprint-render");
+        if (Directory.Exists(all))
+            foreach (var folder in Directory.EnumerateDirectories(all))
+            {
+                if (!int.TryParse(Path.GetFileName(folder), out var id) || id == Environment.ProcessId || IsRunning(id)) continue;
+                try { Directory.Delete(folder, recursive: true); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            }
+        return Directory.CreateDirectory(Path.Combine(all, Environment.ProcessId.ToString())).FullName;
+    });
+
+    /// <summary>A process found under that number counts as running (its state may be unreadable when it belongs to another account): its folder is kept.</summary>
+    private static bool IsRunning(int id)
+    {
+        try { using var process = Process.GetProcessById(id); return true; }
+        catch (ArgumentException) { return false; }
+    }
 }
 
 /// <summary>

@@ -8,6 +8,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Assets/app-icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Who made the program, shown in its Properties: an anonymous unsigned executable is what antivirus heuristics watch. -->
+    <AssemblyTitle>MS3DPRINT Manager</AssemblyTitle>
+    <Product>MS3DPRINT Manager</Product>
+    <Company>MS3DPRINT</Company>
+    <Description>Gestion d’atelier d’impression 3D : projets, clients, devis, tâches et rendus</Description>
+    <Copyright>© 2026 MS3DPRINT</Copyright>
+    <NeutralLanguage>fr-FR</NeutralLanguage>
   </PropertyGroup>
 
   <ItemGroup>
