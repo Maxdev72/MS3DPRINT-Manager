@@ -311,7 +311,7 @@ public partial class MainWindow
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             { Notify("Le journal serveur doit être vérifié avant de changer de mode : " + ex.Message, true); return; }
         }
-        try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_workspaceModePath))!); File.WriteAllText(_workspaceModePath, server ? "server" : "local"); }
+        try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_workspaceModePath))!); MS3DPRINT.Manager.Core.Storage.AtomicFile.WriteAllText(_workspaceModePath, server ? "server" : "local"); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Notify("Choix du mode non enregistré : " + ex.Message, true); return; }
         _serverGeneration++;
         _serverConnection?.Dispose(); _serverConnection = null; _serverTimer.Stop();

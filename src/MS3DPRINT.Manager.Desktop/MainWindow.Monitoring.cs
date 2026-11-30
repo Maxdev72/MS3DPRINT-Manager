@@ -19,8 +19,9 @@ public partial class MainWindow
         var root = WorkspaceRoot;
         try
         {
-            var printers = await Task.Run(() => new WorkspaceInventoryReader().LoadPrinters(root));
-            RefreshLiveCards(printers);
+            var reader = new WorkspaceInventoryReader();
+            var printers = await Task.Run(() => reader.LoadPrinters(root));
+            RefreshLiveCards(printers, keepUnread: reader.ReadErrors.Count > 0);
             _ = BambuHmsTexts.LoadAsync();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
@@ -34,7 +35,8 @@ public partial class MainWindow
     private bool _liveCardsHooked;
 
     /// <summary>One live card per active printer that has a local connection; cards whose connection is unchanged keep running.</summary>
-    private void RefreshLiveCards(IReadOnlyList<PrinterProfile> printers)
+    /// <remarks><paramref name="keepUnread"/>: some printer files could not be read (being synced, say); cards of printers missing from the list stay.</remarks>
+    private void RefreshLiveCards(IReadOnlyList<PrinterProfile> printers, bool keepUnread = false)
     {
         if (!_liveCardsHooked)
         {
@@ -52,7 +54,7 @@ public partial class MainWindow
         var wanted = printers.Where(p => p.IsActive).Select(p => (Printer: p, Connection: PrinterConnectionStore.Default.Get(p.Id)))
             .Where(x => x.Connection is not null).ToArray();
         foreach (var id in _liveCards.Keys.ToArray())
-            if (!wanted.Any(x => x.Printer.Id == id && x.Connection == _liveCards[id].Connection && x.Printer.Name == _liveCards[id].Printer.Name && x.Printer.Model == _liveCards[id].Printer.Model))
+            if (!(keepUnread && printers.All(p => p.Id != id)) && !wanted.Any(x => x.Printer.Id == id && x.Connection == _liveCards[id].Connection && x.Printer.Name == _liveCards[id].Printer.Name && x.Printer.Model == _liveCards[id].Printer.Model))
             { _liveCards[id].Dispose(); _liveCards.Remove(id); _lastPrinterStatus.Remove(id); }
         foreach (var (printer, connection) in wanted)
             if (!_liveCards.ContainsKey(printer.Id))
@@ -64,10 +66,10 @@ public partial class MainWindow
                 _liveCards[printer.Id] = card;
             }
         PrinterLivePanel.Children.Clear();
-        foreach (var (printer, _) in wanted) PrinterLivePanel.Children.Add(_liveCards[printer.Id]);
+        foreach (var card in wanted.Select(x => _liveCards[x.Printer.Id]).Concat(_liveCards.Values).Distinct()) PrinterLivePanel.Children.Add(card);
         RefreshMonitoringSummary();
         MonitoringEmptyHost.Children.Clear();
-        if (wanted.Length == 0)
+        if (_liveCards.Count == 0)
             MonitoringEmptyHost.Children.Add(CreateEmptyState("IconCamera", "Aucune imprimante surveillée",
                 "Dans Imprimantes, modifiez une Bambu Lab et renseignez son adresse IP, son numéro de série et son code d’accès.", "Ouvrir les imprimantes",
                 async (_, _) => await NavigateToWorkspaceAsync("Imprimantes")));
@@ -159,7 +161,7 @@ public partial class MainWindow
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(MonitoringViewFile)!);
-            File.WriteAllText(MonitoringViewFile, JsonSerializer.Serialize(view));
+            MS3DPRINT.Manager.Core.Storage.AtomicFile.WriteAllText(MonitoringViewFile, JsonSerializer.Serialize(view));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { } // a display choice not kept must not stop the page
     }

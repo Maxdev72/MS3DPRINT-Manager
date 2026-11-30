@@ -484,7 +484,7 @@ public sealed class ModelBrowserView : UserControl
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SelectionFile)!);
-            File.WriteAllText(SelectionFile, JsonSerializer.Serialize(_selected.Order().ToList()));
+            MS3DPRINT.Manager.Core.Storage.AtomicFile.WriteAllText(SelectionFile, JsonSerializer.Serialize(_selected.Order().ToList()));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { /* the choice just is not remembered */ }
     }

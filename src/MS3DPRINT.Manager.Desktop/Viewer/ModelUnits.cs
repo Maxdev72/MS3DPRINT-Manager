@@ -61,7 +61,7 @@ public sealed class ModelUnitStore(string path)
             all[Key(modelPath)] = value;
             while (all.Count > MaxEntries) all.Remove(all.Keys.First());
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(all));
+            MS3DPRINT.Manager.Core.Storage.AtomicFile.WriteAllText(path, JsonSerializer.Serialize(all));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { /* a lost preference is not worth an error */ }
     }

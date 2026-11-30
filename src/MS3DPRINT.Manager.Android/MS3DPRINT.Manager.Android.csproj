@@ -6,15 +6,12 @@
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- The Android toolchain raises warnings of its own that the desktop projects do not have. -->
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <ApplicationId>fr.ms3dprint.compagnon</ApplicationId>
     <ApplicationTitle>MS3DPRINT Compagnon</ApplicationTitle>
     <ApplicationVersion>2</ApplicationVersion>
     <ApplicationDisplayVersion>1.1</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
-    <AndroidSupportedAbis>arm64-v8a;x86_64</AndroidSupportedAbis>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <!-- Do not set AndroidLinkMode=None: with it the Mono runtime aborts at startup (class-init instance_size assertion). -->
     <RootNamespace>MS3DPRINT.Manager.Companion</RootNamespace>

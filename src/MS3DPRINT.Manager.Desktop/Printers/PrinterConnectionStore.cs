@@ -21,13 +21,26 @@ public sealed class PrinterConnectionStore(string path)
         var all = Load();
         if (connection is null) all.Remove(printerId); else all[printerId] = connection;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, MS3DPRINT.Manager.Core.Storage.LocalProtection.Seal(JsonSerializer.SerializeToUtf8Bytes(all)));
+        // Written beside, then swapped in: a reader never sees a half-written file.
+        var temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, MS3DPRINT.Manager.Core.Storage.LocalProtection.Seal(JsonSerializer.SerializeToUtf8Bytes(all)));
+        File.Move(temporary, path, overwrite: true);
+        lock (_gate) _lastRead = new(all);
     }
+
+    private readonly object _gate = new();
+    private Dictionary<Guid, PrinterConnection> _lastRead = [];
 
     private Dictionary<Guid, PrinterConnection> Load()
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<Guid, PrinterConnection>>(MS3DPRINT.Manager.Core.Storage.LocalProtection.Open(File.ReadAllBytes(path))) ?? [] : []; }
-        // InvalidDataException: encrypted by another Windows account; the codes are entered again on this one.
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { return []; }
+        try
+        {
+            var all = File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<Guid, PrinterConnection>>(MS3DPRINT.Manager.Core.Storage.LocalProtection.Open(File.ReadAllBytes(path))) ?? [] : [];
+            lock (_gate) _lastRead = new(all);
+            return all;
+        }
+        // A file briefly locked or unreadable keeps the last connections read, so the live cards stay and a save does not
+        // wipe the other printers. InvalidDataException: encrypted by another Windows account; the codes are entered again.
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { lock (_gate) return new(_lastRead); }
     }
 }

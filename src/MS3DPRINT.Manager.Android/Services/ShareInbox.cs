@@ -49,7 +49,7 @@ public static class ShareInbox
     {
         try
         {
-            using var cursor = activity.ContentResolver!.Query(uri, [OpenableColumns.DisplayName], null, null, null);
+            using var cursor = activity.ContentResolver!.Query(uri, [IOpenableColumns.DisplayName], null, null, null);
             if (cursor is not null && cursor.MoveToFirst()) return cursor.GetString(0) ?? "fichier";
         }
         catch (Exception exception) when (exception is Java.Lang.Exception) { }

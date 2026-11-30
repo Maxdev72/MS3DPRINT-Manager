@@ -28,18 +28,18 @@ public sealed class EntryPage : UserControl
     private readonly (Control View, Func<int> Selected, Action<int> Select) _dateChoice;
     private readonly (Control View, Func<int> Selected, Action<int> Select) _paymentChoice;
     private readonly DatePicker _date = Ui.Ui.Input(new DatePicker { SelectedDate = DateTimeOffset.Now, IsVisible = false });
-    private readonly AutoCompleteBox _supplier = Ui.Ui.Input(new AutoCompleteBox { Watermark = "Nom du fournisseur", MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.Contains });
-    private readonly AutoCompleteBox _client = Ui.Ui.Input(new AutoCompleteBox { Watermark = "Nom du client (facultatif)", MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.Contains });
-    private readonly TextBox _label = Ui.Ui.Input(new TextBox { Watermark = "Ex. Visserie, bobines PLA" });
+    private readonly AutoCompleteBox _supplier = Ui.Ui.Input(new AutoCompleteBox { PlaceholderText = "Nom du fournisseur", MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.Contains });
+    private readonly AutoCompleteBox _client = Ui.Ui.Input(new AutoCompleteBox { PlaceholderText = "Nom du client (facultatif)", MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.Contains });
+    private readonly TextBox _label = Ui.Ui.Input(new TextBox { PlaceholderText = "Ex. Visserie, bobines PLA" });
     private readonly TextBox _amount = new()
     {
-        Watermark = "0,00", FontSize = 38, FontWeight = FontWeight.SemiBold, Foreground = Pal.Text, Background = Brushes.Transparent, BorderThickness = new Thickness(0), MinHeight = 64,
+        PlaceholderText = "0,00", FontSize = 38, FontWeight = FontWeight.SemiBold, Foreground = Pal.Text, Background = Brushes.Transparent, BorderThickness = new Thickness(0), MinHeight = 64,
         Padding = new Thickness(0, 8), VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch
     };
-    private readonly TextBox _goods = Ui.Ui.Input(new TextBox { Watermark = "Part marchandises en €" });
-    private readonly TextBox _reference = Ui.Ui.Input(new TextBox { Watermark = "N° de facture ou de ticket (facultatif)" });
-    private readonly TextBox _invoice = Ui.Ui.Input(new TextBox { Watermark = "N° de facture (facultatif)" });
-    private readonly AutoCompleteBox _project = Ui.Ui.Input(new AutoCompleteBox { Watermark = "Référence du projet (facultatif)", MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.Contains });
+    private readonly TextBox _goods = Ui.Ui.Input(new TextBox { PlaceholderText = "Part marchandises en €" });
+    private readonly TextBox _reference = Ui.Ui.Input(new TextBox { PlaceholderText = "N° de facture ou de ticket (facultatif)" });
+    private readonly TextBox _invoice = Ui.Ui.Input(new TextBox { PlaceholderText = "N° de facture (facultatif)" });
+    private readonly AutoCompleteBox _project = Ui.Ui.Input(new AutoCompleteBox { PlaceholderText = "Référence du projet (facultatif)", MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.Contains });
     private readonly Dictionary<Control, TextBlock> _errors = [];
     private readonly StackPanel _supplierField, _clientField, _purchaseExtras, _revenueExtras, _goodsField, _dateField;
     private readonly TextBlock _amountLabel = new() { FontSize = 12, FontWeight = FontWeight.Bold, Foreground = Pal.Faint, LetterSpacing = 1.2 };

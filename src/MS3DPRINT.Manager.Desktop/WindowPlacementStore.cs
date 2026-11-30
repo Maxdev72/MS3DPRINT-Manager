@@ -50,7 +50,7 @@ public sealed class WindowPlacementStore(string? path = null)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path, JsonSerializer.Serialize(placement));
+            MS3DPRINT.Manager.Core.Storage.AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(placement));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

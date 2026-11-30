@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## Version 1.0.53 — 30 novembre 2026
+
+- Surveillance : les cartes restent affichées quand un fichier d’imprimante ou le fichier des connexions est momentanément illisible (synchronisation en cours, par exemple).
+- Imprimantes : enregistrer une imprimante après une lecture ratée du fichier des connexions n’efface plus les codes d’accès des autres imprimantes.
+- Sécurité : le logiciel refuse d’ouvrir d’autres types de fichiers qui exécuteraient du code (aide .chm, images disque .iso/.vhd, modules Excel .xll, raccourcis Windows…).
+- Réglages : la position de la fenêtre, les préférences de rendu, la vue Surveillance et le mode local ou serveur sont enregistrés sans risque de fichier vide après une coupure.
+- Compagnon Android : compilation sans aucun avertissement, comme le reste du logiciel.
+
 ## Version 1.0.52 — 30 novembre 2026
 
 - Surveillance : une courte coupure de la liaison avec l’imprimante n’affiche plus « Hors ligne » ; la carte se reconnecte aussitôt et ne passe hors ligne qu’après deux échecs de suite.

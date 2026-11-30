@@ -72,7 +72,7 @@ public sealed class RenderPreferencesStore(string? path = null)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path, JsonSerializer.Serialize(preferences));
+            MS3DPRINT.Manager.Core.Storage.AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(preferences));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

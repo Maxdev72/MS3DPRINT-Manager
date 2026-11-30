@@ -10,6 +10,11 @@ public sealed class ExecutableFileGuardTests
     [InlineData("lien.lnk")]
     [InlineData("macro.vbs")]
     [InlineData("setup.exe. ")]
+    [InlineData("notice.chm")]
+    [InlineData("pilote.ISO")]
+    [InlineData("disque.vhdx")]
+    [InlineData("calcul.xll")]
+    [InlineData("reglage.settingcontent-ms")]
     public void Programs_and_scripts_are_recognised(string path) => Assert.True(ExecutableFileGuard.IsExecutable(path));
 
     [Theory]

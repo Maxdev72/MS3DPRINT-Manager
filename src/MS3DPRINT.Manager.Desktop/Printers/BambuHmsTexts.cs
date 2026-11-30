@@ -33,7 +33,7 @@ public static class BambuHmsTexts
                 {
                     json = fresh;
                     Directory.CreateDirectory(Path.GetDirectoryName(CachePath)!);
-                    await File.WriteAllTextAsync(CachePath, fresh);
+                    MS3DPRINT.Manager.Core.Storage.AtomicFile.WriteAllText(CachePath, fresh);
                 }
             }
             catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException) { }

@@ -25,7 +25,7 @@ public sealed class ProjectsPage : UserControl
 
     private readonly AppServices _app = AppServices.Current;
     private readonly Action<bool, SnapshotProject> _openEntry;
-    private readonly TextBox _search = Ui.Ui.Input(new TextBox { Watermark = "Rechercher un projet, un client, une référence" });
+    private readonly TextBox _search = Ui.Ui.Input(new TextBox { PlaceholderText = "Rechercher un projet, un client, une référence" });
     private readonly StackPanel _list = new() { Spacing = 10 };
     private readonly TextBlock _count = Ui.Ui.Muted("");
     private readonly Grid _tiles = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 8 };
