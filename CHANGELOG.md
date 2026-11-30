@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Version 1.0.54 — 30 novembre 2026
+
+- Surveillance : la vidéo des H2S, H2D, X1 et X2 ne reste plus figée ; sans image pendant 15 secondes, elle se relance d’elle-même.
+
 ## Version 1.0.53 — 30 novembre 2026
 
 - Surveillance : les cartes restent affichées quand un fichier d’imprimante ou le fichier des connexions est momentanément illisible (synchronisation en cours, par exemple).

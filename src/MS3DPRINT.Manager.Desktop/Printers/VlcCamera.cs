@@ -28,6 +28,9 @@ public sealed class VlcCamera : IDisposable
     private int _width, _height, _length;
     private byte[] _copy = [];
     private bool _posted, _disposed;
+    private const long StallMs = 15_000;
+    private readonly DispatcherTimer _watchdog;
+    private long _lastFrame;
     private WriteableBitmap? _bitmap;
 
     /// <summary>Why the video player cannot start, or null when it can.</summary>
@@ -53,6 +56,17 @@ public sealed class VlcCamera : IDisposable
         _player.SetVideoCallbacks(_lock, null, _display);
         _player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() => { if (!_disposed) stopped(); });
         _player.EndReached += (_, _) => Dispatcher.UIThread.Post(() => { if (!_disposed) stopped(); });
+        // A stalled stream (Wi-Fi hiccup, printer encoder stuck) keeps its connection open and raises no error: without
+        // frames for a while, the player is restarted like after an error.
+        _lastFrame = Environment.TickCount64;
+        _watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _watchdog.Tick += (_, _) =>
+        {
+            if (_disposed || Environment.TickCount64 - Interlocked.Read(ref _lastFrame) < StallMs) return;
+            _watchdog.Stop();
+            stopped();
+        };
+        _watchdog.Start();
         using var media = new Media(vlc, new Uri(url), ":network-caching=800", ":rtsp-tcp");
         _player.Play(media);
     }
@@ -85,6 +99,7 @@ public sealed class VlcCamera : IDisposable
 
     private void Display(IntPtr opaque, IntPtr picture)
     {
+        Interlocked.Exchange(ref _lastFrame, Environment.TickCount64);
         lock (_gate)
         {
             // Skip frames while the UI has not drawn the previous one.
@@ -113,6 +128,7 @@ public sealed class VlcCamera : IDisposable
     public void Dispose()
     {
         lock (_gate) _disposed = true;
+        _watchdog.Stop();
         var player = _player;
         // Stop waits for VLC's threads: never on the UI thread.
         _ = Task.Run(() => { player.Stop(); player.Dispose(); });
