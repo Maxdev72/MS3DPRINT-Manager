@@ -56,6 +56,13 @@ public sealed class PrinterLiveCardTests
             Assert.NotNull(frame);
             frame.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             Assert.Equal("Hors ligne", offline.GetVisualDescendantsText().First(t => t is "Hors ligne"));
+            // Compact: temperatures, AMS and camera hidden, the progress stays.
+            foreach (var card in new[] { printing, idle, offline }) card.SetCompact(true);
+            window.Width = 1100;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using (var compact = window.CaptureRenderedFrame()) compact!.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance-compact.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            Assert.DoesNotContain(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text == "Températures" && t.IsEffectivelyVisible);
+            Assert.Contains(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(printing).OfType<TextBlock>(), t => t.Text == "Fin prévue" && t.IsEffectivelyVisible);
             foreach (var card in new[] { printing, idle, offline }) card.Dispose();
             window.Close();
             return true;

@@ -40,6 +40,8 @@ public sealed class PrinterLiveCard : Border, IDisposable
     private readonly InfoTile _nozzle = new("Buse", "IconNozzle"), _bed = new("Plateau", "IconHeat"), _chamber = new("Enceinte", "IconCube");
     private readonly WrapPanel _trays = new();
     private double _fraction;
+    // Camera, temperatures and AMS: hidden in compact mode.
+    private Control[] _details = [];
     private CancellationTokenSource? _cameraCancel;
     private VlcCamera? _video;
     private BambuLink.RtspRelay? _relay;
@@ -102,23 +104,29 @@ public sealed class PrinterLiveCard : Border, IDisposable
         job.Children[0].VerticalAlignment = VerticalAlignment.Top;
         job.Children[0].Margin = new(0, 2, 0, 0);
         Grid.SetColumn(_job, 1);
-        Child = new StackPanel
+        Control[] details = [Divider(), Section("Températures", "IconThermometer", Row(_nozzle, _bed, _chamber)), Divider(), Section("AMS", "IconSpool", _trays)];
+        _details = [cameraFrame, .. details];
+        var body = new StackPanel
         {
             Children =
             {
                 new Grid { Margin = new(12, 12, 12, 12), ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 8, Children = { mark, name, _alerts, _badge } },
                 cameraFrame,
-                Section(null, null, job, new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16, Children = { ring, _track } }, Row(_finish, _remaining, _layer)),
-                Divider(),
-                Section("Températures", "IconThermometer", Row(_nozzle, _bed, _chamber)),
-                Divider(),
-                Section("AMS", "IconSpool", _trays)
+                Section(null, null, job, new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16, Children = { ring, _track } }, Row(_finish, _remaining, _layer))
             }
         };
+        body.Children.AddRange(details);
+        Child = body;
         Render(null, "Connexion…", null);
         if (!connect) return;
         var token = _cancel.Token;
         _ = Task.Run(() => BambuLink.WatchStatusAsync(connection, s => Dispatcher.UIThread.Post(() => Show(s)), m => Dispatcher.UIThread.Post(() => ShowOffline(m)), token));
+    }
+
+    /// <summary>Compact: name, state, progress and end time only; the caller also stops the camera.</summary>
+    public void SetCompact(bool compact)
+    {
+        foreach (var control in _details) control.IsVisible = !compact;
     }
 
     /// <summary>Opens or closes the camera stream; the status link is not affected.</summary>

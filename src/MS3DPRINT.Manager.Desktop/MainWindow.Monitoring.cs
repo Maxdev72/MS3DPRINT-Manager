@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using MS3DPRINT.Manager.Core.Printers;
 using MS3DPRINT.Manager.Desktop.Dashboard;
 using MS3DPRINT.Manager.Desktop.Printers;
@@ -43,8 +46,8 @@ public partial class MainWindow
                 foreach (var live in _liveCards.Values) live.SetCameraActive(CamerasWanted);
             };
             Closed += (_, _) => { _monitoringWindow?.Close(); StopLiveCards(); };
-            // Equal columns: about 420 px per card, so every card has the same width and its sections line up.
-            PrinterLivePanel.SizeChanged += (_, e) => PrinterLivePanel.Columns = Math.Max(1, (int)(e.NewSize.Width / 420));
+            // Equal columns of about the chosen card width, so every card has the same width and its sections line up.
+            PrinterLivePanel.SizeChanged += (_, _) => UpdateMonitoringColumns();
         }
         var wanted = printers.Where(p => p.IsActive).Select(p => (Printer: p, Connection: PrinterConnectionStore.Default.Get(p.Id)))
             .Where(x => x.Connection is not null).ToArray();
@@ -56,6 +59,7 @@ public partial class MainWindow
             {
                 var card = new PrinterLiveCard(printer, connection!);
                 card.Changed += () => { RefreshMonitoringSummary(); AnnouncePrinterChange(card); };
+                card.SetCompact(_monitoringView.Compact);
                 card.SetCameraActive(CamerasWanted);
                 _liveCards[printer.Id] = card;
             }
@@ -113,7 +117,8 @@ public partial class MainWindow
             var row = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 16 };
             var stages = new[] { _watchedTile, _printingTile, _offlineTile, _nextTile };
             for (var i = 0; i < stages.Length; i++) { Grid.SetColumn(stages[i], i); row.Children.Add(stages[i]); }
-            MonitoringSummary.Children.Add(row);
+            // The display choices travel with the cards into the separate window.
+            MonitoringSummary.Children.Add(new StackPanel { Spacing = 16, Children = { MonitoringViewBar(), row } });
         }
         var cards = _liveCards.Values.ToArray();
         _watchedTile.Set(cards.Length.ToString(), "Suivies en direct");
@@ -130,4 +135,64 @@ public partial class MainWindow
         MonitoringSummary.IsVisible = cards.Length > 0;
         RefreshMonitoringDetached();
     }
+
+    /// <summary>How the cards are shown, kept on this PC next to the window placement.</summary>
+    private sealed record MonitoringView(bool Compact = false, double CardWidth = 420);
+
+    private static readonly string MonitoringViewFile = Environment.GetEnvironmentVariable("MS3DPRINT_WINDOW_FILE") is { } file
+        ? Path.Combine(Path.GetDirectoryName(file)!, "surveillance-view.json")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "MS3DPRINT Manager", "surveillance-view.json");
+
+    private MonitoringView _monitoringView = LoadMonitoringView();
+
+    private static MonitoringView LoadMonitoringView()
+    {
+        try { return File.Exists(MonitoringViewFile) ? JsonSerializer.Deserialize<MonitoringView>(File.ReadAllText(MonitoringViewFile)) ?? new() : new(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or NotSupportedException) { return new(); }
+    }
+
+    private void SaveMonitoringView(MonitoringView view)
+    {
+        _monitoringView = view;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(MonitoringViewFile)!);
+            File.WriteAllText(MonitoringViewFile, JsonSerializer.Serialize(view));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { } // a display choice not kept must not stop the page
+    }
+
+    /// <summary>Détaillé / Compact and the card size; the number of columns follows the width of the window.</summary>
+    private Control MonitoringViewBar()
+    {
+        var detailed = new ToggleButton { Content = "Détaillées", IsChecked = !_monitoringView.Compact };
+        var compact = new ToggleButton { Content = "Compactes", IsChecked = _monitoringView.Compact };
+        ToolTip.SetTip(compact, "Nom, état, avancement et fin prévue seulement, sans caméra");
+        void Choose(bool isCompact)
+        {
+            detailed.IsChecked = !isCompact;
+            compact.IsChecked = isCompact;
+            SaveMonitoringView(_monitoringView with { Compact = isCompact });
+            foreach (var live in _liveCards.Values) { live.SetCompact(isCompact); live.SetCameraActive(CamerasWanted); }
+        }
+        detailed.Click += (_, _) => Choose(false);
+        compact.Click += (_, _) => Choose(true);
+        var size = new Slider { Minimum = 280, Maximum = 900, TickFrequency = 20, IsSnapToTickEnabled = true, Width = 180, Value = Math.Clamp(_monitoringView.CardWidth, 280, 900), VerticalAlignment = VerticalAlignment.Center };
+        Avalonia.Automation.AutomationProperties.SetName(size, "Taille des cartes");
+        ToolTip.SetTip(size, "Petites cartes : plus d’imprimantes par ligne ; grandes cartes : écran éloigné ou télévision");
+        size.ValueChanged += (_, e) => { SaveMonitoringView(_monitoringView with { CardWidth = e.NewValue }); UpdateMonitoringColumns(); };
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Children =
+            {
+                new TextBlock { Text = "Cartes", Classes = { "caption" }, VerticalAlignment = VerticalAlignment.Center },
+                detailed, compact,
+                new TextBlock { Text = "Taille", Classes = { "caption" }, VerticalAlignment = VerticalAlignment.Center, Margin = new(16, 0, 0, 0) },
+                size
+            }
+        };
+    }
+
+    private void UpdateMonitoringColumns() => PrinterLivePanel.Columns = Math.Max(1, (int)(PrinterLivePanel.Bounds.Width / _monitoringView.CardWidth));
 }

@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Version 1.0.46 — 30 novembre 2026
+
+- Surveillance : choix entre cartes « Détaillées » et « Compactes » (nom, état, avancement et fin prévue, sans caméra).
+- Surveillance : curseur « Taille » pour adapter les cartes à l’écran ; le nombre de colonnes suit la largeur de la fenêtre.
+
 ## Version 1.0.45 — 30 novembre 2026
 
 - Tâches : les flèches ↑ ↓ de chaque ligne rangent les tâches d’un projet dans l’ordre voulu.
