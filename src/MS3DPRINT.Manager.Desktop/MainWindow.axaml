@@ -342,8 +342,8 @@
               </StackPanel>
             </Border>
             <StackPanel x:Name="MonitoringEmptyHost" />
-            <Panel x:Name="MonitoringSummary" Margin="0,0,0,24" IsVisible="False" />
-            <UniformGrid x:Name="PrinterLivePanel" Columns="3" Margin="0,0,-16,0" />
+            <Panel x:Name="MonitoringSummary" Margin="0,0,0,32" IsVisible="False" />
+            <UniformGrid x:Name="PrinterLivePanel" Columns="3" Margin="0,0,-24,0" />
           </StackPanel>
         </ScrollViewer>
       </Border>

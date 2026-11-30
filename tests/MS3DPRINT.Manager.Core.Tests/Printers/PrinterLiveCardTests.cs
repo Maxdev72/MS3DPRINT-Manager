@@ -38,8 +38,8 @@ public sealed class PrinterLiveCardTests
             }
             Control Summary()
             {
-                var row = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 16 };
-                var stages = new[] { new StatStage("Imprimantes"), new StatStage("En impression", "CyanBrush"), new StatStage("Hors ligne", "WarningBrush"), new StatStage("Prochaine fin", "SuccessBrush") };
+                var row = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 24 };
+                var stages = new[] { new StatStage("Imprimantes"), new StatStage("En impression", "CyanBrush", "IconPlay"), new StatStage("Hors ligne", "WarningBrush", "IconAlert"), new StatStage("Prochaine fin", "SuccessBrush", "IconClock") };
                 stages[0].Set("3", "Suivies en direct"); stages[1].Set("1", "Avancement sur chaque carte"); stages[2].Set("1", "Injoignables ou en connexion"); stages[3].Set("14:09", "aujourd’hui · Bambu Lab H2D");
                 for (var i = 0; i < 4; i++) { Grid.SetColumn(stages[i], i); row.Children.Add(stages[i]); }
                 return row;
@@ -69,7 +69,7 @@ public sealed class PrinterLiveCardTests
             grid.Columns = 2;
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using (var large = window.CaptureRenderedFrame()) large!.Save(Path.Combine(Path.GetTempPath(), "ms3dprint-surveillance-large.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
-            var scale = ((Avalonia.Media.ScaleTransform)((LayoutTransformControl)printing.Child!).LayoutTransform!).ScaleX;
+            var scale = ((Avalonia.Media.ScaleTransform)((Panel)printing.Child!).Children.OfType<LayoutTransformControl>().Single().LayoutTransform!).ScaleX;
             Assert.True(printing.Bounds.Width > before && scale > 1.1, $"card {printing.Bounds.Width} px, scale {scale}");
             foreach (var card in new[] { printing, idle, offline }) card.Dispose();
             window.Close();

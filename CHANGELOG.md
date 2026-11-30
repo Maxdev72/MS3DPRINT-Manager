@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## Version 1.0.50 — 30 novembre 2026
+
+- Surveillance : nouvelle barre d’avancement, avec le pourcentage dans une pastille et des hachures sur la partie restante ; le chiffre défile quand il change.
+- Surveillance : cartes plus premium et plus aérées (liseré et halo de couleur d’état, caméra en attente soignée, titres de section discrets).
+- Surveillance : encadrés avec icône teintée, valeur plus lisible et jauge de chauffe vers la température cible ; les deux buses s’affichent sans coupure.
+- Surveillance : compteurs du haut redessinés et animés (chiffre qui ressort quand il change, icône qui pulse s’il y a des impressions ou des imprimantes hors ligne).
+- Surveillance : marque « En direct » sur la caméra et légère élévation des cartes au survol.
+
 ## Version 1.0.49 — 30 novembre 2026
 
 - Tâches : une poignée en début de ligne permet de glisser une tâche à sa place (↑ ↓ au clavier).

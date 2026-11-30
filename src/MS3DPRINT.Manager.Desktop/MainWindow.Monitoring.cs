@@ -106,7 +106,7 @@ public partial class MainWindow
     /// <summary>In-window notification only: the user asked for no Windows notification.</summary>
     private void AnnouncePrinter(PrinterLiveCard card, string title, string body, bool error) => Notify(title + " : " + body, error);
 
-    private readonly StatStage _watchedTile = new("Imprimantes"), _printingTile = new("En impression", "CyanBrush"), _offlineTile = new("Hors ligne", "WarningBrush"), _nextTile = new("Prochaine fin", "SuccessBrush");
+    private readonly StatStage _watchedTile = new("Imprimantes"), _printingTile = new("En impression", "CyanBrush", "IconPlay"), _offlineTile = new("Hors ligne", "WarningBrush", "IconAlert"), _nextTile = new("Prochaine fin", "SuccessBrush", "IconClock");
 
     /// <summary>Four tiles above the cards: printers followed, printing, unreachable, and the next print to finish.</summary>
     private void RefreshMonitoringSummary()
@@ -114,17 +114,19 @@ public partial class MainWindow
         if (MonitoringSummary.Children.Count == 0)
         {
             // Same counters as the Home page: equal columns, 16 px apart.
-            var row = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 16 };
+            var row = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 24 };
             var stages = new[] { _watchedTile, _printingTile, _offlineTile, _nextTile };
             for (var i = 0; i < stages.Length; i++) { Grid.SetColumn(stages[i], i); row.Children.Add(stages[i]); }
             // The display choices travel with the cards into the separate window.
-            MonitoringSummary.Children.Add(new StackPanel { Spacing = 16, Children = { MonitoringViewBar(), row } });
+            MonitoringSummary.Children.Add(new StackPanel { Spacing = 24, Children = { MonitoringViewBar(), row } });
         }
         var cards = _liveCards.Values.ToArray();
         _watchedTile.Set(cards.Length.ToString(), "Suivies en direct");
         var printing = cards.Count(c => c.Status?.IsPrinting == true);
         _printingTile.Set(printing.ToString(), printing == 0 ? "Aucune impression en cours" : "Avancement sur chaque carte");
+        _printingTile.Active = printing > 0;
         var offline = cards.Count(c => c.Status is null);
+        _offlineTile.Active = offline > 0;
         _offlineTile.Set(offline.ToString(), offline > 0 ? "Injoignables ou en connexion" : "Toutes répondent");
         if (cards.Where(c => c.Status is { IsPrinting: true, RemainingMinutes: > 0 }).MinBy(c => c.Status!.RemainingMinutes) is { } next)
         {
