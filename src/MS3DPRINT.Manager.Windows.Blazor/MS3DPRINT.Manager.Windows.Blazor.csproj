@@ -18,7 +18,14 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.130" />
     <PackageReference Include="Velopack" Version="1.2.161" />
+    <!-- Camera of X1/H2/X2 printers: only the x64 LibVLC is shipped (about 110 MB). -->
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
+  </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MS3DPRINT.Manager.Ui\MS3DPRINT.Manager.Ui.csproj" />

@@ -5,7 +5,10 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Web.WebView2.Core;
 using MS3DPRINT.Manager.Core.Storage;
+using MS3DPRINT.Manager.Desktop;
+using MS3DPRINT.Manager.Desktop.Printers;
 
 namespace MS3DPRINT.Manager.Windows.Blazor;
 
@@ -27,7 +30,11 @@ internal sealed class MainWindow : Window
         view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Ui.App) });
         // WebView2 profile with the user's data, not next to the executable that Velopack replaces at each update.
         view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder = Path.Combine(ApplicationPaths.DataDirectory, "WebView2");
-        view.BlazorWebViewInitialized += (_, e) => e.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0B, 0x0B, 0x0D);
+        view.BlazorWebViewInitialized += (_, e) =>
+        {
+            e.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0B, 0x0B, 0x0D);
+            ServeCameras(e.WebView.CoreWebView2);
+        };
         Content = view;
 
         SourceInitialized += (_, _) => UseDarkTitleBar(new WindowInteropHelper(this).Handle);
@@ -41,6 +48,28 @@ internal sealed class MainWindow : Window
         services.AddBlazorWebViewDeveloperTools();
 #endif
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>Answers https://camera.ms3dprint/{key} with the camera's next JPEG; 204 while it has none yet.</summary>
+    private static void ServeCameras(CoreWebView2 web)
+    {
+        web.AddWebResourceRequestedFilter($"https://{CameraFeed.Host}/*", CoreWebView2WebResourceContext.All);
+        web.WebResourceRequested += async (_, e) =>
+        {
+            var uri = new Uri(e.Request.Uri);
+            if (uri.Host != CameraFeed.Host) return;
+            var deferral = e.GetDeferral();
+            try
+            {
+                var viewer = System.Web.HttpUtility.ParseQueryString(uri.Query)["viewer"] ?? "";
+                var jpeg = CameraFeed.Find(uri.AbsolutePath.Trim('/')) is { } feed ? await feed.NextAsync(viewer) : null;
+                e.Response = jpeg is null
+                    ? web.Environment.CreateWebResourceResponse(null, 204, "No Content", "Cache-Control: no-store")
+                    : web.Environment.CreateWebResourceResponse(new MemoryStream(jpeg), 200, "OK", "Content-Type: image/jpeg\r\nCache-Control: no-store");
+            }
+            catch (Exception exception) { ErrorLog.Write(exception); } // a damaged image is skipped, the page asks for the next one
+            finally { deferral.Complete(); }
+        };
     }
 
     private static void UseDarkTitleBar(IntPtr window)
