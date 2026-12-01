@@ -1,0 +1,102 @@
+@page "/essai-3d"
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Viewer
+@inject IJSRuntime JS
+@inject IDesktop Desktop
+@implements IAsyncDisposable
+
+@* Trials of the plan's lot 0: 3D viewer, files dropped in and dragged out, a page in its own window. *@
+<div class="page">
+    <header class="page-head">
+        <span class="faint">Essai technique</span>
+        <h1>Visionneuse 3D et fichiers</h1>
+    </header>
+
+    <div class="viewer" data-drop="modele">
+        <canvas @ref="canvas" aria-label="Aperçu 3D du modèle"></canvas>
+        @if (path is null || error is not null)
+        {
+            <div class="viewer-empty">
+                <span>@(error ?? "Déposez ici un fichier STL, OBJ ou 3MF")</span>
+                <button class="btn" @onclick="Pick">Choisir un fichier…</button>
+            </div>
+        }
+    </div>
+
+    @if (path is not null && error is null)
+    {
+        <div class="viewer-info">
+            <span class="file-chip" draggable="true" data-drag-paths="@System.Text.Json.JsonSerializer.Serialize(new[] { path })" title="Glissez vers l’Explorateur pour copier le fichier">
+                <Icon Name="file" Size="15" /> @Path.GetFileName(path)
+            </span>
+            <span class="faint num">@($"{triangles:N0}") triangles · @size</span>
+            <button class="btn" @onclick="Pick">Changer…</button>
+        </div>
+    }
+
+    <div>
+        <button class="btn" @onclick="OpenCameras"><Icon Name="camera" Size="15" /> Caméras dans une fenêtre séparée</button>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter(Name = "Dark")] public bool Dark { get; set; }
+    /// <summary>A file to show at once (links from other pages).</summary>
+    [SupplyParameterFromQuery(Name = "fichier")] public string? File { get; set; }
+
+    private ElementReference canvas;
+    private IJSObjectReference? viewer;
+    private string? path, error, size, packet;
+    private int triangles;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        Desktop.FilesDropped += OnDropped;
+        viewer = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/MS3DPRINT.Manager.Ui/viewer.js");
+        await viewer.InvokeVoidAsync("open", canvas, Dark);
+        if (File is { Length: > 0 }) await Show(File);
+    }
+
+    private void OnDropped(string zone, IReadOnlyList<string> paths)
+    {
+        if (zone == "modele") _ = InvokeAsync(() => Show(paths[0]));
+    }
+
+    private async Task Pick()
+    {
+        if (await Desktop.PickFile("Choisir un modèle 3D", "Modèles 3D|*.stl;*.obj;*.3mf|Tous les fichiers|*.*") is { } chosen) await Show(chosen);
+    }
+
+    private async Task Show(string file)
+    {
+        path = file; error = null;
+        StateHasChanged();
+        try
+        {
+            // Same loader as the current viewer, off the interface thread.
+            var mesh = await Task.Run(() => MeshLoader.Load(file));
+            if (packet is not null) WebResources.Remove(packet);
+            packet = WebResources.Add(new WebResource(MeshPacket.Write(mesh), "application/octet-stream"));
+            triangles = mesh.TriangleCount;
+            size = $"{mesh.Size.X:0.#} × {mesh.Size.Y:0.#} × {mesh.Size.Z:0.#} mm";
+            await viewer!.InvokeAsync<int>("show", canvas, packet);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or JSException)
+        {
+            error = exception.Message;
+        }
+        StateHasChanged();
+    }
+
+    private void OpenCameras() => Desktop.OpenWindow("fenetre/cameras", "Surveillance · MS3DPRINT Manager");
+
+    public async ValueTask DisposeAsync()
+    {
+        Desktop.FilesDropped -= OnDropped;
+        if (packet is not null) WebResources.Remove(packet);
+        if (viewer is null) return;
+        try { await viewer.InvokeVoidAsync("close", canvas); await viewer.DisposeAsync(); }
+        catch (JSDisconnectedException) { } // the window is already closed
+    }
+}

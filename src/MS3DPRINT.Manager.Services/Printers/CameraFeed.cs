@@ -8,13 +8,11 @@ namespace MS3DPRINT.Manager.Desktop.Printers;
 
 /// <summary>
 /// Live camera of one printer as JPEG images, for the web interface: A1/P1 already send JPEG; X1/H2/X2 stream RTSP that
-/// LibVLC decodes into memory and that is encoded only when a page asks for an image. The page pulls
-/// https://camera.ms3dprint/{Key}?viewer=…; the host answers with <see cref="NextAsync"/>.
+/// LibVLC decodes into memory and that is encoded only when a page asks for an image. The page pulls <see cref="Url"/>
+/// (see <see cref="WebResources"/>) with ?viewer=…, answered by <see cref="NextAsync"/>.
 /// </summary>
 public sealed class CameraFeed : IDisposable
 {
-    public const string Host = "camera.ms3dprint";
-    private static readonly ConcurrentDictionary<string, CameraFeed> Open = new();
     private static LibVLC? _vlc;
     private static string? _vlcUnavailable;
 
@@ -30,20 +28,18 @@ public sealed class CameraFeed : IDisposable
     private VlcPlayer? _player;
     private BambuLink.RtspRelay? _relay;
 
-    public string Key { get; } = Guid.NewGuid().ToString("N");
-    public string Url => $"https://{Host}/{Key}";
+    public string Url { get; }
     /// <summary>Why no image is shown (connecting, unreachable…), or null while images arrive.</summary>
     public string? Note { get; private set; } = "Connexion à la caméra…";
     /// <summary>Images received from the printer, and images handed to the page: their rate is the displayed frame rate.</summary>
     public long Frames => Interlocked.Read(ref _frames);
     public long Served => Interlocked.Read(ref _served);
 
-    public static CameraFeed? Find(string key) => Open.TryGetValue(key, out var feed) ? feed : null;
-
     public CameraFeed(string model, PrinterConnection connection)
     {
         _connection = connection;
-        Open[Key] = this;
+        Url = WebResources.Add(async query =>
+            await NextAsync(System.Web.HttpUtility.ParseQueryString(query)["viewer"] ?? "") is { } jpeg ? new WebResource(jpeg, "image/jpeg") : null);
         if (BambuLink.HasJpegCamera(model))
             _ = Task.Run(() => BambuLink.WatchJpegCameraAsync(connection, jpeg =>
             {
@@ -145,7 +141,7 @@ public sealed class CameraFeed : IDisposable
 
     public void Dispose()
     {
-        Open.TryRemove(Key, out _);
+        WebResources.Remove(Url);
         _cancel.Cancel();
         _arrived.TrySetResult();
         StopVideo();

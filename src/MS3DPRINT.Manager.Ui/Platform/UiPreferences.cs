@@ -1,0 +1,43 @@
+using System.Text.Json;
+using MS3DPRINT.Manager.Core.Storage;
+
+namespace MS3DPRINT.Manager.Ui.Platform;
+
+/// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
+public sealed class UiPreferences
+{
+    private sealed record Saved(bool Dark = true);
+
+    private readonly string _path;
+    private Saved _saved;
+
+    public UiPreferences() : this(Path.Combine(ApplicationPaths.DataDirectory, "interface.json")) { }
+
+    public UiPreferences(string path)
+    {
+        _path = path;
+        try { _saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(path)) ?? new(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { _saved = new(); }
+    }
+
+    /// <summary>Raised after a change, so every open window follows.</summary>
+    public event Action? Changed;
+
+    public bool Dark
+    {
+        get => _saved.Dark;
+        set { if (value == _saved.Dark) return; _saved = _saved with { Dark = value }; Save(); Changed?.Invoke(); }
+    }
+
+    private void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            // Written beside, then swapped: a crash never leaves half a file.
+            File.WriteAllText(_path + ".tmp", JsonSerializer.Serialize(_saved));
+            File.Move(_path + ".tmp", _path, overwrite: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { } // the choice still applies to this session
+    }
+}

@@ -1,7 +1,17 @@
 @inherits LayoutComponentBase
 @inject NavigationManager Nav
+@inject UiPreferences Preferences
+@implements IDisposable
 
 <div class="shell" data-theme="@(dark ? "dark" : "light")">
+<CascadingValue Value="dark" Name="Dark">
+@if (Separate)
+{
+    @* A page in its own window (Surveillance…): the page alone, no menu. *@
+    <main class="panel separate"><div class="content">@Body</div></main>
+}
+else
+{
     <nav class="sidebar" aria-label="Navigation principale">
         <div class="brand">
             <span class="brand-mark">MS</span>
@@ -42,15 +52,31 @@
         </div>
         <div class="content">@Body</div>
     </main>
+}
+</CascadingValue>
 </div>
 
 @code {
-    // shortcut: theme lives for the session only; persist it in the user settings when the Settings page is rebuilt.
-    private bool dark = true;
+    private bool dark => Preferences.Dark;
+    private bool Separate => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("fenetre/", StringComparison.Ordinal);
 
     private string CurrentLabel => Navigation.Find(Nav.ToBaseRelativePath(Nav.Uri))?.Label ?? "";
 
-    protected override void OnInitialized() => Nav.LocationChanged += (_, _) => StateHasChanged();
+    protected override void OnInitialized()
+    {
+        Nav.LocationChanged += OnLocationChanged;
+        Preferences.Changed += OnPreferencesChanged;
+    }
 
-    private void ToggleTheme() => dark = !dark;
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
+    // Another window may change the theme: follow it on this window's own thread.
+    private void OnPreferencesChanged() => InvokeAsync(StateHasChanged);
+
+    private void ToggleTheme() => Preferences.Dark = !Preferences.Dark;
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        Preferences.Changed -= OnPreferencesChanged;
+    }
 }

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -8,32 +9,39 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using MS3DPRINT.Manager.Core.Storage;
 using MS3DPRINT.Manager.Desktop;
-using MS3DPRINT.Manager.Desktop.Printers;
+using MS3DPRINT.Manager.Ui.Platform;
 
 namespace MS3DPRINT.Manager.Windows.Blazor;
 
-/// <summary>Main window: only hosts the Blazor pages; everything visible is HTML/CSS from MS3DPRINT.Manager.Ui.</summary>
+/// <summary>
+/// A window of the application: it only hosts Blazor pages; everything visible is HTML/CSS from MS3DPRINT.Manager.Ui.
+/// The main window starts on the home page; other windows (Surveillance…) start on their own page and share the services.
+/// </summary>
 internal sealed class MainWindow : Window
 {
-    public MainWindow(IServiceProvider services)
+    private readonly WpfDesktop _desktop;
+
+    public MainWindow(IServiceProvider services, string startPath = "/", string title = "MS3DPRINT Manager")
     {
-        Title = "MS3DPRINT Manager";
-        Width = 1440;
-        Height = 920;
-        MinWidth = 960;
-        MinHeight = 600;
+        _desktop = (WpfDesktop)services.GetRequiredService<IDesktop>();
+        Title = title;
+        Width = startPath == "/" ? 1440 : 1200;
+        Height = startPath == "/" ? 920 : 800;
+        MinWidth = 640;
+        MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         // Same colour as the page background, so nothing flashes white while WebView2 starts.
         Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D));
 
-        var view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services };
+        var view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services, StartPath = startPath };
         view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Ui.App) });
         // WebView2 profile with the user's data, not next to the executable that Velopack replaces at each update.
         view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder = Path.Combine(ApplicationPaths.DataDirectory, "WebView2");
         view.BlazorWebViewInitialized += (_, e) =>
         {
             e.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0B, 0x0B, 0x0D);
-            ServeCameras(e.WebView.CoreWebView2);
+            ServeLocalResources(e.WebView.CoreWebView2);
+            e.WebView.CoreWebView2.WebMessageReceived += (_, message) => OnMessage(message);
         };
         Content = view;
 
@@ -47,29 +55,64 @@ internal sealed class MainWindow : Window
 #if DEBUG
         services.AddBlazorWebViewDeveloperTools();
 #endif
-        return services.BuildServiceProvider();
+        services.AddSingleton<IDesktop, WpfDesktop>();
+        services.AddSingleton<UiPreferences>();
+        var provider = services.BuildServiceProvider();
+        ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
+        return provider;
     }
 
-    /// <summary>Answers https://camera.ms3dprint/{key} with the camera's next JPEG; 204 while it has none yet.</summary>
-    private static void ServeCameras(CoreWebView2 web)
+    /// <summary>Answers https://local.ms3dprint/{key} (camera images, 3D meshes…) from <see cref="WebResources"/>; 204 while there is nothing yet.</summary>
+    private static void ServeLocalResources(CoreWebView2 web)
     {
-        web.AddWebResourceRequestedFilter($"https://{CameraFeed.Host}/*", CoreWebView2WebResourceContext.All);
+        web.AddWebResourceRequestedFilter($"https://{WebResources.Host}/*", CoreWebView2WebResourceContext.All);
         web.WebResourceRequested += async (_, e) =>
         {
             var uri = new Uri(e.Request.Uri);
-            if (uri.Host != CameraFeed.Host) return;
+            if (uri.Host != WebResources.Host) return;
             var deferral = e.GetDeferral();
             try
             {
-                var viewer = System.Web.HttpUtility.ParseQueryString(uri.Query)["viewer"] ?? "";
-                var jpeg = CameraFeed.Find(uri.AbsolutePath.Trim('/')) is { } feed ? await feed.NextAsync(viewer) : null;
-                e.Response = jpeg is null
+                var resource = await WebResources.Get(uri);
+                e.Response = resource is null
                     ? web.Environment.CreateWebResourceResponse(null, 204, "No Content", "Cache-Control: no-store")
-                    : web.Environment.CreateWebResourceResponse(new MemoryStream(jpeg), 200, "OK", "Content-Type: image/jpeg\r\nCache-Control: no-store");
+                    : web.Environment.CreateWebResourceResponse(new MemoryStream(resource.Data), 200, "OK", $"Content-Type: {resource.ContentType}\r\nCache-Control: no-store\r\n" +
+                        // The pages come from https://0.0.0.1: fetch() of another address needs this header.
+                        "Access-Control-Allow-Origin: https://0.0.0.1");
             }
-            catch (Exception exception) { ErrorLog.Write(exception); } // a damaged image is skipped, the page asks for the next one
+            catch (InvalidOperationException exception) when (exception.InnerException is COMException) { } // window closed while the request waited
+            catch (Exception exception) { ErrorLog.Write(exception); } // a damaged resource is skipped, the page asks again
             finally { deferral.Complete(); }
         };
+    }
+
+    /// <summary>Messages of drop.js: files dropped on a zone (with their real paths) and files dragged out to Explorer.</summary>
+    private void OnMessage(CoreWebView2WebMessageReceivedEventArgs message)
+    {
+        string? json;
+        try { json = message.TryGetWebMessageAsString(); } catch (ArgumentException) { return; } // Blazor's own messages
+        if (json is null || !json.StartsWith("{\"ms3dprint\"", StringComparison.Ordinal)) return;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            switch (root.GetProperty("ms3dprint").GetString())
+            {
+                case "drop":
+                    var paths = message.AdditionalObjects?.OfType<CoreWebView2File>().Select(file => file.Path).ToArray() ?? [];
+                    if (paths.Length > 0) _desktop.Dropped(root.GetProperty("zone").GetString() ?? "", paths);
+                    break;
+                case "drag-out":
+                    var files = root.GetProperty("paths").EnumerateArray().Select(p => p.GetString()).OfType<string>()
+                        .Where(File.Exists).ToArray(); // only existing files: the page never names anything else
+                    // After the WebView2 event returns; the mouse button is still down, so Windows' own drag takes over.
+                    if (files.Length > 0)
+                        Dispatcher.BeginInvoke(() => DragDrop.DoDragDrop(this, new DataObject(DataFormats.FileDrop, files), DragDropEffects.Copy));
+                    break;
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or COMException)
+        { ErrorLog.Write(exception); }
     }
 
     private static void UseDarkTitleBar(IntPtr window)
