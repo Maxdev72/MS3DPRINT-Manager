@@ -83,6 +83,21 @@
                         {
                             <p class="faint">@orientationNote</p>
                             <p class="faint num">@Angles</p>
+                            @if (objects.Count > 1)
+                            {
+                                <h3 class="settings-group">Pièces du plateau</h3>
+                                @if (!split)
+                                {
+                                    <p class="faint">Ce 3MF contient @objects.Count objets. Dissociez-les pour les ranger côte à côte ; peignez ensuite chacun dans sa couleur (onglet Matière).</p>
+                                    <button class="btn small" @onclick="() => Split(true)">Dissocier les pièces</button>
+                                }
+                                else
+                                {
+                                    <p class="faint">@string.Join(" · ", objects.Select(o => o.Name))</p>
+                                    @Slider("Espacement entre les pièces", spacing, 0, 100, 5, " mm", v => { spacing = v; _ = Split(true); })
+                                    <button class="btn small" @onclick="() => Split(false)">Revenir au plateau d’origine</button>
+                                }
+                            }
                             <div class="row-actions wrap">
                                 <button class="btn small" @onclick="Straighten">Redresser automatiquement</button>
                                 <button class="btn small" @onclick="FileOrientation">Orientation du fichier</button>
@@ -404,7 +419,37 @@
     private static readonly SavedCamera[] Presets =
         [new("Trois-quarts", -0.6, 0.35, 1, 0, 0), new("Face", 0, 0.1, 1, 0, 0), new("Côté", -Math.PI / 2, 0.1, 1, 0, 0), new("Dessus", -0.6, 1.2, 1, 0, 0), new("Arrière", Math.PI, 0.25, 1, 0, 0)];
 
-    private bool painting, lockCamera;
+    private bool painting, lockCamera, split;
+    private double spacing = 10;
+    private IReadOnlyList<(string Name, MeshModel Mesh)> objects = [];
+    private MeshModel? plate;
+
+    /// <summary>The objects of a 3MF side by side (each on the floor, in a row along X), or back to the plate as saved in the file.</summary>
+    private async Task Split(bool on)
+    {
+        if (plate is null || objects.Count < 2) return;
+        split = on;
+        var parts = objects; var gap = (float)spacing;
+        loaded = on ? await Task.Run(() =>
+        {
+            var positions = new List<Vector3>(); var indices = new List<int>();
+            var cursor = 0f;
+            foreach (var (_, mesh) in parts)
+            {
+                var offset = new Vector3(cursor - mesh.Min.X, -mesh.Center.Y, -mesh.Min.Z);
+                var first = positions.Count;
+                positions.AddRange(mesh.Positions.Select(p => p + offset));
+                indices.AddRange(mesh.Indices.Select(i => i + first));
+                cursor += mesh.Size.X + gap;
+            }
+            return new MeshModel([.. positions], [.. indices]);
+        }) : plate;
+        // Painted zones point at triangles of the other layout: they start again.
+        zones = []; selector = null;
+        turn = Quaternion.Identity;
+        orientationNote = on ? $"{parts.Count} pièces rangées côte à côte." : "Plateau d’origine du fichier.";
+        await UseOrientation();
+    }
     private int thirds;
     private double paintAngle = 30;
     private RenderColor brush = new("Noir", "#000000", "matte");
@@ -440,6 +485,12 @@
         Desktop.FilesDropped += OnDropped;
         if (ModelQuery is { Length: > 0 } requested) await LoadModel(requested);
         else ShowStatus(blender is null ? "" : "Ouvrez ou déposez un modèle pour commencer.");
+    }
+
+    /// <summary>Another model asked from the viewer or a file list while the page is open.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ModelQuery is { Length: > 0 } requested && blenderSearched && !string.Equals(requested, model, StringComparison.OrdinalIgnoreCase)) await LoadModel(requested);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -496,8 +547,10 @@
             return;
         }
         (camera.Yaw, camera.Pitch, camera.Zoom, camera.PanX, camera.PanY) = (prefs.Yaw, prefs.Pitch, prefs.Zoom, 0, 0);
-        selector = null;
+        selector = null; split = false; plate = loaded;
         zones = prefs.Paints.TryGetValue(path, out var paints) ? [.. paints] : [];
+        try { objects = path.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase) ? await Task.Run(() => ThreeMfReader.LoadObjects(path)) : []; }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException) { objects = []; }
         if (prefs.Orientations.TryGetValue(path, out var known) && known.Length == 4)
         {
             turn = new Quaternion(known[0], known[1], known[2], known[3]);

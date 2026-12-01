@@ -311,6 +311,12 @@
         if (File is { Length: > 0 }) await Show(File);
     }
 
+    /// <summary>Another file opened from a list while the viewer is shown.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (viewer is not null && File is { Length: > 0 } requested && !string.Equals(requested, path, StringComparison.OrdinalIgnoreCase)) await Show(requested);
+    }
+
     private void OnDropped(string zone, IReadOnlyList<string> paths)
     {
         if (zone == "modele") _ = InvokeAsync(() => Show(paths[0]));
