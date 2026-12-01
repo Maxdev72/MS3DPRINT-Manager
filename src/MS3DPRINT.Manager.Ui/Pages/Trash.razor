@@ -1,0 +1,112 @@
+@page "/corbeille"
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@inject Notifications Notifications
+
+@* Trash (MainWindow.Trash.cs): everything sent to the trash, restored to its place with one click. *@
+<div class="page">
+    <header class="page-head list-head">
+        <div class="tasks-title">
+            <h1>Corbeille</h1>
+            <span class="faint">@Summary</span>
+        </div>
+        <button class="ibtn" title="Actualiser" aria-label="Actualiser la corbeille" @onclick="LoadAsync"><Icon Name="refresh" Size="16" /></button>
+    </header>
+
+    @if (loadError is not null)
+    {
+        <div class="state">
+            <strong>Corbeille indisponible</strong>
+            <p class="muted">Vérifiez l’accès au dossier de l’atelier pour retrouver les éléments récupérables.</p>
+            <p class="faint">@loadError</p>
+            <button class="btn" @onclick="LoadAsync">Réessayer</button>
+        </div>
+    }
+    else if (entries is not null)
+    {
+        @if (errors.Count > 0)
+        {
+            <div class="state compact">
+                <strong>Certaines entrées sont illisibles</strong>
+                <p class="muted">Leurs fichiers sont conservés. Les autres éléments restent restaurables. Vérifiez l’accès au dossier et la synchronisation, puis réessayez.</p>
+                <details><summary class="faint">Détail</summary><p class="faint pre">@string.Join(Environment.NewLine + Environment.NewLine, errors)</p></details>
+                <button class="btn small" @onclick="LoadAsync">Réessayer</button>
+            </div>
+        }
+        @if (entries.Count == 0 && errors.Count == 0)
+        {
+            <div class="state">
+                <strong>La corbeille est vide</strong>
+                <p class="muted">Les éléments supprimés apparaissent ici et peuvent être restaurés.</p>
+            </div>
+        }
+        else if (entries.Count > 0)
+        {
+            <table class="table">
+                <thead><tr><th>Élément</th><th>Supprimé le</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                    @foreach (var entry in entries)
+                    {
+                        var pending = restoring.Contains(entry.Id);
+                        <tr>
+                            <td><strong>@entry.Label</strong></td>
+                            <td class="num">@entry.LocalDeletedAt.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td class="actions-col"><button class="btn small" disabled="@pending" aria-label="@("Restaurer " + entry.Label)" @onclick="() => Restore(entry)">@(pending ? "Restauration…" : "Restaurer")</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</div>
+
+@code {
+    private string root = "";
+    private string? loadError;
+    private IReadOnlyList<TrashEntry>? entries;
+    private IReadOnlyList<string> errors = [];
+    private readonly HashSet<Guid> restoring = [];
+
+    private string Summary => entries is null ? (loadError is null ? "Chargement des éléments…" : "Lecture de la corbeille indisponible")
+        : errors.Count > 0 ? $"{entries.Count} récupérable{S(entries.Count)} · {errors.Count} entrée{S(errors.Count)} illisible{S(errors.Count)}"
+        : entries.Count == 0 ? "Aucun élément supprimé" : $"{entries.Count} élément{S(entries.Count)} récupérable{S(entries.Count)}";
+
+    private static string S(int count) => count > 1 ? "s" : "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            (entries, errors) = await Task.Run(() =>
+            {
+                var reader = new WorkspaceTrashReader();
+                var loaded = reader.Load(root);
+                return (loaded, reader.ReadErrors);
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        { entries = null; errors = []; loadError = e.Message; }
+    }
+
+    private async Task Restore(TrashEntry entry)
+    {
+        if (!restoring.Add(entry.Id)) return;
+        try
+        {
+            await Task.Run(() => new WorkspaceTrashReader().Restore(root, entry.Id));
+            Notifications.Notify("Élément restauré : " + entry.Label);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { Notifications.Notify(e.Message, error: true); }
+        finally { restoring.Remove(entry.Id); }
+        await LoadAsync();
+    }
+}

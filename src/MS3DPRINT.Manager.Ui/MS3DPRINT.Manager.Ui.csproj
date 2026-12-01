@@ -17,4 +17,8 @@
     <ProjectReference Include="..\MS3DPRINT.Manager.Services\MS3DPRINT.Manager.Services.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot/fonts/OFL-BricolageGrotesque.txt" LogicalName="OFL-BricolageGrotesque.txt" />
+  </ItemGroup>
+
 </Project>

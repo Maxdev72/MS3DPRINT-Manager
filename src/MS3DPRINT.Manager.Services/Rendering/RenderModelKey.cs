@@ -6,7 +6,7 @@ namespace MS3DPRINT.Manager.Desktop.Rendering;
 /// The key of a part of the scene: a model file, or "file.3mf|n" for object n of a 3MF taken apart (« | » cannot be in a
 /// Windows file name). Orientations, painted zones and cameras are remembered under this key.
 /// </summary>
-internal static class RenderModelKey
+public static class RenderModelKey
 {
     public static string File(string key) => key.Split('|')[0];
 

@@ -1,0 +1,132 @@
+@using MS3DPRINT.Manager.Core.Revenues
+@using MS3DPRINT.Manager.Desktop.Clients
+@implements IDisposable
+
+@*
+    « Mon entreprise » (RevenueHeaderWindow): the identity printed on the revenue book, the purchase register and their exports,
+    with the same company and address suggestions as a new client (typed text only, after 3 characters).
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="Mon entreprise"
+        Description="Ces informations figurent en haut du livre des recettes, du registre des achats et de leurs exports.">
+    <ChildContent>
+        <label class="field"><span>Entreprise</span>
+            <input placeholder="Rechercher par nom ou SIRET" @bind="business" @bind:event="oninput" @bind:after="BusinessChanged" autofocus />
+            <span class="faint field-hint">Saisissez au moins 3 caractères, puis sélectionnez votre entreprise.</span>
+        </label>
+        @if (companies.Count > 0)
+        {
+            <div class="suggestions" role="listbox" aria-label="Entreprises trouvées">
+                @foreach (var company in companies)
+                {
+                    <button role="option" class="suggestion" @onclick="() => Apply(company)">
+                        <strong>@company.Name</strong>
+                        <span class="faint">@string.Join(" · ", new[] { company.Siret, company.Address }.Where(v => !string.IsNullOrWhiteSpace(v)))</span>
+                    </button>
+                }
+            </div>
+        }
+        <label class="field"><span>Entrepreneur</span><input placeholder="Nom de l’entrepreneur" @bind="owner" /></label>
+        <label class="field"><span>SIRET</span><input placeholder="14 chiffres" @bind="siret" /></label>
+        <label class="field"><span>Adresse</span>
+            <input placeholder="Tapez pour rechercher l’adresse" @bind="address" @bind:event="oninput" @bind:after="AddressChanged" />
+        </label>
+        @if (addresses.Count > 0)
+        {
+            <div class="suggestions" role="listbox" aria-label="Adresses trouvées">
+                @foreach (var found in addresses)
+                {
+                    <button role="option" class="suggestion" @onclick="() => Apply(found)">@found.Label</button>
+                }
+            </div>
+        }
+        @if (lookupStatus is not null)
+        {
+            <p class="faint" role="status">@lookupStatus</p>
+        }
+        <div class="form-row">
+            <label class="field"><span>E-mail</span><input type="email" placeholder="adresse@exemple.fr" @bind="email" /></label>
+            <label class="field"><span>Téléphone</span><input type="tel" placeholder="Téléphone" @bind="phone" /></label>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">Enregistrer</button>
+    </Footer>
+</Drawer>
+
+@code {
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+
+    [Parameter, EditorRequired] public RevenueHeader Current { get; set; } = new();
+    [Parameter] public IClientLookup? Lookup { get; set; }
+    [Parameter] public EventCallback<RevenueHeader?> OnDone { get; set; }
+
+    private IClientLookup Directory => Lookup ??= new PublicClientLookup(Http);
+    private string business = "", owner = "", siret = "", address = "", email = "", phone = "";
+    private string? lookupStatus, knownBusiness, knownAddress;
+    private IReadOnlyList<CompanySuggestion> companies = [];
+    private IReadOnlyList<AddressSuggestion> addresses = [];
+    private CancellationTokenSource? companySearch, addressSearch;
+
+    protected override void OnInitialized()
+    {
+        (business, siret, owner, address, email, phone) = (Current.BusinessName, Current.Siret, Current.OwnerName, Current.Address, Current.Email, Current.Phone);
+        knownBusiness = business.Trim(); knownAddress = address.Trim();
+    }
+
+    private async Task BusinessChanged()
+    {
+        companySearch?.Cancel();
+        if (business.Trim() == knownBusiness) { companies = []; return; }
+        var search = companySearch = new CancellationTokenSource();
+        companies = await Search(business.Trim(), search, Directory.SearchCompaniesAsync) ?? companies;
+    }
+
+    private async Task AddressChanged()
+    {
+        addressSearch?.Cancel();
+        if (address.Trim() == knownAddress) { addresses = []; return; }
+        var search = addressSearch = new CancellationTokenSource();
+        addresses = await Search(address.Trim(), search, Directory.SearchAddressesAsync) ?? addresses;
+    }
+
+    private async Task<IReadOnlyList<T>?> Search<T>(string query, CancellationTokenSource cancellation, Func<string, CancellationToken, Task<IReadOnlyList<T>>> search)
+    {
+        lookupStatus = null;
+        if (query.Length < 3) return [];
+        try
+        {
+            await Task.Delay(350, cancellation.Token);
+            var results = await search(query, cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (results.Count == 0) lookupStatus = "Aucune suggestion trouvée. La saisie manuelle reste possible.";
+            return results;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return null; }
+        catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            lookupStatus = "Suggestions indisponibles. Vérifiez la connexion ou poursuivez la saisie manuellement.";
+            return [];
+        }
+    }
+
+    private void Apply(CompanySuggestion company)
+    {
+        companySearch?.Cancel(); addressSearch?.Cancel();
+        business = company.Name; knownBusiness = company.Name.Trim();
+        siret = company.Siret ?? "";
+        if (!string.IsNullOrWhiteSpace(company.Address)) { address = company.Address; knownAddress = company.Address.Trim(); }
+        companies = []; addresses = []; lookupStatus = null;
+    }
+
+    private void Apply(AddressSuggestion found)
+    {
+        addressSearch?.Cancel();
+        address = found.Label; knownAddress = found.Label.Trim();
+        addresses = []; lookupStatus = null;
+    }
+
+    private Task Save() => OnDone.InvokeAsync(new RevenueHeader(business.Trim(), siret.Trim(), owner.Trim(), address.Trim(), email.Trim(), phone.Trim()));
+
+    public void Dispose() { companySearch?.Cancel(); addressSearch?.Cancel(); }
+}

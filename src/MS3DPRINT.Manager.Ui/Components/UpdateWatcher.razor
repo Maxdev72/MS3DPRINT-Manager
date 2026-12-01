@@ -23,10 +23,13 @@
 
     protected override void OnInitialized()
     {
+        UpdateService.CheckRequested += OnCheckRequested;
         if (UpdateService.Check is null) return;
         timer = new Timer(_ => InvokeAsync(() => Check(manual: false)), null, TimeSpan.FromSeconds(10), Interval);
         Desktop.Activated += OnActivated;
     }
+
+    private void OnCheckRequested() => _ = InvokeAsync(() => Check(manual: true));
 
     private void OnActivated()
     {
@@ -105,5 +108,6 @@
         timer?.Dispose();
         askWhenFree?.Dispose();
         Desktop.Activated -= OnActivated;
+        UpdateService.CheckRequested -= OnCheckRequested;
     }
 }

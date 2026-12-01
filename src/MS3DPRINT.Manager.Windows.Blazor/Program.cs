@@ -43,6 +43,8 @@ internal static class Program
         Core.Recognition.DocumentReader.Rasterizer = new WindowsPdfRasterizer();
         LocalProtection.Protect = Remote.WindowsDataProtection.Protect;
         LocalProtection.Unprotect = Remote.WindowsDataProtection.Unprotect;
+        // Share of the processor the heavy work may take (Paramètres → Application → Performances).
+        MS3DPRINT.Estimator.Parallelism.Apply(new PerformanceSettings().Load());
         // « Afficher les animations » of Windows reaches the pages as prefers-reduced-motion, honoured by app.css.
         ConfigureUpdates();
 

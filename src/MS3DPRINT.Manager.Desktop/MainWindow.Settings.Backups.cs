@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using MS3DPRINT.Manager.Core.Storage;
 using MS3DPRINT.Manager.Core.Workspace;
+using MS3DPRINT.Manager.Desktop.Dashboard;
 
 namespace MS3DPRINT.Manager.Desktop;
 
@@ -19,24 +20,9 @@ public partial class MainWindow
         var enabled = !_backupPickerActive && !_pendingOperations.Contains(_backupControlsRoot + "|backup");
         foreach (var control in _backupControls) control.IsEnabled = enabled;
     }
-    private sealed record LastBackup(DateTimeOffset At, string ArchivePath, int FileCount, long TotalBytes, bool IncludesDocuments);
-    private static string BackupHistoryPath(string root) => Path.Combine(root, ".ms3dprint-manager", "last-backup.json");
+    internal static string BackupSize(long bytes) => WorkspaceBackupHistory.Size(bytes);
 
-    internal static string BackupSize(long bytes) => bytes >= 1024L * 1024 * 1024 ? $"{bytes / (1024d * 1024 * 1024):N1} Gio" : $"{bytes / (1024d * 1024):N1} Mio";
-
-    private static string LoadBackupStatus(string root)
-    {
-        try
-        {
-            var path = BackupHistoryPath(root); WorkspacePathSafety.EnsureNoLinks(path);
-            if (!File.Exists(path)) return "Aucune sauvegarde enregistrée depuis ce logiciel.";
-            var last = JsonSerializer.Deserialize<LastBackup>(File.ReadAllText(path)) ?? throw new JsonException();
-            return $"Dernière sauvegarde réussie : {last.At.ToLocalTime():dd/MM/yyyy à HH:mm} · {last.FileCount:N0} fichiers · {BackupSize(last.TotalBytes)}\n" +
-                (last.IncludesDocuments ? "Avec documents" : "Sans documents") + " · " + last.ArchivePath;
-        }
-        catch (Exception exception) when (BackupError(exception))
-        { return "Historique de sauvegarde illisible. Vous pouvez créer une nouvelle sauvegarde."; }
-    }
+    private static string LoadBackupStatus(string root) => WorkspaceBackupHistory.Status(root);
 
     private Border BuildBackupSettingsCard(string root, string status)
     {
@@ -103,18 +89,7 @@ public partial class MainWindow
             var result = await Task.Run(() => new WorkspaceBackupService().Create(root, archive, documents));
             try
             {
-                await Task.Run(() =>
-                {
-                    var path = BackupHistoryPath(root); WorkspacePathSafety.EnsureNoLinks(path);
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                    try
-                    {
-                        File.WriteAllText(temporary, JsonSerializer.Serialize(new LastBackup(result.CreatedAt, archive, result.FileCount, result.TotalBytes, documents)));
-                        File.Move(temporary, path, overwrite: true);
-                    }
-                    finally { if (File.Exists(temporary)) File.Delete(temporary); }
-                });
+                await Task.Run(() => WorkspaceBackupHistory.Record(root, result, archive, documents));
                 Notify($"Sauvegarde créée : {result.FileCount:N0} fichiers · {BackupSize(result.TotalBytes)}.");
             }
             catch (Exception exception) when (BackupError(exception)) { Notify("Archive créée, mais son historique n’a pas pu être enregistré : " + exception.Message, error: true); }
@@ -144,5 +119,5 @@ public partial class MainWindow
         catch (Exception exception) when (BackupError(exception)) { Notify("Restauration impossible : " + exception.Message, error: true); return false; }
         finally { operation.Dispose(); UpdateBackupControls(); }
     }
-    private static bool BackupError(Exception exception) => exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException or System.Security.SecurityException;
+    private static bool BackupError(Exception exception) => WorkspaceBackupHistory.IsBackupError(exception);
 }

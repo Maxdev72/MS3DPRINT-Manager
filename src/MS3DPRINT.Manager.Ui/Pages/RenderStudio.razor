@@ -1,0 +1,881 @@
+@page "/rendu"
+@using System.Diagnostics
+@using System.Globalization
+@using System.Numerics
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Desktop.Rendering
+@using MS3DPRINT.Manager.Desktop.Viewer
+@inject IJSRuntime JS
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@implements IAsyncDisposable
+
+@*
+    Rendu produit (RenderStudioView): Blender renders the part as the camera is moved in the image. While it moves, a Blender
+    kept for EEVEE renders small images one after the other; once it rests, a second Blender kept for Cycles refines the view.
+    The final render (Cycles on the graphics card) is asked for explicitly; its image is filed in the project's photos folder.
+    Choices, colours, each part's orientation and cameras are kept between visits (same render.json as the current version).
+*@
+<div class="page wide render-page">
+    <div class="render-layout">
+        <section class="render-stage-col">
+            <div class="render-stage @(model is null ? "empty" : "")" data-drop="rendu" @ref="stage">
+                @if (imageUrl is not null)
+                {
+                    <img src="@imageUrl" alt="@("Rendu de " + ModelName)" draggable="false" />
+                }
+                @if (model is null || blender is null)
+                {
+                    <div class="render-empty">
+                        @if (blenderSearched && blender is null)
+                        {
+                            <strong>Blender n’est pas installé</strong>
+                            <p class="muted">Le rendu produit utilise Blender, gratuit. Installez-le depuis blender.org, puis revenez sur cette page.</p>
+                            <a class="btn primary" href="https://www.blender.org/download/" target="_blank" rel="noopener">Télécharger Blender</a>
+                            <button class="btn" @onclick="FindBlender">J’ai installé Blender</button>
+                        }
+                        else
+                        {
+                            <strong>Déposez un fichier STL, OBJ ou 3MF ici</strong>
+                            <p class="muted">Cadrez à la souris dans l’image, choisissez la couleur et l’ambiance : le rendu suit.</p>
+                            <button class="btn primary" @onclick="Browse"><Icon Name="file" Size="15" />Ouvrir un modèle</button>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="render-status">
+                <span class="faint" role="status">@status</span>
+                @if (busy) { <span class="spinner" aria-hidden="true"></span> }
+                <span class="spacer"></span>
+                @if (model is not null)
+                {
+                    <span class="faint">Glisser : tourner · Clic droit : déplacer · Molette : zoomer</span>
+                    <button class="btn small" @onclick="TogglePause">@(prefs.Paused ? "Reprendre l’aperçu" : "Mettre l’aperçu en pause")</button>
+                }
+            </div>
+        </section>
+
+        <aside class="render-panel">
+            <div class="segmented render-tabs" role="tablist">
+                @for (var i = 0; i < Tabs.Length; i++)
+                {
+                    var index = i;
+                    <button role="tab" aria-selected="@((tab == index).ToString().ToLowerInvariant())" class="@(tab == index ? "on" : "")" @onclick="() => tab = index">@Tabs[i]</button>
+                }
+            </div>
+
+            <div class="render-tab">
+                @switch (tab)
+                {
+                    case 0:
+                        <div class="field"><span>Modèle</span>
+                            <div class="inline-pick"><span class="path-chip" title="@model">@(model is null ? "Aucun modèle" : ModelName)</span><button class="btn" @onclick="Browse">Ouvrir…</button></div>
+                        </div>
+                        @if (loaded is not null)
+                        {
+                            <p class="faint">@orientationNote</p>
+                            <p class="faint num">@Angles</p>
+                            <div class="row-actions wrap">
+                                <button class="btn small" @onclick="Straighten">Redresser automatiquement</button>
+                                <button class="btn small" @onclick="FileOrientation">Orientation du fichier</button>
+                            </div>
+                            <div class="field"><span>Pas de rotation</span>
+                                <div class="segmented">
+                                    @foreach (var step in Steps)
+                                    {
+                                        <button class="@(prefs.RotationStep == step ? "on" : "")" @onclick="() => SetStep(step)">@step°</button>
+                                    }
+                                </div>
+                            </div>
+                            @foreach (var (axis, label) in Axes)
+                            {
+                                <div class="axis-row">
+                                    <span>Autour de @label</span>
+                                    <button class="btn small" aria-label="@($"Tourner de −{prefs.RotationStep}° autour de {label}")" @onclick="() => Turn(axis, -prefs.RotationStep)">−@(prefs.RotationStep)°</button>
+                                    <button class="btn small" aria-label="@($"Tourner de +{prefs.RotationStep}° autour de {label}")" @onclick="() => Turn(axis, prefs.RotationStep)">+@(prefs.RotationStep)°</button>
+                                </div>
+                            }
+                        }
+                        break;
+                    case 1:
+                        <div class="form-row">
+                            <label class="field"><span>Finition</span>
+                                <select value="@prefs.Finish" @onchange="e => Change(p => p with { Finish = Index(e) })">
+                                    @for (var i = 0; i < Finishes.Length; i++) { <option value="@i">@Finishes[i].Label</option> }
+                                </select>
+                            </label>
+                            <label class="field"><span>Couches</span>
+                                <select value="@prefs.Layer" @onchange="e => Change(p => p with { Layer = Index(e) })">
+                                    @for (var i = 0; i < Layers.Length; i++) { <option value="@i">@Layers[i].Label</option> }
+                                </select>
+                            </label>
+                        </div>
+                        @if (Finishes[prefs.Finish].Key == "glow")
+                        {
+                            <label class="check"><input type="checkbox" checked="@prefs.GlowDark" @onchange="e => Change(p => p with { GlowDark = e.Value is true })" /> Dans le noir (lumières éteintes)</label>
+                        }
+                        <div class="field"><span>Couleur</span>
+                            <div class="inline-pick">
+                                <input type="color" aria-label="Choisir une couleur" value="@prefs.Hex.ToLowerInvariant()" @onchange="e => SetColor((e.Value as string ?? prefs.Hex).ToUpperInvariant(), null)" />
+                                <input aria-label="Code de la couleur" value="@prefs.Hex" @onchange="e => SetColor((e.Value as string ?? string.Empty).Trim().ToUpperInvariant(), null)" />
+                                <button class="btn small" title="Garder cette couleur dans « Mes couleurs »" @onclick="KeepColor">Garder</button>
+                            </div>
+                        </div>
+                        @foreach (var (name, colors) in ColorGroups)
+                        {
+                            <div class="swatch-group">
+                                <span class="faint">@name</span>
+                                <div class="swatches">
+                                    @foreach (var color in colors)
+                                    {
+                                        <button class="swatch-btn @(color.Hex.Equals(prefs.Hex, StringComparison.OrdinalIgnoreCase) && Finishes[prefs.Finish].Key == color.Finish ? "on" : "")"
+                                                style="background:@color.Hex" title="@color.Label" aria-label="@color.Label" @onclick="() => SetColor(color.Hex, color.Finish)"></button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        break;
+                    case 2:
+                        <label class="field"><span>Fond</span>
+                            <select value="@prefs.Scene" @onchange="e => Change(p => p with { Scene = Index(e) })">
+                                @for (var i = 0; i < Scenes.Length; i++) { <option value="@i">@Scenes[i].Label</option> }
+                            </select>
+                        </label>
+                        @if (SceneKey == "color")
+                        {
+                            <label class="field"><span>Couleur du fond</span>
+                                <span class="inline-pick">
+                                    <input type="color" value="@prefs.Background.ToLowerInvariant()" @onchange="e => Change(p => p with { Background = (e.Value as string ?? p.Background).ToUpperInvariant() })" />
+                                    <input value="@prefs.Background" @onchange="e => Change(p => p with { Background = (e.Value as string ?? p.Background).Trim().ToUpperInvariant() })" />
+                                </span>
+                            </label>
+                        }
+                        @if (SceneKey == "environment")
+                        {
+                            <label class="field"><span>Environnement</span>
+                                <select value="@(prefs.Environment ?? "")" @onchange="e => Change(p => p with { Environment = e.Value as string })">
+                                    <option value="">Choisissez un environnement</option>
+                                    @foreach (var environment in Environments)
+                                    {
+                                        <option value="@environment.Path">@environment.Label</option>
+                                    }
+                                </select>
+                            </label>
+                            <button class="btn small" @onclick="BrowseEnvironment">Votre image HDR ou EXR…</button>
+                            @Slider("Rotation de l’environnement", prefs.EnvironmentRotation, 0, 360, 15, "°", v => Change(p => p with { EnvironmentRotation = v }))
+                        }
+                        else
+                        {
+                            <label class="check"><input type="checkbox" checked="@prefs.Shadow" @onchange="e => Change(p => p with { Shadow = e.Value is true })" /> Ombre au sol</label>
+                            @if (prefs.Shadow)
+                            {
+                                @Slider("Intensité de l’ombre", prefs.ShadowStrength, 0, 1, 0.05, "", v => Change(p => p with { ShadowStrength = v }))
+                                @Slider("Douceur de l’ombre", prefs.ShadowSoftness, 0, 1, 0.05, "", v => Change(p => p with { ShadowSoftness = v }))
+                            }
+                            @Slider("Direction de la lumière", prefs.LightAngle, 0, 360, 15, "°", v => Change(p => p with { LightAngle = v }))
+                            @Slider("Hauteur de la lumière", prefs.LightHeight, 10, 80, 5, "°", v => Change(p => p with { LightHeight = v }))
+                        }
+                        break;
+                    default:
+                        <label class="field"><span>Format de l’image</span>
+                            <select value="@prefs.Format" @onchange="e => Change(p => p with { Format = Index(e) })">
+                                @for (var i = 0; i < Formats.Length; i++) { <option value="@i">@Formats[i].Label</option> }
+                            </select>
+                        </label>
+                        <button class="btn small" @onclick="ResetCamera">Recadrer la pièce</button>
+                        <div class="field"><span>Caméras enregistrées</span>
+                            @if (SavedCameras.Count == 0)
+                            {
+                                <p class="faint">Cadrez une vue, puis enregistrez-la pour la retrouver sur ce modèle.</p>
+                            }
+                            @foreach (var saved in SavedCameras)
+                            {
+                                <div class="axis-row">
+                                    <button class="lnk-btn" @onclick="() => UseCamera(saved)">@saved.Name</button>
+                                    <button class="ibtn small" title="Retirer cette caméra" aria-label="@("Retirer la caméra " + saved.Name)" @onclick="() => RemoveCamera(saved)"><Icon Name="trash" Size="14" /></button>
+                                </div>
+                            }
+                            <div><button class="btn small" disabled="@(model is null)" @onclick="() => namingCamera = true"><Icon Name="plus" Size="14" />Enregistrer cette vue</button></div>
+                        </div>
+                        break;
+                }
+            </div>
+
+            <div class="render-actions">
+                <button class="btn primary" disabled="@(mesh is null || live is null)" @onclick="OpenFinal"><Icon Name="play" Size="15" />Rendu final</button>
+                <button class="btn" disabled="@(shown is null)" @onclick="SavePreview">Enregistrer l’aperçu</button>
+            </div>
+        </aside>
+    </div>
+</div>
+
+@if (namingCamera)
+{
+    <TextPrompt Title="Enregistrer cette vue" Detail="Le nom de la caméra pour ce modèle." Initial="@($"Vue {SavedCameras.Count + 1}")" OnDone="CameraNamed" />
+}
+
+<Drawer Open="finalOpen" OnClose="CloseFinal" Title="Rendu final" Description="@(model is null ? null : $"{ModelName} · {Scenes[prefs.Scene].Label} · {Formats[prefs.Format].Label}")">
+    <ChildContent>
+        <label class="field"><span>Qualité</span>
+            <select value="@prefs.Quality" disabled="@(finalCancel is not null)" @onchange="e => Change(p => p with { Quality = Index(e) }, preview: false)">
+                @for (var i = 0; i < Qualities.Length; i++) { <option value="@i">@Qualities[i].Label</option> }
+            </select>
+            <span class="faint field-hint">@Qualities[prefs.Quality].Hint@(live?.DeviceName is { Length: > 0 } device ? " Carte graphique : " + device + "." : "")</span>
+        </label>
+        <div class="form-row">
+            <label class="field"><span>Format du fichier</span>
+                <select value="@OutputIndex" @onchange="e => Change(p => p with { OutputFormat = Outputs[Index(e)].Format }, preview: false)">
+                    @for (var i = 0; i < Outputs.Length; i++) { <option value="@i">@Outputs[i].Label</option> }
+                </select>
+            </label>
+            <label class="field"><span>Taille</span>
+                <select value="@prefs.MaxSide" @onchange="e => Change(p => p with { MaxSide = int.Parse((string)e.Value!) }, preview: false)">
+                    @foreach (var (label, side) in Sizes) { <option value="@side">@label</option> }
+                </select>
+            </label>
+        </div>
+        @if (prefs.OutputFormat is "jpeg" or "webp")
+        {
+            @Slider("Qualité de compression", prefs.OutputQuality, 50, 100, 5, " %", v => Change(p => p with { OutputQuality = v }, preview: false))
+        }
+        <label class="field"><span>Nom du fichier</span><input @bind="finalName" /></label>
+        @if (finalImage is not null)
+        {
+            <img class="final-image" src="@finalImage" alt="Rendu final" />
+        }
+        @if (finalStatus is not null)
+        {
+            <p class="faint" role="status">@finalStatus</p>
+        }
+        @if (finalCancel is not null)
+        {
+            <progress max="1" value="@finalProgress.ToString(CultureInfo.InvariantCulture)"></progress>
+        }
+    </ChildContent>
+    <Footer>
+        @if (finalCancel is not null)
+        {
+            <button class="btn" @onclick="() => finalCancel?.Cancel()">Annuler le rendu</button>
+        }
+        else
+        {
+            <button class="btn" disabled="@(finalDone is null)" @onclick="() => SaveFinal(true)">Enregistrer sous…</button>
+            <button class="btn" disabled="@(finalDone is null)" @onclick="() => SaveFinal(false)">Enregistrer</button>
+            <button class="btn primary" data-primary @onclick="RenderFinal">@(finalDone is null ? "Lancer le rendu" : "Relancer le rendu")</button>
+        }
+    </Footer>
+</Drawer>
+
+@code {
+    private static readonly string[] Tabs = ["Pièce", "Matière", "Ambiance", "Caméra"];
+    private static readonly (string Label, string Key)[] Finishes = [("Mat", "matte"), ("Satiné / soie", "silk"), ("Brillant", "glossy"), ("Phosphorescent", "glow"), ("Chargé carbone", "carbon"), ("Chargé fibre de verre", "glassfiber")];
+    private static readonly (string Label, double Height)[] Layers = [("Lisse, sans lignes", 0), ("0,12 mm", 0.12), ("0,16 mm", 0.16), ("0,20 mm", 0.2), ("0,28 mm", 0.28)];
+    private static readonly (string Label, string Key)[] Scenes = [("Studio clair", "light"), ("Studio sombre", "dark"), ("Fond de couleur", "color"), ("Fond transparent (PNG)", "transparent"), ("Environnement (HDRI)", "environment")];
+    private static readonly (string Label, int Width, int Height)[] Formats = [("Carré 1:1", 1, 1), ("Paysage 4:3", 4, 3), ("Portrait 3:4", 3, 4), ("Large 16:9", 16, 9)];
+    private static readonly (string Label, string Hint, Pass Pass)[] Qualities =
+    [
+        ("Rapide", "EEVEE temps réel, 2048 px : environ 1 s.", new(2048, 64, "eevee")),
+        ("Standard", "Cycles 1024 px : environ 2 s.", new(1024, 128, "cycles")),
+        ("HD", "Cycles 2048 px : environ 11 s.", new(2048, 256, "cycles")),
+        ("Très haute", "Cycles 4096 px : environ 1 min 30.", new(4096, 512, "cycles"))
+    ];
+    private static readonly (string Label, string Format)[] Outputs = [("PNG (transparence, sans perte)", "png"), ("JPEG (léger, web et e-mail)", "jpeg"), ("WebP (très léger, transparence)", "webp"), ("TIFF 16 bits (retouche)", "tiff")];
+    private static readonly (string Label, int Side)[] Sizes = [("Taille du rendu", 0), ("2048 px", 2048), ("1600 px", 1600), ("1200 px", 1200), ("1000 px", 1000), ("800 px", 800)];
+    private static readonly double[] Steps = [5, 15, 45, 90];
+    private static readonly (Vector3 Axis, string Label)[] Axes = [(Vector3.UnitX, "X"), (Vector3.UnitY, "Y"), (Vector3.UnitZ, "Z")];
+
+    /// <summary>A render step: long side in pixels, samples, engine, and Cycles' noise threshold (0: Blender's default).</summary>
+    private readonly record struct Pass(int Side, int Samples, string Engine, double Noise = 0)
+    {
+        public static readonly Pass Live = new(400, 8, "eevee");
+        public static readonly Pass[] Refine = [new(640, 8, "cycles", 0.05), new(960, 128, "cycles", 0.05)];
+    }
+
+    private static readonly Dictionary<string, (BlenderSession Live, BlenderSession Refine)> Sessions = [];
+
+    [SupplyParameterFromQuery(Name = "modele")] public string? ModelQuery { get; set; }
+
+    private readonly RenderPreferencesStore store = new(Environment.GetEnvironmentVariable("MS3DPRINT_WINDOW_FILE") is { } placement
+        ? Path.Combine(Path.GetDirectoryName(placement)!, "render.json") : null); // tests never touch this PC's preferences
+    private readonly string work = ProductRenderer.WorkFolder();
+    private RenderPreferences prefs = RenderPreferences.Default;
+    private ElementReference stage;
+    private DotNetObjectReference<RenderStudio>? self;
+    private IJSObjectReference? module, handle;
+    private string root = "", status = "", orientationNote = "", finalName = "";
+    private string? blender, model, stlPath, shown, imageUrl, finalImage, finalStatus, finalDone, finalTiff, shownUrlKey;
+    private bool blenderSearched, busy, finalOpen, namingCamera, dragging, disposed;
+    private int tab, counter, generation, sceneVersion;
+    private double finalProgress;
+    private MeshModel? loaded, mesh;
+    private Quaternion turn = Quaternion.Identity;
+    private readonly ViewCamera camera = new();
+    private BlenderSession? live, refine;
+    private CancellationTokenSource? refineCancel, finalCancel;
+    private Task previews = Task.CompletedTask;
+    private IReadOnlyList<RenderColor> workshopColors = [];
+    private IReadOnlyList<RenderEnvironment> environments = [];
+    private byte[]? image;
+
+    private string ModelName => model is null ? "" : RenderModelKey.Name(model);
+    private string SceneKey => Scenes[Math.Clamp(prefs.Scene, 0, Scenes.Length - 1)].Key;
+    private int OutputIndex => Math.Max(0, Array.FindIndex(Outputs, o => o.Format == prefs.OutputFormat));
+    private IReadOnlyList<RenderEnvironment> Environments => prefs.Environment is { Length: > 0 } own && environments.All(e => !e.Path.Equals(own, StringComparison.OrdinalIgnoreCase)) && File.Exists(own)
+        ? [.. environments, new RenderEnvironment(Path.GetFileNameWithoutExtension(own) + " (votre image)", own)] : environments;
+    private IReadOnlyList<SavedCamera> SavedCameras => model is not null && prefs.Cameras.TryGetValue(model, out var list) ? list : [];
+
+    private IEnumerable<(string Name, IReadOnlyList<RenderColor> Colors)> ColorGroups
+    {
+        get
+        {
+            if (prefs.CustomColors.Count > 0) yield return ("Mes couleurs", prefs.CustomColors);
+            if (workshopColors.Count > 0) yield return ("Filaments de l’atelier", workshopColors);
+            foreach (var group in RenderPalettes.All) yield return (group.Name, group.Colors);
+        }
+    }
+
+    private string Angles
+    {
+        get
+        {
+            var orientation = new ModelOrientation();
+            orientation.Compose(turn);
+            var a = orientation.EulerDegrees;
+            return $"Orientation : X {ModelOrientation.FormatAngle(a.X)}° · Y {ModelOrientation.FormatAngle(a.Y)}° · Z {ModelOrientation.FormatAngle(a.Z)}°";
+        }
+    }
+
+    private static bool IsHex(string? text) => text is { Length: 7 } && System.Text.RegularExpressions.Regex.IsMatch(text, "^#[0-9A-Fa-f]{6}$");
+
+    private static int Index(ChangeEventArgs e) => int.Parse((string)e.Value!, CultureInfo.InvariantCulture);
+
+    // ───── Start ─────
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        prefs = store.Load();
+        prefs = prefs with { Finish = Math.Clamp(prefs.Finish, 0, Finishes.Length - 1), Layer = Math.Clamp(prefs.Layer, 0, Layers.Length - 1), Scene = Math.Clamp(prefs.Scene, 0, Scenes.Length - 1),
+            Format = Math.Clamp(prefs.Format, 0, Formats.Length - 1), Quality = Math.Clamp(prefs.Quality, 0, Qualities.Length - 1), Tab = Math.Clamp(prefs.Tab, 0, Tabs.Length - 1) };
+        tab = prefs.Tab;
+        (camera.Yaw, camera.Pitch, camera.Zoom) = (prefs.Yaw, prefs.Pitch, prefs.Zoom);
+        try
+        {
+            workshopColors = await Task.Run(() => new WorkspaceInventoryReader().LoadFilaments(root)
+                .Select(f => (Filament: f, Hex: Filaments.Hex(f.Color)))
+                .Where(x => x.Hex is { Length: 7 })
+                .Select(x => new RenderColor($"{x.Filament.Brand} {x.Filament.Name} ({x.Filament.Material})", x.Hex!.ToUpperInvariant(), RenderFinishes.Guess($"{x.Filament.Material} {x.Filament.Name}")))
+                .DistinctBy(c => c.Key).ToList());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException) { workshopColors = []; }
+        shownUrlKey = WebResources.Add(_ => Task.FromResult(image is { } bytes ? new WebResource(bytes, "image/png") : null));
+        await FindBlender();
+        Desktop.FilesDropped += OnDropped;
+        if (ModelQuery is { Length: > 0 } requested) await LoadModel(requested);
+        else ShowStatus(blender is null ? "" : "Ouvrez ou déposez un modèle pour commencer.");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        self = DotNetObjectReference.Create(this);
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/MS3DPRINT.Manager.Ui/render.js");
+        handle = await module.InvokeAsync<IJSObjectReference>("attach", stage, self);
+    }
+
+    private async Task FindBlender()
+    {
+        blender = await Task.Run(BlenderLocator.Detect);
+        blenderSearched = true;
+        if (blender is null) { ShowStatus(""); return; }
+        environments = await Task.Run(() => BlenderLocator.Environments(blender));
+        // One Blender for EEVEE and one for Cycles, kept between visits (each closes itself after a few idle minutes).
+        lock (Sessions)
+        {
+            if (!Sessions.TryGetValue(blender, out var pair))
+            {
+                Sessions[blender] = pair = (new BlenderSession(blender), new BlenderSession(blender));
+                _ = pair.Live.WarmUpAsync("eevee");
+                _ = pair.Refine.WarmUpAsync("cycles");
+            }
+            (live, refine) = pair;
+        }
+        if (model is not null && mesh is null) await LoadModel(model);
+    }
+
+    // ───── Model and orientation ─────
+
+    private async Task Browse()
+    {
+        if (await Desktop.PickFile("Choisir un modèle à rendre", "Modèles 3D|*.stl;*.obj;*.3mf") is { } path) await LoadModel(path);
+    }
+
+    private void OnDropped(string zone, IReadOnlyList<string> paths)
+    {
+        if (zone == "rendu" && paths.Count > 0) _ = InvokeAsync(() => LoadModel(paths[0]));
+    }
+
+    private async Task LoadModel(string path)
+    {
+        model = path;
+        if (blender is null) return;
+        ShowStatus("Préparation du modèle…", true);
+        StateHasChanged();
+        try { loaded = await Task.Run(() => RenderModelKey.Load(path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)
+        {
+            loaded = null; mesh = null;
+            ShowStatus("Impossible d’ouvrir ce modèle : " + e.Message);
+            return;
+        }
+        (camera.Yaw, camera.Pitch, camera.Zoom, camera.PanX, camera.PanY) = (prefs.Yaw, prefs.Pitch, prefs.Zoom, 0, 0);
+        if (prefs.Orientations.TryGetValue(path, out var known) && known.Length == 4)
+        {
+            turn = new Quaternion(known[0], known[1], known[2], known[3]);
+            orientationNote = "Orientation retrouvée telle que vous l’aviez laissée.";
+            await UseOrientation();
+        }
+        else await Straighten();
+    }
+
+    private async Task Straighten()
+    {
+        if (loaded is not { } part) return;
+        turn = await Task.Run(() => RenderOrientation.AutoStraighten(part));
+        orientationNote = turn.IsIdentity ? "La pièce repose déjà sur sa plus grande face plane." : "Pièce redressée sur sa plus grande face plane. « Orientation du fichier » annule ce redressement.";
+        await UseOrientation();
+    }
+
+    private async Task FileOrientation()
+    {
+        turn = Quaternion.Identity;
+        orientationNote = "Orientation du fichier.";
+        await UseOrientation();
+    }
+
+    private void SetStep(double step) { prefs = prefs with { RotationStep = step }; SavePreferences(); }
+
+    private async Task Turn(Vector3 axis, double degrees)
+    {
+        turn = Quaternion.Normalize(Quaternion.Concatenate(turn, Quaternion.CreateFromAxisAngle(axis, (float)(degrees * Math.PI / 180))));
+        orientationNote = $"Tournée de {degrees:+0.#;-0.#} ° autour de {(axis == Vector3.UnitX ? "X" : axis == Vector3.UnitY ? "Y" : "Z")}.";
+        await UseOrientation();
+    }
+
+    /// <summary>The part turned and laid on the floor, written as the STL Blender reads; then the preview starts again.</summary>
+    private async Task UseOrientation()
+    {
+        if (loaded is not { } part || model is null) return;
+        var version = ++sceneVersion;
+        var file = Path.Combine(work, $"scene-{++counter}.stl");
+        var currentTurn = turn;
+        MeshModel placed;
+        try
+        {
+            placed = await Task.Run(() =>
+            {
+                var turned = ProductRenderer.Turned(part, currentTurn);
+                var offset = new Vector3(-turned.Center.X, -turned.Center.Y, -turned.Min.Z);
+                var onFloor = new MeshModel(turned.Positions.Select(p => p + offset).ToArray(), turned.Indices);
+                StlWriter.Write(file, onFloor);
+                return onFloor;
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShowStatus("Impossible de préparer la scène : " + e.Message);
+            return;
+        }
+        if (version != sceneVersion) { TryDelete(file); return; }
+        if (stlPath is { } previous) TryDelete(previous);
+        (stlPath, mesh) = (file, placed);
+        var orientations = new Dictionary<string, float[]>(prefs.Orientations) { [model] = [turn.X, turn.Y, turn.Z, turn.W] };
+        prefs = prefs with { Orientations = orientations };
+        SavePreferences();
+        generation++;
+        RunPreviews();
+    }
+
+    // ───── Settings ─────
+
+    private void Change(Func<RenderPreferences, RenderPreferences> change, bool preview = true)
+    {
+        prefs = change(prefs);
+        SavePreferences();
+        if (!preview) return;
+        generation++;
+        refineCancel?.Cancel();
+        RunPreviews();
+    }
+
+    private void SetColor(string hex, string? finish)
+    {
+        if (!IsHex(hex)) { ShowStatus("Couleur du filament invalide : saisissez un code comme #D93A3A."); return; }
+        var index = finish is null ? prefs.Finish : Math.Max(0, Array.FindIndex(Finishes, f => f.Key == finish));
+        Change(p => p with { Hex = hex, Finish = index });
+    }
+
+    private void KeepColor()
+    {
+        var color = new RenderColor("Couleur " + prefs.Hex, prefs.Hex, Finishes[prefs.Finish].Key);
+        if (prefs.CustomColors.Any(c => c.Key == color.Key)) return;
+        Change(p => p with { CustomColors = [.. p.CustomColors, color] }, preview: false);
+    }
+
+    private async Task BrowseEnvironment()
+    {
+        if (await Desktop.PickFile("Choisir une image d’environnement", "Images HDRI (HDR, EXR)|*.hdr;*.exr") is { } file && BlenderLocator.IsEnvironmentFile(file))
+            Change(p => p with { Environment = file });
+    }
+
+    private RenderFragment Slider(string label, double value, double min, double max, double step, string unit, Action<double> set) => __builder =>
+    {
+        <label class="field"><span>@label <span class="faint num">@value.ToString("0.##", CultureInfo.GetCultureInfo("fr-FR"))@unit</span></span>
+            <input type="range" min="@min.ToString(CultureInfo.InvariantCulture)" max="@max.ToString(CultureInfo.InvariantCulture)" step="@step.ToString(CultureInfo.InvariantCulture)"
+                   value="@value.ToString(CultureInfo.InvariantCulture)" @onchange="e => set(double.Parse((string)e.Value!, CultureInfo.InvariantCulture))" />
+        </label>
+    };
+
+    private void SavePreferences()
+    {
+        prefs = prefs with { Yaw = camera.Yaw, Pitch = camera.Pitch, Zoom = camera.Zoom, Tab = tab };
+        try { store.Save(prefs); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ErrorLog.Write(e); }
+    }
+
+    // ───── Camera ─────
+
+    [JSInvokable]
+    public Task Moved(double dx, double dy, bool pan) => InvokeAsync(() =>
+    {
+        if (mesh is null || finalCancel is not null) return;
+        dragging = true;
+        if (pan)
+        {
+            var scale = 760 / Math.Max(1, stageHeight);
+            camera.PanX += dx * scale;
+            camera.PanY += dy * scale;
+        }
+        else
+        {
+            camera.Yaw += dx * 0.01;
+            camera.Pitch = Math.Clamp(camera.Pitch + dy * 0.01, -Math.PI / 2 + 0.02, Math.PI / 2 - 0.02);
+        }
+        generation++;
+        refineCancel?.Cancel();
+        RunPreviews();
+    });
+
+    [JSInvokable]
+    public Task Released() => InvokeAsync(() =>
+    {
+        dragging = false;
+        SavePreferences();
+        RunPreviews();
+    });
+
+    [JSInvokable]
+    public Task Zoomed(double factor, double x, double y, double width, double height) => InvokeAsync(() =>
+    {
+        if (mesh is null || finalCancel is not null) return;
+        stageHeight = height;
+        camera.ZoomAt(factor, x, y, width, height);
+        generation++;
+        refineCancel?.Cancel();
+        SavePreferences();
+        RunPreviews();
+    });
+
+    private double stageHeight = 600;
+
+    private void ResetCamera()
+    {
+        camera.Reset();
+        generation++;
+        SavePreferences();
+        RunPreviews();
+    }
+
+    private void CameraNamed(string? name)
+    {
+        namingCamera = false;
+        if (string.IsNullOrWhiteSpace(name) || model is null) return;
+        var list = SavedCameras.Where(c => c.Name != name.Trim()).Append(new SavedCamera(name.Trim(), camera.Yaw, camera.Pitch, camera.Zoom, camera.PanX, camera.PanY)).ToList();
+        prefs = prefs with { Cameras = new Dictionary<string, IReadOnlyList<SavedCamera>>(prefs.Cameras) { [model] = list } };
+        SavePreferences();
+        Notifications.Notify("Caméra « " + name.Trim() + " » enregistrée pour ce modèle.");
+    }
+
+    private void UseCamera(SavedCamera saved)
+    {
+        (camera.Yaw, camera.Pitch, camera.Zoom, camera.PanX, camera.PanY) = (saved.Yaw, saved.Pitch, saved.Zoom, saved.PanX, saved.PanY);
+        generation++;
+        SavePreferences();
+        RunPreviews();
+    }
+
+    private async Task RemoveCamera(SavedCamera saved)
+    {
+        if (model is null || !await Dialogs.ConfirmRemoval(saved.Name, "Cette caméra enregistrée sera retirée de ce modèle. L’image affichée et vos fichiers ne changent pas.")) return;
+        prefs = prefs with { Cameras = new Dictionary<string, IReadOnlyList<SavedCamera>>(prefs.Cameras) { [model] = SavedCameras.Where(c => c != saved).ToList() } };
+        SavePreferences();
+    }
+
+    // ───── Preview: EEVEE while it moves, then Cycles refines ─────
+
+    private void TogglePause()
+    {
+        prefs = prefs with { Paused = !prefs.Paused };
+        SavePreferences();
+        if (prefs.Paused) { refineCancel?.Cancel(); ShowStatus("Aperçu en pause : les réglages s’appliqueront à la reprise ou au rendu final."); }
+        else { generation++; RunPreviews(); }
+    }
+
+    private void RunPreviews()
+    {
+        if (prefs.Paused || finalCancel is not null || disposed) return;
+        if (previews.IsCompleted) previews = PreviewLoop();
+    }
+
+    private async Task PreviewLoop()
+    {
+        if (live is null || refine is null || stlPath is null) return;
+        while (!disposed)
+        {
+            var current = generation;
+            if (!await RenderPass(Pass.Live, live, CancellationToken.None)) return;
+            if (current != generation) continue;
+            if (dragging) return; // Released starts the refining
+            await Task.Delay(120);
+            if (current != generation) continue;
+            using var cancel = refineCancel = new CancellationTokenSource();
+            var watch = Stopwatch.StartNew();
+            foreach (var step in Pass.Refine)
+            {
+                if (current != generation || cancel.IsCancellationRequested) break;
+                ShowStatus($"Affinage de l’aperçu ({step.Samples} échantillons)…", true);
+                if (!await RenderPass(step, refine, cancel.Token))
+                {
+                    if (cancel.IsCancellationRequested) { _ = refine.WarmUpAsync("cycles"); break; }
+                    return;
+                }
+            }
+            if (ReferenceEquals(refineCancel, cancel)) refineCancel = null;
+            if (current != generation) continue;
+            ShowStatus($"Aperçu affiné en {watch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.GetCultureInfo("fr-FR"))} s. Bougez la caméra dans l’image ; « Rendu final » donne l’image en grand.");
+            return;
+        }
+    }
+
+    private async Task<bool> RenderPass(Pass pass, BlenderSession session, CancellationToken cancellationToken)
+    {
+        if (stlPath is not { } stl || mesh is not { } part) return false;
+        if (Settings(pass, part) is not { } settings) return false;
+        var version = sceneVersion;
+        var output = Path.Combine(work, $"render-{++counter}.png");
+        if (shown is null) ShowStatus("Premier aperçu…", true);
+        try
+        {
+            await session.RenderAsync(stl, settings, output, cancellationToken);
+            if (version == sceneVersion) await Show(output); else TryDelete(output);
+            return true;
+        }
+        catch (OperationCanceledException) { TryDelete(output); return false; }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            ShowStatus(e.Message);
+            return false;
+        }
+    }
+
+    private async Task Show(string output)
+    {
+        image = await File.ReadAllBytesAsync(output);
+        if (shown is { } previous && previous != output) TryDelete(previous);
+        shown = output;
+        imageUrl = shownUrlKey + "?v=" + counter;
+        busy = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private RenderSettings? Settings(Pass pass, MeshModel part, string? tiff = null)
+    {
+        var hex = prefs.Hex;
+        if (!IsHex(hex)) { ShowStatus("Couleur du filament invalide : saisissez un code comme #D93A3A."); return null; }
+        var scene = SceneKey;
+        if (scene == "color" && !IsHex(prefs.Background)) { ShowStatus("Couleur du fond invalide : saisissez un code comme #2F6FD6."); return null; }
+        var environment = prefs.Environment ?? string.Empty;
+        if (scene == "environment" && !File.Exists(environment)) { ShowStatus("Choisissez un environnement, ou ajoutez votre image HDR ou EXR."); return null; }
+        var (_, ratioWidth, ratioHeight) = Formats[prefs.Format];
+        var side = pass.Side;
+        var (width, height) = ratioWidth >= ratioHeight ? (side, side * ratioHeight / ratioWidth) : (side * ratioWidth / ratioHeight, side);
+        var (renderCamera, rotation) = RenderCamera.From(part, camera, width, height);
+        return new RenderSettings(hex, Finishes[prefs.Finish].Key, Layers[prefs.Layer].Height, scene, prefs.Background,
+            rotation, 0, width, height, pass.Samples, environment, prefs.EnvironmentRotation, renderCamera, pass.Engine,
+            prefs.Shadow, prefs.ShadowStrength, prefs.ShadowSoftness, prefs.LightAngle, prefs.LightHeight, prefs.GlowDark,
+            null, 0, "auto", tiff, [], GroundZ: 0, NoiseThreshold: pass.Noise);
+    }
+
+    private void ShowStatus(string text, bool working = false)
+    {
+        status = text; busy = working;
+        // The preview loop runs outside any click: the page is told to show the new status.
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    // ───── Final render ─────
+
+    private void OpenFinal()
+    {
+        finalOpen = true;
+        finalName = $"{Path.GetFileNameWithoutExtension(RenderModelKey.File(model ?? "rendu"))} - rendu {DateTime.Now:yyyy-MM-dd HHmmss}";
+        finalStatus ??= "Réglez la qualité et le format, puis lancez le rendu. L’aperçu se met en pause pendant le rendu.";
+    }
+
+    private void CloseFinal()
+    {
+        finalCancel?.Cancel();
+        finalOpen = false;
+    }
+
+    private async Task RenderFinal()
+    {
+        if (finalCancel is not null || live is null || refine is null || stlPath is null || mesh is null) return;
+        var quality = Qualities[prefs.Quality];
+        refineCancel?.Cancel();
+        await previews;
+        using var cancel = finalCancel = new CancellationTokenSource();
+        var watch = Stopwatch.StartNew();
+        // Like KeyShot, the image appears quickly and refines: a short pass first, then the full one.
+        Pass[] steps = quality.Pass.Engine == "cycles" && quality.Pass.Samples > 32 ? [quality.Pass with { Side = Math.Min(quality.Pass.Side, 1024), Samples = 16 }, quality.Pass] : [quality.Pass];
+        var session = quality.Pass.Engine == "eevee" ? live : refine;
+        var total = steps.Sum(s => s.Samples);
+        var before = 0;
+        finalProgress = 0;
+        try
+        {
+            foreach (var step in steps)
+            {
+                var last = step == steps[^1];
+                var output = Path.Combine(work, $"final-{++counter}.png");
+                var tiff = last && prefs.OutputFormat == "tiff" ? Path.ChangeExtension(output, ".tif") : null;
+                if (Settings(step, mesh, tiff) is not { } settings) { finalStatus = status; return; }
+                var start = before;
+                var label = last ? "Rendu" : "Aperçu rapide";
+                finalStatus = label + "…";
+                StateHasChanged();
+                await session.RenderAsync(stlPath, settings, output, cancel.Token, new Progress<double>(f => _ = InvokeAsync(() =>
+                {
+                    finalProgress = (start + f * step.Samples) / total;
+                    var left = finalProgress > 0.03 ? TimeSpan.FromSeconds(watch.Elapsed.TotalSeconds * (1 - finalProgress) / finalProgress) : (TimeSpan?)null;
+                    finalStatus = $"{label} · {(int)Math.Round(f * step.Samples)}/{step.Samples} échantillons · {finalProgress.ToString("0 %", CultureInfo.GetCultureInfo("fr-FR"))}"
+                        + (left is { } l ? $" · environ {(l.TotalMinutes >= 1 ? $"{(int)l.TotalMinutes} min {l.Seconds:00}" : $"{Math.Max(1, l.Seconds)} s")} restantes" : "");
+                    StateHasChanged();
+                })));
+                before += step.Samples;
+                if (finalDone is { } old) TryDelete(old);
+                if (finalTiff is { } oldTiff) TryDelete(oldTiff);
+                (finalDone, finalTiff) = (output, tiff);
+                if (finalImage is not null) WebResources.Remove(finalImage);
+                finalImage = WebResources.Add(new WebResource(await File.ReadAllBytesAsync(output), "image/png"));
+            }
+            finalStatus = $"Rendu {quality.Label} terminé en {watch.Elapsed.TotalSeconds.ToString("0", CultureInfo.GetCultureInfo("fr-FR"))} s. Enregistrez-le dans le dossier du projet ou ailleurs.";
+        }
+        catch (OperationCanceledException) { finalStatus = "Rendu annulé."; _ = refine.WarmUpAsync("cycles"); }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { finalStatus = e.Message; }
+        finally
+        {
+            if (ReferenceEquals(finalCancel, cancel)) finalCancel = null;
+            RunPreviews();
+        }
+    }
+
+    private async Task SaveFinal(bool chooseFolder)
+    {
+        if (finalDone is not { } png) return;
+        await SaveImage(png, finalTiff, finalName, chooseFolder);
+    }
+
+    private async Task SavePreview()
+    {
+        if (shown is not { } png) return;
+        if (prefs.OutputFormat == "tiff") ShowStatus("Le TIFF 16 bits vient du rendu final : cet aperçu est enregistré en PNG.");
+        await SaveImage(png, null, $"{Path.GetFileNameWithoutExtension(RenderModelKey.File(model ?? "rendu"))} - rendu {DateTime.Now:yyyy-MM-dd HHmmss}", false);
+    }
+
+    /// <summary>
+    /// Writes the image in the chosen format and size, then files it in the photos and renders folder of the model's project;
+    /// for a model outside any project (or « Enregistrer sous… »), asks for a folder.
+    /// </summary>
+    private async Task SaveImage(string png, string? tiff, string name, bool chooseFolder)
+    {
+        if (model is null) return;
+        var options = new OutputOptions(prefs.OutputFormat, (int)prefs.OutputQuality, prefs.MaxCompression, prefs.MaxSide);
+        var file = RenderModelKey.File(model);
+        var photos = ProjectLocator.PhotosFolder(file);
+        var inWorkspace = photos is not null && Path.GetFullPath(photos).StartsWith(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase);
+        string? target = null;
+        if (chooseFolder || !inWorkspace)
+        {
+            target = await Desktop.PickFolder("Où enregistrer les images du rendu ?");
+            if (target is null) return;
+        }
+        var folder = Directory.CreateDirectory(Path.Combine(work, Guid.NewGuid().ToString("N"))).FullName;
+        var safeName = string.Concat(name.Split(Path.GetInvalidFileNameChars())).Trim();
+        if (safeName.Length == 0) safeName = "rendu";
+        try
+        {
+            var saved = await Task.Run(() =>
+            {
+                string written;
+                if (options.Format == "tiff" && tiff is not null && File.Exists(tiff)) File.Copy(tiff, written = Path.Combine(folder, safeName + ".tif"));
+                else File.WriteAllBytes(written = Path.Combine(folder, safeName + (options.Format == "tiff" ? ".png" : options.Extension)),
+                    RenderOutput.Encode(png, options.Format == "tiff" ? options with { Format = "png" } : options));
+                if (target is null)
+                {
+                    var files = new ManagedFileService(root);
+                    if (!Directory.Exists(photos)) files.CreateFolder(Path.GetDirectoryName(photos!)!, Path.GetFileName(photos!));
+                    return files.Import(written, photos!);
+                }
+                var destination = Path.Combine(target, Path.GetFileName(written));
+                File.Copy(written, destination, overwrite: true);
+                return destination;
+            });
+            var where = Path.GetDirectoryName(saved)!;
+            Notifications.Notify("Image enregistrée : " + Path.GetFileName(saved), action: ("Ouvrir le dossier", () => Desktop.OpenFolder(where)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException)
+        { Notifications.Notify(e.Message, error: true); }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        Desktop.FilesDropped -= OnDropped;
+        refineCancel?.Cancel();
+        finalCancel?.Cancel();
+        SavePreferences();
+        try
+        {
+            if (handle is not null) { await handle.InvokeVoidAsync("detach"); await handle.DisposeAsync(); }
+            if (module is not null) await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        self?.Dispose();
+        if (shownUrlKey is not null) WebResources.Remove(shownUrlKey);
+        if (finalImage is not null) WebResources.Remove(finalImage);
+        foreach (var path in new[] { stlPath, shown, finalDone, finalTiff }) if (path is not null) TryDelete(path);
+    }
+}

@@ -10,6 +10,13 @@ public interface IDesktop
     /// <returns>The chosen file, or null when cancelled.</returns>
     Task<string?> PickFile(string title, string filter);
 
+    /// <summary>A folder, or null when cancelled.</summary>
+    Task<string?> PickFolder(string title);
+
+    /// <summary>Where to write a new file (a backup…), or null when cancelled.</summary>
+    /// <param name="filter">"Sauvegarde ZIP|*.zip"</param>
+    Task<string?> PickSaveFile(string title, string suggestedName, string filter);
+
     /// <summary>Several files to import; empty when cancelled.</summary>
     Task<IReadOnlyList<string>> PickFiles(string title);
 

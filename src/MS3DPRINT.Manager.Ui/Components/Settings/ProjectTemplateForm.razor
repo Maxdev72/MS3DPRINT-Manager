@@ -1,0 +1,82 @@
+@using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Core.Templates
+@inject Dialogs Dialogs
+
+@* Folders created in every new project and where imported files are sorted (ProjectTemplateWindow). *@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" Title="Arborescence des projets"
+        Description="Dossiers créés dans chaque nouveau projet. Les projets existants ne changent pas.">
+    <ChildContent>
+        <p class="faint">Écrivez « Dossier/Sous-dossier » pour créer un sous-dossier. La catégorie indique où sont classés les fichiers importés : un seul dossier par catégorie.</p>
+        @for (var i = 0; i < rows.Count; i++)
+        {
+            var index = i;
+            var row = rows[i];
+            <div class="template-row">
+                <input aria-label="@($"Dossier {index + 1}")" placeholder="ex. 08_NOTES" value="@row.Path" @onchange="e => row.Path = e.Value as string ?? string.Empty" />
+                <select aria-label="@($"Catégorie du dossier {index + 1}")" value="@(row.Category?.ToString() ?? "")" @onchange="e => row.Category = Enum.TryParse<ProjectFileCategory>(e.Value as string, out var c) ? c : null">
+                    @foreach (var category in Categories)
+                    {
+                        <option value="@(category?.ToString() ?? "")">@(category is { } known ? ProjectTemplate.Label(known) : "Aucune catégorie")</option>
+                    }
+                </select>
+                <button class="ibtn small" title="Monter" aria-label="Monter" disabled="@(index == 0)" @onclick="() => Move(index, -1)"><Icon Name="chevron-up" Size="15" /></button>
+                <button class="ibtn small" title="Descendre" aria-label="Descendre" disabled="@(index == rows.Count - 1)" @onclick="() => Move(index, 1)"><Icon Name="chevron" Size="15" /></button>
+                <button class="ibtn small" title="Retirer ce dossier" aria-label="@("Retirer " + (string.IsNullOrWhiteSpace(row.Path) ? "ce dossier" : row.Path))" @onclick="() => Remove(row)"><Icon Name="trash" Size="15" /></button>
+            </div>
+        }
+        <div><button class="btn small" @onclick="() => rows.Add(new Row())"><Icon Name="plus" Size="14" />Ajouter un dossier</button></div>
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn danger-ghost" @onclick="Reset">Rétablir le modèle standard</button>
+        <span class="spacer"></span>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">Enregistrer</button>
+    </Footer>
+</Drawer>
+
+@code {
+    public sealed record Outcome(ProjectTemplate? Template, bool Reset);
+    private sealed class Row { public string Path { get; set; } = ""; public ProjectFileCategory? Category { get; set; } }
+
+    private static readonly ProjectFileCategory?[] Categories =
+        [null, ProjectFileCategory.Documents, ProjectFileCategory.ClientFiles, ProjectFileCategory.Step, ProjectFileCategory.Stl, ProjectFileCategory.ThreeMf];
+
+    [Parameter, EditorRequired] public ProjectTemplate Current { get; set; } = ProjectTemplate.Default;
+    [Parameter] public EventCallback<Outcome?> OnDone { get; set; }
+
+    private List<Row> rows = [];
+    private string? error;
+
+    protected override void OnInitialized() => rows = Current.Folders.Select(f => new Row { Path = f.Path, Category = f.Category }).ToList();
+
+    private void Move(int index, int offset)
+    {
+        var target = index + offset;
+        if (target < 0 || target >= rows.Count) return;
+        (rows[index], rows[target]) = (rows[target], rows[index]);
+    }
+
+    private async Task Remove(Row row)
+    {
+        if (!await Dialogs.ConfirmRemoval(string.IsNullOrWhiteSpace(row.Path) ? "Dossier du modèle" : row.Path,
+            "Cette ligne sera retirée du modèle des prochains projets. Les dossiers et fichiers existants seront conservés.")) return;
+        rows.Remove(row);
+    }
+
+    private async Task Reset()
+    {
+        if (!await Dialogs.ConfirmRemoval("Arborescence personnalisée", "Le modèle standard remplacera votre arborescence personnalisée. Les projets existants seront conservés.")) return;
+        await OnDone.InvokeAsync(new Outcome(null, true));
+    }
+
+    private async Task Save()
+    {
+        var template = new ProjectTemplate(rows.Select(r => new ProjectTemplateFolder(r.Path.Trim().Replace('\\', '/').Trim('/'), r.Category)).ToArray());
+        if (template.Validate() is { } problem) { error = problem; return; }
+        await OnDone.InvokeAsync(new Outcome(template, false));
+    }
+}

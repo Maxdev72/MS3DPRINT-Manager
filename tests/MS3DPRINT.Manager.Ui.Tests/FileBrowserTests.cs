@@ -15,6 +15,8 @@ public sealed class FileBrowserTests : BunitContext, IDisposable
         public event Action<string>? PageRequested { add { } remove { } }
         public Task<string?> PickFile(string title, string filter) => Task.FromResult<string?>(null);
         public Task<IReadOnlyList<string>> PickFiles(string title) => Task.FromResult(Picked);
+        public Task<string?> PickFolder(string title) => Task.FromResult<string?>(null);
+        public Task<string?> PickSaveFile(string title, string suggestedName, string filter) => Task.FromResult<string?>(null);
         public bool OpenFile(string path) => true;
         public string? OpenWith(string path) => null;
         public void OpenWindow(string path, string title) { }

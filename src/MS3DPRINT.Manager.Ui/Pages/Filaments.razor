@@ -186,7 +186,7 @@
     private void Clear() { search = ""; family = FilamentCatalogSearch.AllFamilies; page = 0; }
 
     /// <summary>The #RRGGBB code of a colour given by name (first word) or by code, or null when not recognised.</summary>
-    private static string? Hex(string? name)
+    public static string? Hex(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return null;
         var text = name.Trim();

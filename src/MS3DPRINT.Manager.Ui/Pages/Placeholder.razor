@@ -1,9 +1,6 @@
-@page "/rendu"
 @page "/recettes"
 @page "/achats"
 @page "/documents"
-@page "/corbeille"
-@page "/parametres"
 @inject NavigationManager Nav
 
 <Rebuilding Title="@(Navigation.Find(Nav.ToBaseRelativePath(Nav.Uri))?.Label ?? "")" />

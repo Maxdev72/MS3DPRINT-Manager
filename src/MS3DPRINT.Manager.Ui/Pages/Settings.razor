@@ -1,0 +1,511 @@
+@page "/parametres"
+@using System.Globalization
+@using MS3DPRINT.Estimator
+@using MS3DPRINT.Manager.Core.Estimates
+@using MS3DPRINT.Manager.Core.Revenues
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Templates
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Ui.Components.Settings
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@inject NavigationManager Nav
+
+@*
+    Settings (MainWindow.Settings*.cs): four sections (Atelier, Organisation, Espace et stockage, Application) and a search
+    across all of them. Each card shows the saved values; « Modifier » opens its form.
+*@
+<div class="page settings">
+    <header class="page-head list-head">
+        <div class="tasks-title">
+            <h1>Paramètres</h1>
+            <span class="faint">@Heading.Detail</span>
+        </div>
+        <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher un réglage…" aria-label="Rechercher un réglage" @bind="query" @bind:event="oninput" data-key="ctrl+f" /></label>
+    </header>
+
+    <div class="settings-layout">
+        <nav class="settings-nav" aria-label="Rubriques des paramètres">
+            @foreach (var (key, title, detail, icon) in Sections)
+            {
+                <button class="@(!Searching && section == key ? "on" : "")" aria-current="@(!Searching && section == key ? "page" : null)" @onclick="() => { section = key; query = string.Empty; }">
+                    <Icon Name="@icon" Size="16" /><span><strong>@title</strong><span class="faint">@detail</span></span>
+                </button>
+            }
+        </nav>
+
+        <div class="settings-cards">
+            @if (Searching && !Shown.Any())
+            {
+                <div class="state"><strong>Aucun réglage trouvé</strong><p class="muted">Essayez un autre mot, par exemple « sauvegarde », « SIRET » ou « électricité ».</p></div>
+            }
+
+            @if (Show("company"))
+            {
+                <section class="card">
+                    @CardHead("home", "Mon entreprise", "Identité de l’atelier imprimée sur le livre des recettes, le registre des achats et leurs exports.", "Modifier", () => editingCompany = true)
+                    @Value("Entreprise", Filled(company.BusinessName)) @Value("Entrepreneur", Filled(company.OwnerName)) @Value("SIRET", Filled(company.Siret))
+                    @Value("Adresse", Filled(company.Address)) @Value("E-mail", Filled(company.Email)) @Value("Téléphone", Filled(company.Phone))
+                </section>
+            }
+            @if (Show("thresholds"))
+            {
+                <section class="card">
+                    @CardHead("trend", "Seuils d’activité", "Plafonds de votre régime, surveillés sur la page Recettes à partir de 80 % du chiffre d’affaires encaissé. Aucun montant n’est imposé par le logiciel.", "Modifier", () => editingThresholds = true)
+                    @Value("Plafond micro · chiffre d’affaires total", Ceiling(thresholds.MicroTotalCeiling))
+                    @Value("Plafond micro · prestations de services", Ceiling(thresholds.MicroServicesCeiling))
+                    @Value("Franchise de TVA · chiffre d’affaires total", Ceiling(thresholds.VatTotalThreshold))
+                    @Value("Franchise de TVA · prestations de services", Ceiling(thresholds.VatServicesThreshold))
+                </section>
+            }
+            @if (Show("workshop"))
+            {
+                var c = workshop.Charges;
+                <section class="card" id="atelier-devis">
+                    @CardHead("calc", "Tarification des devis", "Réglages par défaut pour les prochains devis. Chaque devis enregistré conserve ses propres paramètres.", "Modifier les réglages", () => editingWorkshop = true)
+                    <h3 class="settings-group">Prix et rentabilité</h3>
+                    @Value(workshop.PricingMode == EstimatePricingMode.TargetMargin ? "Marge cible après charges" : "Majoration sur coût", Exact(workshop.MarginPercent) + " %")
+                    @Value(workshop.FeeKind == PieceFeeKind.RealCost ? "Coût réel par pièce" : "Supplément commercial par pièce", Exact(workshop.PieceFee) + " €")
+                    @Value("Frais généraux par commande", Money(workshop.GeneralFixedCost))
+                    <h3 class="settings-group">Production</h3>
+                    @Value("Électricité", Exact(workshop.ElectricityPricePerKwh) + " €/kWh")
+                    @Value("Provision pour échecs", Exact(workshop.FailureRatePercent) + " %")
+                    <h3 class="settings-group">Cotisations et frais commerciaux</h3>
+                    <p class="muted">@PresetName</p>
+                    @Value("Cotisations · ventes", Rate(c.SalesSocialPercent, c.SocialEnabled))
+                    @Value("Cotisations · prestations BIC", Rate(c.ServicesBicSocialPercent, c.SocialEnabled))
+                    @Value("Cotisations · prestations BNC", Rate(c.ServicesBncSocialPercent, c.SocialEnabled))
+                    @Value("Contributions complémentaires", Rate(c.ContributionPercent, c.ContributionsEnabled))
+                    @Value("Commissions et frais commerciaux", Rate(c.CommercialPercent, c.CommercialEnabled))
+                    <h3 class="settings-group">Machines et matières</h3>
+                    <a class="settings-link" href="imprimantes"><span><strong>Imprimantes</strong><span class="muted">Achat, amortissement, puissance et maintenance</span></span><Icon Name="chevron-right" Size="16" /></a>
+                    <a class="settings-link" href="filaments"><span><strong>Filaments</strong><span class="muted">Matières disponibles et prix au kilogramme</span></span><Icon Name="chevron-right" Size="16" /></a>
+                </section>
+            }
+            @if (Show("online"))
+            {
+                <section class="card">
+                    @CardHead("refresh", "Atelier en ligne et application mobile", "La connexion à MS3DForge, la synchronisation de cet atelier et l’échange avec le téléphone ne sont pas encore repris dans cette nouvelle interface.")
+                    <p class="faint">Ils arrivent dans une prochaine version. Vos réglages actuels sont conservés.</p>
+                </section>
+            }
+
+            @if (Show("template"))
+            {
+                <section class="card">
+                    @CardHead("folder", "Arborescence des projets", "Dossiers créés dans chaque nouveau projet et classement des fichiers importés. Les projets existants ne changent pas.", "Modifier l’arborescence", () => editingTemplate = true)
+                    <div class="template-preview">
+                        @foreach (var folder in template.Folders)
+                        {
+                            <span class="faint">@folder.Path@(folder.Category is { } category ? "  ·  " + ProjectTemplate.Label(category) : "")</span>
+                        }
+                    </div>
+                </section>
+            }
+
+            @if (Show("workspace"))
+            {
+                <section class="card">
+                    @CardHead("folder", "Espace de travail", "Le dossier qui contient vos clients, projets et collections.")
+                    <div class="path-field"><Icon Name="folder" Size="17" /><span>@root</span></div>
+                    <div class="row-actions wrap">
+                        <button class="btn" @onclick="() => Desktop.OpenFolder(root)"><Icon Name="folder" Size="15" />Ouvrir l’espace de travail</button>
+                        <button class="btn" @onclick="Verify"><Icon Name="ok" Size="15" />Vérifier l’arborescence</button>
+                        <button class="btn" disabled="@WorkspaceLocation.IsFixedByEnvironment" @onclick="ChangeWorkspace"><Icon Name="arrow" Size="15" />Changer d’espace de travail…</button>
+                    </div>
+                    @if (WorkspaceLocation.IsFixedByEnvironment)
+                    {
+                        <p class="faint">Cet espace de travail est imposé par la variable d’environnement MS3DPRINT_WORKSPACE : il ne peut pas être changé ici.</p>
+                    }
+                </section>
+            }
+            @if (Show("backup"))
+            {
+                <section class="card">
+                    @CardHead("download", "Sauvegarde et restauration", "Conservez une copie indépendante de vos clients, projets, devis, matières, imprimantes et réglages atelier.")
+                    <label class="check"><input type="checkbox" checked="@withDocuments" disabled="@backupBusy" @onchange="e => withDocuments = e.Value is true" /> Inclure les documents (STL, CAO, PDF, photos…)</label>
+                    <p class="faint">Avec documents : fichiers des dossiers gérés et corbeille inclus. Sans documents : données métier et arborescence uniquement, sans corbeille. Les réglages du poste (performances, fenêtre, emplacement actif) restent sur cet ordinateur.</p>
+                    <div class="row-actions wrap">
+                        <button class="btn primary" disabled="@backupBusy" @onclick="Backup">@(backupBusy ? "Opération en cours…" : "Créer une sauvegarde…")</button>
+                        <button class="btn" disabled="@backupBusy" @onclick="Restore">Restaurer une copie…</button>
+                    </div>
+                    <p class="faint pre" role="status">@backupStatus</p>
+                    <p class="faint">Enregistrez vos saisies avant de lancer la sauvegarde et évitez de modifier les fichiers pendant la copie. Choisissez un emplacement hors de l’espace de travail ; l’archive ZIP n’est pas chiffrée.</p>
+                </section>
+            }
+            @if (Show("storage"))
+            {
+                <section class="card">
+                    @CardHead("layers", "Stockage", "Nextcloud, Google Drive et Dropbox : le logiciel utilise le dossier synchronisé par leur application, il ne se connecte pas à ces services lui-même.", "Actualiser", LoadProviders)
+                    @foreach (var provider in providers)
+                    {
+                        var isLocal = provider.Kind == StorageProviderKind.LocalFolder;
+                        var inUse = provider.IsAvailable && !string.IsNullOrWhiteSpace(provider.RootPath) && StorageProviderCatalog.IsInside(root, provider.RootPath);
+                        <div class="value-row">
+                            <span><strong>@provider.DisplayName</strong>@if (provider.IsAvailable && !string.IsNullOrWhiteSpace(provider.RootPath)) { <span class="faint clip-line">@provider.RootPath</span> }</span>
+                            <span class="row-actions">
+                                <span class="badge @(inUse ? "info" : provider.IsAvailable ? "ok" : "")">@(inUse ? "Espace de travail" : isLocal ? "Dossier local" : provider.IsAvailable ? "Détecté" : "Non détecté")</span>
+                                @if (!isLocal && provider.IsAvailable && !inUse && provider.RootPath is { } syncPath && !WorkspaceLocation.IsFixedByEnvironment)
+                                {
+                                    <button class="btn small" @onclick="() => UseSyncFolder(provider.DisplayName, SyncFolderDetector.WorkspaceIn(new SyncFolder(provider.Kind, syncPath)))">Utiliser</button>
+                                }
+                            </span>
+                        </div>
+                    }
+                </section>
+            }
+
+            @if (Show("performance"))
+            {
+                <section class="card">
+                    @CardHead("sliders", "Performances", "Part du processeur que les calculs lourds peuvent utiliser : estimations, orientation automatique, aperçus et rendu logiciel.")
+                    <label class="field narrow"><span class="sr-only">Mode de performances</span>
+                        <select value="@Parallelism.Mode" @onchange="ChangePerformance">
+                            @foreach (var mode in Enum.GetValues<PerformanceMode>())
+                            {
+                                <option value="@mode">@PerformanceSettings.Label(mode)</option>
+                            }
+                        </select>
+                    </label>
+                    <p class="faint">@PerformanceSettings.Description(Parallelism.Mode) Ici : @Parallelism.ThreadsFor(Parallelism.Mode, Environment.ProcessorCount) thread(s) sur @Environment.ProcessorCount.</p>
+                </section>
+            }
+            @if (Show("about"))
+            {
+                <section class="card">
+                    @CardHead("cube", "MS3DPRINT Manager", "Gestion de vos clients, projets, collections, filaments, imprimantes et estimations.")
+                    @if (Version.Length > 0)
+                    {
+                        <p class="faint num">@Version</p>
+                    }
+                    <div class="row-actions wrap">
+                        <button class="btn" @onclick="UpdateService.RequestCheck"><Icon Name="refresh" Size="15" />Rechercher une mise à jour</button>
+                        <button class="btn" @onclick="() => reading = Reading.Changelog"><Icon Name="file" Size="15" />Journal des modifications</button>
+                        <button class="btn" @onclick="() => reading = Reading.Licences"><Icon Name="help" Size="15" />Identité visuelle et licences</button>
+                    </div>
+                    <p class="faint">Le logiciel recherche aussi une mise à jour au démarrage, puis régulièrement. Il demande toujours avant d’installer.</p>
+                </section>
+            }
+        </div>
+    </div>
+</div>
+
+@if (editingCompany)
+{
+    <CompanyForm Current="company" OnDone="CompanyDone" />
+}
+@if (editingThresholds)
+{
+    <ThresholdsForm Current="thresholds" OnDone="ThresholdsDone" />
+}
+@if (editingWorkshop)
+{
+    <WorkshopSettingsForm Current="workshop" OnDone="WorkshopDone" />
+}
+@if (editingTemplate)
+{
+    <ProjectTemplateForm Current="template" OnDone="TemplateDone" />
+}
+<Drawer Open="reading is not null" OnClose="() => reading = null" Title="@(reading == Reading.Changelog ? "Journal des modifications" : "Identité visuelle et licences")"
+        Description="@(reading == Reading.Licences ? "Logo et direction visuelle issus de ms3dprint.fr. Police Bricolage Grotesque distribuée sous licence SIL Open Font License." : null)">
+    <ChildContent><pre class="reading">@ReadingText</pre></ChildContent>
+    <Footer><button class="btn" data-primary @onclick="() => reading = null">Fermer</button></Footer>
+</Drawer>
+
+@code {
+    private enum Reading { Changelog, Licences }
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private static readonly (string Key, string Title, string Detail, string Icon)[] Sections =
+    [
+        ("atelier", "Atelier", "Tarifs et production", "printer"), ("organisation", "Organisation", "Dossiers et classement", "folder"),
+        ("storage", "Espace et stockage", "Données et sauvegardes", "layers"), ("application", "Application", "Performances et version", "sliders")
+    ];
+
+    [SupplyParameterFromQuery(Name = "section")] public string? SectionQuery { get; set; }
+
+    private string root = "", section = "atelier", query = "", backupStatus = "";
+    private RevenueHeader company = new();
+    private ActivityThresholds thresholds = new();
+    private WorkshopEstimateSettings workshop = new(new());
+    private ProjectTemplate template = ProjectTemplate.Default;
+    private IReadOnlyList<StorageProviderDefinition> providers = [];
+    private bool editingCompany, editingThresholds, editingWorkshop, editingTemplate, withDocuments = true, backupBusy;
+    private Reading? reading;
+    private bool Searching => query.Trim().Length > 0;
+    private IEnumerable<string> Shown => Cards.Keys.Where(Show);
+
+    /// <summary>Each card: its section and the words a search finds it by.</summary>
+    private static readonly Dictionary<string, (string Section, string Words)> Cards = new()
+    {
+        ["company"] = ("atelier", "Mon entreprise entreprise entrepreneur SIRET adresse e-mail téléphone livre des recettes registre des achats"),
+        ["thresholds"] = ("atelier", "Seuils d’activité plafond micro franchise TVA chiffre d’affaires prestations"),
+        ["workshop"] = ("atelier", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
+        ["online"] = ("atelier", "Atelier en ligne serveur MS3DForge synchroniser application mobile téléphone"),
+        ["template"] = ("organisation", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
+        ["workspace"] = ("storage", "Espace de travail dossier ouvrir vérifier l’arborescence changer"),
+        ["backup"] = ("storage", "Sauvegarde et restauration copie ZIP documents restaurer"),
+        ["storage"] = ("storage", "Stockage Nextcloud Google Drive Dropbox OneDrive synchronisé dossier"),
+        ["performance"] = ("application", "Performances processeur threads calculs rendu"),
+        ["about"] = ("application", "MS3DPRINT Manager version mise à jour journal des modifications licences identité visuelle"),
+    };
+
+    private (string Title, string Detail) Heading => Searching ? ("Résultats de recherche", "Toutes les rubriques pour « " + query.Trim() + " »")
+        : section switch
+        {
+            "organisation" => ("Organisation", "Choisissez les dossiers à créer et le classement des fichiers pour vos prochains projets."),
+            "storage" => ("Espace et stockage", "Retrouvez vos données, créez une sauvegarde ou restaurez une copie de votre espace de travail."),
+            "application" => ("Application", "Adaptez les performances et consultez les informations du logiciel."),
+            _ => ("Atelier", "Définissez vos tarifs et vos hypothèses de production une fois, pour vos prochains devis.")
+        };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Sections.Any(s => s.Key == SectionQuery)) section = SectionQuery!;
+        root = new WorkspaceLocation().Resolve();
+        await LoadAsync();
+    }
+
+    protected override void OnParametersSet() { if (Sections.Any(s => s.Key == SectionQuery)) { section = SectionQuery!; query = string.Empty; } }
+
+    private async Task LoadAsync()
+    {
+        company = await Read(() => new RevenueHeaderStore(root).Load(), new RevenueHeader(), "Les informations de l’entreprise ne peuvent pas être lues : ");
+        thresholds = await Read(() => new ActivityThresholdStore(root).Load(), new ActivityThresholds(), "Les seuils d’activité ne peuvent pas être lus : ");
+        workshop = await Read(() => new WorkshopEstimateSettingsStore(root).Load() ?? new(new()), new WorkshopEstimateSettings(new()), "Les réglages de l’atelier ne peuvent pas être lus : ");
+        template = await Read(() => new ProjectTemplateStore(new WorkspaceMetadataPaths(root)).Load(), ProjectTemplate.Default, "L’arborescence des projets ne peut pas être lue : ");
+        backupStatus = await Task.Run(() => WorkspaceBackupHistory.Status(root));
+        await LoadProviders();
+    }
+
+    private async Task<T> Read<T>(Func<T> load, T fallback, string message)
+    {
+        try { return await Task.Run(load); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+        { Notifications.Notify(message + e.Message, error: true); return fallback; }
+    }
+
+    private async Task LoadProviders()
+    {
+        try { providers = await Task.Run(() => new WorkspaceStorageReader().Load(root)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { providers = []; Notifications.Notify(e.Message, error: true); }
+    }
+
+    // ───── Showing ─────
+
+    /// <summary>A card shows in its section, or anywhere while its words match the search (accents and case ignored).</summary>
+    private bool Show(string card)
+    {
+        var (cardSection, words) = Cards[card];
+        return Searching ? Matches(Sections.First(s => s.Key == cardSection).Title + " " + words, query.Trim()) : cardSection == section;
+    }
+
+    private static bool Matches(string text, string search) => search.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .All(word => French.CompareInfo.IndexOf(text, word, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+
+    private static string Exact(decimal value) => value.ToString("0.############################", French);
+    private static string Money(decimal value) => value.ToString("N2", French) + " €";
+    private static string Filled(string text) => string.IsNullOrWhiteSpace(text) ? "À renseigner" : text.Trim();
+    private static string Ceiling(decimal? amount) => amount is { } v ? RevenueExporter.Money(v) + " / an" : "Non surveillé";
+    private static string Rate(decimal amount, bool enabled) => enabled ? Exact(amount) + " %" : "Désactivé";
+    private string PresetName => workshop.PresetId is { } id ? EstimateChargeCatalog.Load().Presets.FirstOrDefault(p => p.Id == id)?.Name ?? "Taux personnalisés" : "Taux personnalisés / autre régime";
+
+    private static string Version
+    {
+        get
+        {
+            var informational = (System.Reflection.Assembly.GetEntryAssembly() ?? typeof(Settings).Assembly)
+                .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? string.Empty;
+            var plus = informational.IndexOf('+');
+            var version = plus < 0 ? informational : informational[..plus];
+            var revision = plus >= 0 ? informational[(plus + 1)..] : string.Empty;
+            return version.Length == 0 ? string.Empty : "Version " + version + (revision.Length >= 7 ? " · révision " + revision[..7] : string.Empty);
+        }
+    }
+
+    private string ReadingText => reading switch
+    {
+        Reading.Changelog => Changelog.Text(),
+        Reading.Licences => Licence(),
+        _ => string.Empty
+    };
+
+    private static string Licence()
+    {
+        using var stream = typeof(Settings).Assembly.GetManifestResourceStream("OFL-BricolageGrotesque.txt");
+        if (stream is null) return "Licence indisponible.";
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    private RenderFragment CardHead(string icon, string title, string description, string? action = null, Func<Task>? onAction = null) => __builder =>
+    {
+        <div class="card-head">
+            <Icon Name="@icon" Size="19" />
+            <h2>@title</h2>
+            @if (action is not null)
+            {
+                <button class="btn small" @onclick="onAction!">@action</button>
+            }
+        </div>
+        <p class="muted">@description</p>
+    };
+
+    private RenderFragment CardHead(string icon, string title, string description, string action, Action onAction) => CardHead(icon, title, description, action, () => { onAction(); return Task.CompletedTask; });
+
+    private static RenderFragment Value(string label, string value) => __builder =>
+    {
+        <div class="value-row"><span>@label</span><strong class="@(value is "À renseigner" or "Non surveillé" ? "empty-value" : "")">@value</strong></div>
+    };
+
+    // ───── Forms ─────
+
+    private async Task CompanyDone(RevenueHeader? value)
+    {
+        editingCompany = false;
+        if (value is null) return;
+        if (await Write(() => new RevenueHeaderStore(root).Save(value), "Informations de l’entreprise enregistrées.")) company = value;
+    }
+
+    private async Task ThresholdsDone(ActivityThresholds? value)
+    {
+        editingThresholds = false;
+        if (value is null) return;
+        if (await Write(() => new ActivityThresholdStore(root).Save(value), "Seuils d’activité enregistrés.")) thresholds = value;
+    }
+
+    private async Task WorkshopDone(WorkshopEstimateSettings? value)
+    {
+        editingWorkshop = false;
+        if (value is null) return;
+        if (await Write(() => new WorkshopEstimateSettingsStore(root).Save(value), "Réglages de l’atelier enregistrés pour les prochains devis. Les devis existants sont conservés.")) workshop = value;
+    }
+
+    private async Task TemplateDone(ProjectTemplateForm.Outcome? outcome)
+    {
+        editingTemplate = false;
+        if (outcome is null) return;
+        var store = new ProjectTemplateStore(new WorkspaceMetadataPaths(root));
+        if (outcome.Reset ? await Write(store.Reset, "Modèle standard rétabli pour les nouveaux projets.")
+            : await Write(() => store.Save(outcome.Template!), "Arborescence des projets enregistrée."))
+            template = await Read(store.Load, ProjectTemplate.Default, "L’arborescence des projets ne peut pas être lue : ");
+    }
+
+    private async Task<bool> Write(Action write, string done)
+    {
+        try { await Task.Run(write); Notifications.Notify(done); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+        { Notifications.Notify(e.Message, error: true); return false; }
+    }
+
+    // ───── Workspace ─────
+
+    private async Task Verify()
+    {
+        try
+        {
+            var result = await Task.Run(() => new FolderTreeService().EnsureMainStructure(root));
+            Notifications.Notify(result.CreatedFolders.Count == 0 ? "Arborescence vérifiée : tous les dossiers existent." : $"Arborescence vérifiée : {result.CreatedFolders.Count} dossier(s) ajouté(s).");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Notifications.Notify(e.Message, error: true); }
+    }
+
+    private async Task ChangeWorkspace()
+    {
+        if (await Desktop.PickFolder("Choisir l’espace de travail") is not { } chosen) return;
+        try
+        {
+            new WorkspaceLocation().Save(chosen);
+            Notifications.Notify("Espace de travail changé. Utilisez « Vérifier l’arborescence » pour y créer les dossiers manquants.");
+            Reload();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Notifications.Notify(e.Message, error: true); }
+    }
+
+    private async Task UseSyncFolder(string service, string folder)
+    {
+        if (!await Dialogs.Ask(new DialogRequest("Utiliser " + service + " ?",
+            "Le dossier ci-dessous sera créé s’il n’existe pas, avec l’arborescence de base. Vos clients et projets actuels restent dans l’ancien dossier : le logiciel n’y touche pas. Copiez-les dans le nouveau si vous voulez les retrouver.",
+            "Utiliser ce dossier") { LinesHeading = "Nouvel espace de travail", Lines = [folder] })) return;
+        try
+        {
+            var full = Path.GetFullPath(folder);
+            await Task.Run(() => { Directory.CreateDirectory(full); new FolderTreeService().EnsureMainStructure(full); });
+            new WorkspaceLocation().Save(full);
+            Notifications.Notify("Espace de travail changé : " + full);
+            Reload();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { Notifications.Notify(e.Message, error: true); }
+    }
+
+    /// <summary>Every page reads the workspace when it opens: reloading the interface shows the new one everywhere.</summary>
+    private void Reload() => Nav.NavigateTo("parametres?section=storage", forceLoad: true);
+
+    // ───── Backups ─────
+
+    private async Task Backup()
+    {
+        if (backupBusy) return;
+        backupBusy = true;
+        try
+        {
+            if (await Desktop.PickSaveFile("Enregistrer la sauvegarde hors de l’espace de travail", $"MS3DPRINT-sauvegarde-{DateTime.Now:yyyyMMdd-HHmmss}.zip", "Sauvegarde ZIP|*.zip") is not { } archive) return;
+            var documents = withDocuments;
+            backupStatus = "Sauvegarde de l’espace de travail…";
+            StateHasChanged();
+            var result = await Task.Run(() => new WorkspaceBackupService().Create(root, archive, documents));
+            try
+            {
+                await Task.Run(() => WorkspaceBackupHistory.Record(root, result, archive, documents));
+                Notifications.Notify($"Sauvegarde créée : {result.FileCount:N0} fichiers · {WorkspaceBackupHistory.Size(result.TotalBytes)}.");
+            }
+            catch (Exception e) when (WorkspaceBackupHistory.IsBackupError(e)) { Notifications.Notify("Archive créée, mais son historique n’a pas pu être enregistré : " + e.Message, error: true); }
+        }
+        catch (Exception e) when (WorkspaceBackupHistory.IsBackupError(e)) { Notifications.Notify("Sauvegarde impossible : " + e.Message, error: true); }
+        finally { backupBusy = false; backupStatus = await Task.Run(() => WorkspaceBackupHistory.Status(root)); }
+    }
+
+    private async Task Restore()
+    {
+        if (backupBusy) return;
+        backupBusy = true;
+        try
+        {
+            if (await Desktop.PickFile("Ouvrir une sauvegarde MS3DPRINT", "Sauvegarde ZIP|*.zip") is not { } archive) return;
+            if (await Desktop.PickFolder("Choisir le dossier parent de la copie restaurée") is not { } parent) return;
+            var destination = WorkspaceBackupHistory.RestoreDestination(root, parent);
+            var preview = await Task.Run(() => new WorkspaceBackupService().Inspect(archive));
+            if (!await Dialogs.Ask(new DialogRequest("Vérifier la sauvegarde",
+                "Une copie sera restaurée dans un nouveau dossier. L’espace de travail actuel restera actif et intact.", "Restaurer la copie")
+                {
+                    LinesHeading = "Nouveau dossier de restauration : " + destination,
+                    Lines =
+                    [
+                        "Sauvegarde du " + preview.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy à HH:mm"),
+                        $"{preview.FileCount:N0} fichiers · {WorkspaceBackupHistory.Size(preview.TotalBytes)} · intégrité SHA256 vérifiée",
+                        preview.IncludesDocuments ? "Données métier, réglages atelier, documents des dossiers gérés et corbeille."
+                            : "Données métier et réglages atelier uniquement. Documents et corbeille exclus : les dossiers de documents seront vides.",
+                        "Après vérification de cette copie, vous pourrez l’utiliser avec « Changer d’espace de travail »."
+                    ]
+                })) return;
+            await Task.Run(() => new WorkspaceBackupService().Restore(archive, destination, preview.ArchiveSha256));
+            Notifications.Notify("Copie restaurée dans « " + destination + " ». L’espace de travail actif est conservé.");
+        }
+        catch (Exception e) when (WorkspaceBackupHistory.IsBackupError(e)) { Notifications.Notify("Restauration impossible : " + e.Message, error: true); }
+        finally { backupBusy = false; }
+    }
+
+    // ───── Application ─────
+
+    private void ChangePerformance(ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<PerformanceMode>(e.Value as string, out var chosen) || chosen == Parallelism.Mode) return;
+        Parallelism.Apply(chosen);
+        try { new PerformanceSettings().Save(chosen); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        { Notifications.Notify("Le réglage est appliqué mais n’a pas pu être enregistré : " + exception.Message, error: true); }
+    }
+}

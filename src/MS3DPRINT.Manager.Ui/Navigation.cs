@@ -35,5 +35,5 @@ public static class Navigation
     ];
 
     public static Entry? Find(string route) =>
-        Groups.SelectMany(g => g).Concat(Footer).FirstOrDefault(e => e.Route == route.Trim('/'));
+        Groups.SelectMany(g => g).Concat(Footer).FirstOrDefault(e => e.Route == route.Split('?', '#')[0].Trim('/'));
 }

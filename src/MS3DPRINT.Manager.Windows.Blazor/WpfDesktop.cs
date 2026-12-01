@@ -43,6 +43,18 @@ internal sealed class WpfDesktop : IDesktop
         return Task.FromResult(dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null);
     }
 
+    public Task<string?> PickFolder(string title)
+    {
+        var dialog = new OpenFolderDialog { Title = title };
+        return Task.FromResult(dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FolderName : null);
+    }
+
+    public Task<string?> PickSaveFile(string title, string suggestedName, string filter)
+    {
+        var dialog = new SaveFileDialog { Title = title, FileName = suggestedName, Filter = filter, OverwritePrompt = true, AddExtension = true };
+        return Task.FromResult(dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null);
+    }
+
     public Task<IReadOnlyList<string>> PickFiles(string title)
     {
         var dialog = new OpenFileDialog { Title = title, Multiselect = true, CheckFileExists = true };

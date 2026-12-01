@@ -11,4 +11,9 @@ public static class UpdateService
 
     /// <summary>Starts the installer, which waits for the application to close normally, then installs and restarts it.</summary>
     public static Action? InstallAfterExit { get; set; }
+
+    /// <summary>Settings → Application: « Rechercher une mise à jour » asks the update watcher of the main window.</summary>
+    public static event Action? CheckRequested;
+
+    public static void RequestCheck() => CheckRequested?.Invoke();
 }

@@ -21,6 +21,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Rendering/product_render.py" LogicalName="MS3DPRINT.Manager.Desktop.Rendering.product_render.py" />
     <EmbeddedResource Include="Rendering/filament-palettes.json" LogicalName="MS3DPRINT.Manager.Desktop.Rendering.filament-palettes.json" />
+    <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="CHANGELOG.md" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,181 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Estimates
+
+@* Workshop defaults for the next estimates (WorkshopEstimateWindow). These values never change an estimate already saved. *@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="Réglages de l’atelier"
+        Description="À définir une fois pour les prochains devis de cet espace de travail. Les devis existants gardent leurs propres valeurs.">
+    <ChildContent>
+        <label class="field"><span>Barème de cotisations</span>
+            <select value="@presetId" @onchange="ChoosePreset">
+                <option value="">Taux personnalisés / autre régime</option>
+                @foreach (var preset in catalog.Presets)
+                {
+                    <option value="@preset.Id">@preset.Name</option>
+                }
+            </select>
+            <span class="faint field-hint">Taux standards 2026 sans ACRE. Autre pays, autre régime ou ACRE : saisir vos taux dans les réglages détaillés.</span>
+        </label>
+        <p class="muted pre">@Rates</p>
+
+        <details class="section-fold">
+            <summary>Cotisations et contributions <span class="faint">Formation professionnelle et frais de paiement</span></summary>
+            <div class="fold-body">
+                <label class="check"><input type="checkbox" checked="@social" @onchange="e => social = e.Value is true" /> Inclure les cotisations sociales</label>
+                <label class="field"><span>CFP : nature de l’activité déclarée</span>
+                    <select value="@trainingId" @onchange="ChooseTraining">
+                        <option value="">Choisir selon l’activité déclarée</option>
+                        @foreach (var training in catalog.Training)
+                        {
+                            <option value="@training.Id">@training.Name</option>
+                        }
+                    </select>
+                    <span class="faint field-hint">La fabrication ne permet pas de déduire automatiquement votre inscription. Choisir commerciale, artisanale ou libérale selon votre déclaration.</span>
+                </label>
+                <label class="check"><input type="checkbox" checked="@contributions" @onchange="e => contributions = e.Value is true" /> Inclure la CFP et les autres contributions</label>
+                @Num("CFP et autres contributions sur le CA", "%", 3, !contributions, "Le choix de CFP préremplit ce montant. Ajouter ici les autres contributions applicables, sans compter deux fois la CFP.")
+                <label class="check"><input type="checkbox" checked="@commercial" @onchange="e => commercial = e.Value is true" /> Inclure les commissions de paiement / plateforme</label>
+                @Num("Commission de paiement / plateforme", "%", 4, !commercial, "Exemple : 2 pour 2 % du prix de vente. Laisser 0 si aucune commission.")
+            </div>
+        </details>
+
+        <details class="section-fold">
+            <summary>Prix et production par défaut <span class="faint">Électricité, marge, aléas et forfait par pièce</span></summary>
+            <div class="fold-body">
+                @Num("Prix de l’électricité réellement payé", "€/kWh", 5)
+                <label class="field"><span>Méthode de calcul du prix</span>
+                    <select value="@pricing" @onchange="e => pricing = int.Parse((string)e.Value!)">
+                        <option value="0">Marge cible après charges sur le CA</option>
+                        <option value="1">Majoration sur le coût</option>
+                    </select>
+                </label>
+                @Num("Marge cible ou majoration", "%", 6, hint: "En marge cible, 20 signifie viser 20 % du prix de vente après les charges retenues.")
+                @Num("Taux d’échec moyen", "%", 7, hint: "5 signifie 5 % de tentatives ratées, uniquement sur les coûts répétables.")
+                @Num("Forfait par pièce", "€", 8)
+                <label class="field"><span>Nature du forfait</span>
+                    <select value="@feeKind" @onchange="e => feeKind = int.Parse((string)e.Value!)">
+                        <option value="0">Supplément commercial par pièce</option>
+                        <option value="1">Coût réel par pièce conforme</option>
+                    </select>
+                </label>
+                @Num("Frais généraux affectés à une commande", "€", 9, hint: "Part d’assurance, CFE, abonnement ou loyer affectée à chaque commande. Ne pas saisir ici une dépense annuelle entière.")
+            </div>
+        </details>
+
+        <details class="section-fold">
+            <summary>Frais à prévoir en cas d’échec <span class="faint">Réglage automatique de la provision des prochains devis</span></summary>
+            <div class="fold-body">
+                <p class="muted">Dans l’estimateur, saisissez toujours le total pour toute la commande. Cochez ici uniquement les frais à engager de nouveau si une impression échoue : ils entrent dans la provision pour échecs.</p>
+                @for (var i = 0; i < CostNames.Length; i++)
+                {
+                    var index = i;
+                    <label class="check"><input type="checkbox" checked="@repeat[i]" @onchange="e => repeat[index] = e.Value is true" /> @CostNames[i]</label>
+                }
+            </div>
+        </details>
+
+        <details class="section-fold">
+            <summary>Taux personnalisés / cas particuliers <span class="faint">Adapter les taux à votre régime ou à l’ACRE</span></summary>
+            <div class="fold-body">
+                <p class="muted">Les taux sont stockés dans un catalogue annuel distinct du moteur. Ils restent modifiables, notamment pour l’ACRE ou un autre régime. Le BNC Cipav et le BNC hors Cipav ont des taux distincts.</p>
+                @Num("Cotisations sur les ventes", "%", 0, !social)
+                @Num("Cotisations sur les services BIC", "%", 1, !social)
+                @Num("Cotisations sur les services BNC", "%", 2, !social)
+                <p class="faint">Sources : Service Public, régime micro-social F37353 et contribution formation F23459, vérifiés en 2026. La TVA collectée et l’impôt personnel ne sont pas calculés.</p>
+            </div>
+        </details>
+
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">Enregistrer pour cet atelier</button>
+    </Footer>
+</Drawer>
+
+@code {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private static readonly string[] CostNames = ["Conception", "Main-d’œuvre", "Post-traitement", "Consommables", "Emballage / expédition", "Autres coûts"];
+    private static string Exact(decimal value) => value.ToString("0.############################", French);
+
+    [Parameter, EditorRequired] public WorkshopEstimateSettings Current { get; set; } = new(new());
+    [Parameter] public EventCallback<WorkshopEstimateSettings?> OnDone { get; set; }
+
+    private readonly EstimateChargeCatalog catalog = EstimateChargeCatalog.Load();
+    // 0 sales, 1 BIC, 2 BNC, 3 CFP, 4 commission, 5 kWh, 6 margin, 7 failure, 8 fee, 9 fixed costs
+    private string[] numbers = [];
+    private bool social, contributions, commercial;
+    private bool[] repeat = [];
+    private int pricing, feeKind;
+    private string presetId = "", trainingId = "";
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        var s = Current; var c = s.Charges;
+        numbers = [Exact(c.SalesSocialPercent), Exact(c.ServicesBicSocialPercent), Exact(c.ServicesBncSocialPercent), Exact(c.ContributionPercent), Exact(c.CommercialPercent),
+            Exact(s.ElectricityPricePerKwh), Exact(s.MarginPercent), Exact(s.FailureRatePercent), Exact(s.PieceFee), Exact(s.GeneralFixedCost)];
+        (social, contributions, commercial) = (c.SocialEnabled, c.ContributionsEnabled, c.CommercialEnabled);
+        repeat = new[] { s.DesignFrequency, s.LaborFrequency, s.PostProcessingFrequency, s.ConsumablesFrequency, s.PackagingFrequency, s.MiscFrequency }
+            .Select(f => f == CostFrequency.PerAttempt).ToArray();
+        (pricing, feeKind) = ((int)s.PricingMode, (int)s.FeeKind);
+        presetId = catalog.Presets.Any(p => p.Id == s.PresetId) ? s.PresetId! : "";
+        trainingId = catalog.Training.FirstOrDefault(t => t.RatePercent == c.ContributionPercent)?.Id ?? "";
+    }
+
+    private string Rates => $"Ventes : {numbers[0]} %\nPrestations BIC : {numbers[1]} % · Prestations BNC : {numbers[2]} %"
+        + (catalog.Presets.FirstOrDefault(p => p.Id == presetId) is { Year: > 0 } && numbers[3].Trim() == "0" ? "\nCFP à préciser dans Cotisations et contributions." : "");
+
+    private RenderFragment Num(string label, string unit, int index, bool disabled = false, string? hint = null) => __builder =>
+    {
+        <label class="field"><span>@label</span>
+            <span class="unit-input"><input inputmode="decimal" disabled="@disabled" value="@numbers[index]" @onchange="e => { numbers[index] = e.Value as string ?? string.Empty; error = null; }" /><span class="faint">@unit</span></span>
+            @if (hint is not null) { <span class="faint field-hint">@hint</span> }
+        </label>
+    };
+
+    private void ChoosePreset(ChangeEventArgs e)
+    {
+        presetId = e.Value as string ?? "";
+        if (catalog.Presets.FirstOrDefault(p => p.Id == presetId) is not { } p) return;
+        (numbers[0], numbers[1], numbers[2]) = (Exact(p.SalesRate), Exact(p.ServicesBicRate), Exact(p.ServicesBncRate));
+        social = true;
+    }
+
+    private void ChooseTraining(ChangeEventArgs e)
+    {
+        trainingId = e.Value as string ?? "";
+        if (catalog.Training.FirstOrDefault(t => t.Id == trainingId) is not { } t) return;
+        numbers[3] = Exact(t.RatePercent);
+        contributions = true;
+    }
+
+    private decimal Read(int index)
+    {
+        if (!decimal.TryParse(numbers[index].Replace(',', '.'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out var value) || value < 0)
+            throw new ArgumentException("Saisissez des valeurs positives, avec une virgule ou un point.");
+        return value;
+    }
+
+    private CostFrequency Frequency(int index) => repeat[index] ? CostFrequency.PerAttempt : CostFrequency.PerOrder;
+
+    private async Task Save()
+    {
+        WorkshopEstimateSettings result;
+        try
+        {
+            var c = Current.Charges with { SalesSocialPercent = Read(0), ServicesBicSocialPercent = Read(1), ServicesBncSocialPercent = Read(2), ContributionPercent = Read(3), CommercialPercent = Read(4),
+                SocialEnabled = social, ContributionsEnabled = contributions, CommercialEnabled = commercial };
+            var preset = catalog.Presets.FirstOrDefault(p => p.Id == presetId);
+            // The preset is kept only while its rates are the ones saved.
+            var id = preset is { Year: > 0 } && preset.SalesRate == c.SalesSocialPercent && preset.ServicesBicRate == c.ServicesBicSocialPercent && preset.ServicesBncRate == c.ServicesBncSocialPercent ? preset.Id : null;
+            result = new(c, id, Read(5), Read(6), Read(7), Read(8), (PieceFeeKind)feeKind, (EstimatePricingMode)pricing, Read(9),
+                Frequency(0), Frequency(1), Frequency(2), Frequency(3), Frequency(4), Frequency(5));
+            EstimateCalculator.Calculate(new(MarginPercent: result.MarginPercent, FailureRatePercent: result.FailureRatePercent, MinimumPerPiece: result.PieceFee, EngineVersion: 2, V2: result.Options));
+        }
+        catch (Exception e) when (e is ArgumentException or OverflowException) { error = e.Message; return; }
+        await OnDone.InvokeAsync(result);
+    }
+}

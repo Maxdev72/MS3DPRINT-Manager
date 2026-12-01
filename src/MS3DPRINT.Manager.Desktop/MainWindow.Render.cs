@@ -97,11 +97,5 @@ public partial class MainWindow
         return stock.DistinctBy(c => c.Key).ToList();
     }
 
-    /// <summary>Carbon or glass filled (CF, GF) renders grainy, silk shines like metal, PETG is glossy, everything else matte.</summary>
-    public static string RenderFinish(string materialAndName)
-        => System.Text.RegularExpressions.Regex.IsMatch(materialAndName, @"\bCF\b|carbon", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "carbon"
-            : System.Text.RegularExpressions.Regex.IsMatch(materialAndName, @"\bGF\b|glass|verre", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "glassfiber"
-            : materialAndName.Contains("phospho", StringComparison.OrdinalIgnoreCase) || materialAndName.Contains("glow", StringComparison.OrdinalIgnoreCase) ? "glow"
-            : materialAndName.Contains("silk", StringComparison.OrdinalIgnoreCase) || materialAndName.Contains("soie", StringComparison.OrdinalIgnoreCase) ? "silk"
-            : materialAndName.Contains("PETG", StringComparison.OrdinalIgnoreCase) ? "glossy" : "matte";
+    public static string RenderFinish(string materialAndName) => RenderFinishes.Guess(materialAndName);
 }

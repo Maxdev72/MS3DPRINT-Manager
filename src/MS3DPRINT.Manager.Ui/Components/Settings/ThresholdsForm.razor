@@ -1,0 +1,52 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Filaments
+@using MS3DPRINT.Manager.Core.Revenues
+
+@* The ceilings of the user's own regime (ThresholdsWindow); an empty field means the ceiling is not watched. *@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="Seuils d’activité"
+        Description="Saisissez les plafonds de votre régime pour être averti quand votre chiffre d’affaires encaissé s’en approche (à partir de 80 %). Les montants changent selon l’année et l’activité : vérifiez-les sur impots.gouv.fr ou auprès de l’URSSAF. Laissez vide un plafond à ne pas surveiller.">
+    <ChildContent>
+        @for (var i = 0; i < Labels.Length; i++)
+        {
+            var index = i;
+            <label class="field"><span>@Labels[i]</span>
+                <span class="unit-input"><input inputmode="decimal" placeholder="Non surveillé" value="@values[i]" @onchange="e => { values[index] = e.Value as string ?? string.Empty; error = null; }" /><span class="faint">€ / an</span></span>
+            </label>
+        }
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">Enregistrer</button>
+    </Footer>
+</Drawer>
+
+@code {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private static readonly string[] Labels = ["Plafond micro · chiffre d’affaires total", "Plafond micro · prestations de services",
+        "Franchise de TVA · chiffre d’affaires total", "Franchise de TVA · prestations de services"];
+
+    [Parameter, EditorRequired] public ActivityThresholds Current { get; set; } = new();
+    [Parameter] public EventCallback<ActivityThresholds?> OnDone { get; set; }
+
+    private string[] values = [];
+    private string? error;
+
+    protected override void OnInitialized() => values = new[] { Current.MicroTotalCeiling, Current.MicroServicesCeiling, Current.VatTotalThreshold, Current.VatServicesThreshold }
+        .Select(v => v?.ToString("0.##", French) ?? string.Empty).ToArray();
+
+    private async Task Save()
+    {
+        var read = new decimal?[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(values[i])) continue;
+            if (!FilamentPrice.TryParse(values[i], out var amount) || amount <= 0) { error = "Saisissez un montant strictement positif, ou laissez vide."; return; }
+            read[i] = amount;
+        }
+        await OnDone.InvokeAsync(new ActivityThresholds(read[0], read[1], read[2], read[3]));
+    }
+}
