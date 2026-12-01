@@ -1,0 +1,140 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Filaments
+@using MS3DPRINT.Manager.Core.Printers
+@using MS3DPRINT.Manager.Desktop.Printers
+
+@*
+    New or edited printer (CreatePrinterWindow): amortisation from production hours or a manual hourly rate, maintenance,
+    power, and the optional local link of a Bambu Lab printer (kept on this PC only; read-only).
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true"
+        Title="@(Original is null ? "Nouvelle imprimante" : "Modifier l’imprimante")"
+        Description="Calculez l’amortissement avec vos heures de production, ou renseignez directement un taux horaire.">
+    <ChildContent>
+        <div class="form-row">
+            <label class="field"><span>Marque</span><input list="brands" placeholder="Choisir ou saisir une marque" @bind="brand" autofocus /></label>
+            <label class="field"><span>Modèle</span><input placeholder="Modèle (ex. P1S)" @bind="model" /></label>
+        </div>
+        <datalist id="brands">@foreach (var b in KnownBrands) { <option value="@b"></option> }</datalist>
+        <label class="field"><span>Prix d’achat</span><span class="unit-input"><input inputmode="decimal" @bind="purchase" @bind:event="oninput" /><span class="faint">€</span></span></label>
+        <label class="check"><input type="checkbox" @bind="manual" /> Utiliser le taux horaire manuel</label>
+        @if (manual)
+        {
+            <label class="field"><span>Taux manuel</span><span class="unit-input"><input inputmode="decimal" @bind="manualRate" @bind:event="oninput" /><span class="faint">€/h</span></span></label>
+        }
+        else
+        {
+            <div class="form-row">
+                <label class="field"><span>Durée d’amortissement</span><span class="unit-input"><input inputmode="decimal" @bind="years" @bind:event="oninput" /><span class="faint">ans</span></span></label>
+                <label class="field"><span>Heures productives annuelles</span><span class="unit-input"><input inputmode="decimal" @bind="annual" @bind:event="oninput" /><span class="faint">h/an</span></span></label>
+            </div>
+        }
+        <label class="field"><span>Maintenance / usure distincte</span><span class="unit-input"><input inputmode="decimal" @bind="maintenance" /><span class="faint">€/h</span></span></label>
+        <p class="muted" aria-live="polite">@RateText</p>
+        <label class="field"><span>Puissance (optionnelle)</span><span class="unit-input"><input inputmode="numeric" placeholder="ex. 150" @bind="watts" /><span class="faint">W</span></span></label>
+
+        <h3 class="form-section">Suivi en direct (Bambu Lab, optionnel)</h3>
+        <p class="muted">Sur l’imprimante : Paramètres → Réseau pour l’adresse IP et le code d’accès. Gardés sur ce PC uniquement.</p>
+        <label class="field"><span>Adresse IP</span><input placeholder="ex. 192.168.1.50" @bind="host" /></label>
+        <label class="field"><span>Numéro de série</span><input placeholder="Paramètres → Appareil" @bind="serial" /></label>
+        <label class="field"><span>Code d’accès</span><input type="password" placeholder="8 caractères" autocomplete="off" @bind="code" /></label>
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">@(Original is null ? "Ajouter l’imprimante" : "Enregistrer")</button>
+    </Footer>
+</Drawer>
+
+@code {
+    public static readonly string[] KnownBrands =
+    [
+        "AnkerMake", "Anycubic", "Artillery", "Bambu Lab", "BCN3D", "BigRep", "Creality", "Elegoo", "Flashforge", "FLSUN", "Formlabs", "Markforged",
+        "Phrozen", "Prusa Research", "Qidi Tech", "Raise3D", "Rat Rig", "Snapmaker", "Sovol", "UltiMaker", "Uniformation", "Voron", "Zortrax"
+    ];
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+
+    public sealed record Result(PrinterProfile Profile, PrinterConnection? Connection);
+
+    [Parameter] public PrinterProfile? Original { get; set; }
+    [Parameter] public PrinterConnection? Connection { get; set; }
+    [Parameter] public EventCallback<Result?> OnDone { get; set; }
+
+    private string brand = "", model = "", purchase = "0", years = "4", annual = "0", manualRate = "0", maintenance = "0", watts = "", host = "", serial = "", code = "";
+    private string initialManualText = "";
+    private decimal initialManual;
+    private bool manual;
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        if (Original is { } p)
+        {
+            brand = p.Brand; model = p.Model;
+            purchase = p.PurchasePrice.ToString("0.00", French);
+            watts = p.PowerWatts?.ToString() ?? "";
+            // Keep old machine costs as explicit rates until the user supplies annual production.
+            years = (p.AmortizationYears > 0 ? p.AmortizationYears : 4m).ToString();
+            annual = p.ProductiveHoursPerYear.ToString();
+            initialManual = PrinterCostCalculator.HourlyRate(p);
+            initialManualText = manualRate = initialManual.ToString("0.######", French);
+            manual = p.UseManualHourlyRate || p.PurchasePrice == 0 || p.ProductiveHoursPerYear == 0;
+            maintenance = p.MaintenanceHourlyRate.ToString();
+        }
+        host = Connection?.Host ?? ""; serial = Connection?.Serial ?? ""; code = Connection?.AccessCode ?? "";
+    }
+
+    private bool TryRate(out decimal rate, out string message)
+    {
+        rate = 0;
+        message = "Renseignez un taux horaire manuel positif ou nul.";
+        if (manual)
+        {
+            // Formatting a saved rate must not round its underlying value when editing other fields.
+            if (Original is not null && manualRate == initialManualText) { rate = initialManual; return true; }
+            return FilamentPrice.TryParse(manualRate, out rate);
+        }
+        message = "Renseignez le prix, une durée en années et des heures productives annuelles supérieures à zéro.";
+        if (!FilamentPrice.TryParse(purchase, out var price) || !FilamentPrice.TryParse(years, out var y) || y <= 0
+            || !FilamentPrice.TryParse(annual, out var a) || a <= 0) return false;
+        try { rate = price / (y * a); return true; }
+        catch (OverflowException) { message = "Ces valeurs dépassent la capacité de calcul. Vérifiez les unités saisies."; return false; }
+    }
+
+    private string RateText => TryRate(out var rate, out var message)
+        ? $"{(manual ? "Coût horaire retenu" : "Amortissement")} : {rate.ToString("0.######", French)} €/h (hors maintenance et électricité)."
+        : message;
+
+    private Task Save()
+    {
+        error = null;
+        var b = brand.Trim(); var m = model.Trim();
+        if (b.Length == 0 || m.Length == 0) { error = "Renseignez la marque et le modèle de l’imprimante."; return Task.CompletedTask; }
+        if (!FilamentPrice.TryParse(purchase, out var purchasePrice) || !FilamentPrice.TryParse(maintenance, out var maintenanceRate)
+            || (!string.IsNullOrWhiteSpace(watts) && (!int.TryParse(watts, out var w) || w < 0)))
+        { error = "Vérifiez les valeurs : coûts positifs ou nuls et puissance entière en watts."; return Task.CompletedTask; }
+        if (!TryRate(out var rate, out var message)) { error = message; return Task.CompletedTask; }
+        var h = host.Trim(); var s = serial.Trim(); var c = code.Trim();
+        if (h.Length + s.Length + c.Length > 0)
+        {
+            if (Uri.CheckHostName(h) == UriHostNameType.Unknown) { error = "Saisissez l’adresse IP de l’imprimante, par exemple 192.168.1.50."; return Task.CompletedTask; }
+            if (s.Length is 0 or > 32 || !s.All(char.IsAsciiLetterOrDigit)) { error = "Le numéro de série ne contient que des lettres et des chiffres."; return Task.CompletedTask; }
+            if (c.Length is 0 or > 32) { error = "Saisissez le code d’accès affiché sur l’imprimante."; return Task.CompletedTask; }
+        }
+        FilamentPrice.TryParse(years, out var y);
+        FilamentPrice.TryParse(annual, out var a);
+        var now = DateTimeOffset.UtcNow;
+        var name = $"{b} {m}".Trim();
+        var power = string.IsNullOrWhiteSpace(watts) ? (int?)null : int.Parse(watts);
+        var amortization = manual ? Original?.AmortizationYears ?? 0 : y;
+        var productive = manual ? Original?.ProductiveHoursPerYear ?? 0 : a;
+        var profile = Original is { } o
+            ? o with { Brand = b, Model = m, Name = name, HourlyRate = rate, PurchasePrice = purchasePrice, PowerWatts = power, AmortizationYears = amortization,
+                ProductiveHoursPerYear = productive, UseManualHourlyRate = manual, MaintenanceHourlyRate = maintenanceRate }
+            : new PrinterProfile(Guid.NewGuid(), b, m, name, rate, "", true, now, now, purchasePrice, 0, power, amortization, productive, manual, maintenanceRate);
+        return OnDone.InvokeAsync(new Result(profile, h.Length == 0 ? null : new PrinterConnection(h, s.ToUpperInvariant(), c)));
+    }
+}

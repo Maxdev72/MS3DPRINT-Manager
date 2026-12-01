@@ -375,3 +375,12 @@ tr:hover .quiet-row, .quiet-row:focus-visible { opacity: 1; }
 .recent-head { margin-top: 32px; }
 .li.recent { padding: 8px 4px; }
 .li.recent:hover { padding-left: 4px; }
+
+/* Inventory */
+.material { display: flex; align-items: center; gap: 8px; }
+.swatch { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line); flex: none; }
+.badges { margin-top: 4px; gap: 4px; }
+.unit-input { display: flex; align-items: center; gap: 8px; }
+.unit-input input { flex: 1; min-width: 0; }
+.state.compact { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); }
+td .badge { margin-left: 8px; }

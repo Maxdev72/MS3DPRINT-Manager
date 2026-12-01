@@ -1,0 +1,180 @@
+@page "/imprimantes"
+@using MS3DPRINT.Manager.Core.Printers
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Desktop.Printers
+@using MS3DPRINT.Manager.Ui.Components.Inventory
+@inject IJSRuntime JS
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+
+@* Printers page (MainWindow.Printers.cs): the machines, their hourly cost and power. *@
+<div class="page">
+    <header class="page-head list-head">
+        <div class="tasks-title"><h1>Imprimantes</h1><span class="faint">@Summary</span></div>
+        <button class="btn primary" @onclick="() => editing = new Editing(null, null)"><Icon Name="plus" Size="15" />Ajouter une imprimante</button>
+    </header>
+
+    @if (loadError is not null)
+    {
+        <div class="state">
+            <strong>Parc indisponible</strong>
+            <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+            <p class="faint">@loadError</p>
+            <button class="btn" @onclick="LoadAsync">Réessayer</button>
+        </div>
+    }
+    else if (all is not null)
+    {
+        @if (readErrors.Count > 0)
+        {
+            <div class="state compact" role="alert">
+                <strong>Certaines fiches sont illisibles</strong>
+                <p class="muted">Les fichiers concernés sont conservés. Les machines lisibles restent disponibles. Après correction ou synchronisation, réessayez.</p>
+                <details><summary class="faint">Détails</summary><pre class="plan">@string.Join(Environment.NewLine, readErrors)</pre></details>
+                <button class="btn small" @onclick="LoadAsync">Réessayer</button>
+            </div>
+        }
+        @if (all.Count == 0 && readErrors.Count == 0)
+        {
+            <div class="state">
+                <strong>Aucune imprimante enregistrée</strong>
+                <p class="muted">Ajoutez vos machines : leur coût horaire alimente vos estimations.</p>
+                <button class="btn primary" @onclick="() => editing = new Editing(null, null)">Ajouter une imprimante</button>
+            </div>
+        }
+        else if (all.Count > 0)
+        {
+            <table class="table">
+                <thead><tr><th>Imprimante</th><th>Coût horaire</th><th>Puissance</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                    @foreach (var printer in all.Skip(page * PageSize).Take(PageSize))
+                    {
+                        var id = "printer-" + printer.Id.ToString("N");
+                        <tr>
+                            <td><strong>@printer.DisplayName</strong>@if (!printer.IsActive) { <span class="badge">Inactive</span> }</td>
+                            <td class="num">@PrinterCostCalculator.HourlyRate(printer).ToString("0.00") €/h</td>
+                            <td class="num muted">@(printer.PowerWatts is { } w ? $"{w} W" : "—")</td>
+                            <td class="actions-col"><button id="@id" class="ibtn small" aria-label="@("Actions : " + printer.DisplayName)" @onclick="@(() => OpenMenu(printer, id))"><Icon Name="more" Size="16" /></button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (all.Count > PageSize)
+            {
+                <nav class="pager" aria-label="Pages">
+                    <button class="btn small" disabled="@(page == 0)" @onclick="() => page--">Précédent</button>
+                    <span class="faint num">@(page * PageSize + 1)–@Math.Min(all.Count, (page + 1) * PageSize) sur @all.Count</span>
+                    <button class="btn small" disabled="@((page + 1) * PageSize >= all.Count)" @onclick="() => page++">Suivant</button>
+                </nav>
+            }
+        }
+    }
+
+    <div class="pop" popover="auto" @ref="menu">
+        @if (menuItem is { } m)
+        {
+            <div class="pop-list" role="menu">
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => editing = new Editing(m, PrinterConnectionStore.Default.Get(m.Id)))"><Icon Name="edit" Size="14" /><span>Modifier</span></button>
+                <hr />
+                <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => Trash(m))"><Icon Name="trash" Size="14" /><span>Corbeille</span></button>
+            </div>
+        }
+    </div>
+</div>
+
+@if (editing is { } e)
+{
+    <PrinterForm Original="e.Printer" Connection="e.Connection" OnDone="r => Save(e.Printer, r)" />
+}
+
+@code {
+    private const int PageSize = 50;
+    private sealed record Editing(PrinterProfile? Printer, PrinterConnection? Connection);
+
+    private string root = "";
+    private string? loadError;
+    private int page;
+    private IReadOnlyList<PrinterProfile>? all;
+    private IReadOnlyList<string> readErrors = [];
+    private ElementReference menu;
+    private PrinterProfile? menuItem;
+    private Editing? editing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            (all, readErrors) = await Task.Run(() =>
+            {
+                var reader = new WorkspaceInventoryReader();
+                return (reader.LoadPrinters(root), reader.ReadErrors);
+            });
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        { all = null; loadError = exception.Message; }
+    }
+
+    private string Summary
+    {
+        get
+        {
+            if (all is null) return "Chargement du parc…";
+            var active = all.Count(p => p.IsActive);
+            var text = $"{all.Count} imprimante{(all.Count > 1 ? "s" : "")} · {active} active{(active > 1 ? "s" : "")}";
+            return readErrors.Count > 0 ? text + $" · {readErrors.Count} fiche{(readErrors.Count > 1 ? "s" : "")} illisible{(readErrors.Count > 1 ? "s" : "")}" : text;
+        }
+    }
+
+    private async Task OpenMenu(PrinterProfile printer, string id)
+    {
+        menuItem = printer;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", menu, id);
+    }
+
+    private async Task Run(Func<Task> action) { await JS.InvokeVoidAsync("ms3d.hidePopover", menu); await action(); }
+    private Task Run(Action action) => Run(() => { action(); return Task.CompletedTask; });
+
+    private async Task Write(Func<string> write)
+    {
+        try { Notifications.Notify(await Task.Run(write)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        { Notifications.Notify(exception.Message, error: true); }
+        await LoadAsync();
+    }
+
+    private async Task Save(PrinterProfile? original, PrinterForm.Result? result)
+    {
+        editing = null;
+        if (result is null) return;
+        if (original is null)
+            await Write(() =>
+            {
+                new PrinterStore(root).Create(result.Profile);
+                PrinterConnectionStore.Default.Set(result.Profile.Id, result.Connection);
+                return "Imprimante ajoutée.";
+            });
+        else
+            await Write(() =>
+            {
+                new PrinterStore(root).Update(result.Profile, original.UpdatedAt);
+                PrinterConnectionStore.Default.Set(original.Id, result.Connection);
+                return "Imprimante enregistrée.";
+            });
+    }
+
+    private async Task Trash(PrinterProfile printer)
+    {
+        if (!await Dialogs.ConfirmTrash(printer.Name, "Cette imprimante pourra être restaurée depuis la corbeille.")) return;
+        await Write(() => { new PrinterStore(root).Trash(printer.Id); return "Imprimante envoyée dans la corbeille."; });
+    }
+}

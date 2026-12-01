@@ -47,8 +47,8 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
 | Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ✅ sauf « Ouvrir » (Explorateur au lieu du dossier dans l'app, avec la page Dossiers) |
 | Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ✅ sauf « Préparer une estimation » / « Enregistrer un encaissement » (avec Estimations et Recettes) et le mode serveur |
-| Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ⬜ |
-| Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ⬜ |
+| Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ✅ (`FilamentPickerWindow` avec Estimations) |
+| Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ✅ |
 | Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ⬜ (caméras prêtes) |
 | Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | ⬜ |
 | Recettes | `MainWindow.Revenues*.cs`, `JournalPointing.cs` | `RevenueEntryWindow`, `RevenueBatchWindow`, `InvoicePaymentWindow`, `InvoiceTrackingWindow`, `InvoicePreviewUi`, `JournalPointingControls`, `ThresholdsWindow` | ⬜ |
@@ -160,3 +160,15 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Glisser des fichiers (ou la sélection) vers l'Explorateur | 🔶 | à essayer à la souris |
 | Fichiers récemment ouverts (Accueil : 4 puis « Afficher les n », réouvrir, voir le dossier) | 🔶 | essai ; « voir le dossier » ouvre l'Explorateur |
 | Miniatures des modèles 3D, grand aperçu au survol | ⬜ | avec la visionneuse |
+
+## Détail — Filaments et Imprimantes (`Pages/Filaments.razor`, `Pages/Printers.razor`, `Components/Inventory/*`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Filaments : liste (marque · nom, matière + couleur avec pastille, variantes CF/GF/ESD, Abrasif, prix €/kg), recherche, famille, Effacer, pages de 50 | ✅ | essai atelier de test |
+| Filaments : fiches illisibles signalées sans bloquer les autres | ✅ | relu |
+| Filaments : ajouter / modifier (matières du guide ou personnalisée, couleur, prix, abrasif), corbeille confirmée | ✅ | `InventoryFormTests` + essai |
+| Imprimantes : liste (nom, coût horaire, puissance, inactive), compteur actives, fiches illisibles | ✅ | essai |
+| Imprimantes : ajouter / modifier (amortissement prix / années / heures ou taux manuel, maintenance, puissance), aperçu du coût horaire | ✅ | `InventoryFormTests` ; enregistrement relu (les connexions sont dans les réglages du PC, pas dans l'atelier de test) |
+| Imprimantes : suivi en direct Bambu Lab (IP, numéro de série, code d'accès) gardé sur ce PC, contrôles | ✅ | test |
+| Imprimantes : corbeille confirmée | ✅ | relu |

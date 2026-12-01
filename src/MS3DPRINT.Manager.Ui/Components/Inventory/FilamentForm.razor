@@ -1,0 +1,78 @@
+@using MS3DPRINT.Manager.Core.Filaments
+
+@* New or edited filament (CreateFilamentWindow): the price per kilo feeds the material cost of the estimates. *@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true"
+        Title="@(Original is null ? "Nouveau filament" : "Modifier le filament")" Description="Le prix au kilo sert au coût matière de vos estimations.">
+    <ChildContent>
+        <div class="form-row">
+            <label class="field"><span>Marque</span><input placeholder="Marque" @bind="v.Brand" autofocus /></label>
+            <label class="field"><span>Nom du filament</span><input placeholder="Nom du filament" @bind="v.Name" /></label>
+        </div>
+        <label class="field"><span>Matière</span>
+            <input list="materials" @bind="v.Material" />
+            <span class="faint">Liste du guide MS3DPRINT ; vous pouvez aussi saisir une matière personnalisée.</span>
+        </label>
+        <datalist id="materials">@foreach (var m in Materials) { <option value="@m"></option> }</datalist>
+        <label class="field"><span>Couleur (optionnelle)</span><input list="colors" placeholder="Couleur (optionnelle)" @bind="v.Color" /></label>
+        <datalist id="colors">@foreach (var c in Colors) { <option value="@c"></option> }</datalist>
+        <label class="field"><span>Prix au kilo</span><span class="unit-input"><input inputmode="decimal" placeholder="ex. 24,90" @bind="v.Price" /><span class="faint">€/kg</span></span></label>
+        <label class="check"><input type="checkbox" @bind="v.Abrasive" /> Matière abrasive</label>
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">Enregistrer</button>
+    </Footer>
+</Drawer>
+
+@code {
+    public static readonly string[] Materials =
+    [
+        "PLA", "PLA-CF", "PLA-GF", "PETG", "PETG-CF", "PETG-ESD", "ABS", "ASA",
+        "PC", "PC-FR", "PC-ABS", "PC-PBT", "PET-CF", "ABS-GF", "ASA-CF", "PET-GF",
+        "PA6-GF", "PA6-CF", "PA12-CF", "PA612-CF", "CoPA", "PA612-ESD", "PPS-CF", "PPS-GF",
+        "TPU 90A", "TPU 95A"
+    ];
+    private static readonly string[] Colors = ["Noir", "Blanc", "Gris", "Argent", "Rouge", "Orange", "Jaune", "Vert", "Bleu", "Violet", "Rose", "Marron", "Transparent", "Multicolore", "Autre"];
+
+    public sealed class Values
+    {
+        public string Brand { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Material { get; set; } = "PLA";
+        public string? Color { get; set; }
+        public string Price { get; set; } = "";
+        public bool Abrasive { get; set; }
+        public decimal PricePerKg { get; set; }
+    }
+
+    [Parameter] public FilamentProfile? Original { get; set; }
+    [Parameter] public EventCallback<Values?> OnDone { get; set; }
+
+    private Values v = new();
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        if (Original is not { } f) return;
+        v = new Values
+        {
+            Brand = f.Brand, Name = f.Name, Material = f.Material, Color = f.Color, Abrasive = f.IsAbrasive,
+            Price = f.PricePerKg.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))
+        };
+    }
+
+    private Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(v.Brand) || string.IsNullOrWhiteSpace(v.Name) || !FilamentPrice.TryParse(v.Price, out var price))
+        { error = "Renseignez la marque, le nom et un prix valide."; return Task.CompletedTask; }
+        if (string.IsNullOrWhiteSpace(v.Material)) { error = "Choisissez une matière ou saisissez son nom."; return Task.CompletedTask; }
+        v.PricePerKg = price;
+        v.Brand = v.Brand.Trim(); v.Name = v.Name.Trim(); v.Material = v.Material.Trim();
+        v.Color = string.IsNullOrWhiteSpace(v.Color) ? null : v.Color.Trim();
+        return OnDone.InvokeAsync(v);
+    }
+}

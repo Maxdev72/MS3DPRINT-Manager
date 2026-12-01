@@ -1,0 +1,230 @@
+@page "/filaments"
+@using MS3DPRINT.Manager.Core.Filaments
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Ui.Components.Inventory
+@inject IJSRuntime JS
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+
+@* Filaments page (MainWindow.Filaments.cs): the spools and their price per kilo. *@
+<div class="page">
+    <header class="page-head list-head">
+        <div class="tasks-title"><h1>Filaments</h1><span class="faint">@Summary</span></div>
+        <button class="btn primary" @onclick="() => editing = new Editing(null)"><Icon Name="plus" Size="15" />Ajouter un filament</button>
+    </header>
+
+    @if (loadError is not null)
+    {
+        <div class="state">
+            <strong>Matières indisponibles</strong>
+            <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+            <p class="faint">@loadError</p>
+            <button class="btn" @onclick="LoadAsync">Réessayer</button>
+        </div>
+    }
+    else if (all is not null)
+    {
+        <div class="filters">
+            <div class="row-actions">
+                <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher un filament" aria-label="Rechercher un filament" @bind="search" @bind:event="oninput" @bind:after="() => page = 0" /></label>
+                <select class="select" aria-label="Famille" @bind="family" @bind:after="() => page = 0">
+                    @foreach (var f in FilamentCatalogSearch.Families)
+                    {
+                        <option value="@f">@f</option>
+                    }
+                </select>
+                @if (search.Length > 0 || family != FilamentCatalogSearch.AllFamilies)
+                {
+                    <button class="btn small" @onclick="Clear">Effacer</button>
+                }
+            </div>
+            <button class="ibtn" aria-label="Actualiser" title="Actualiser" @onclick="LoadAsync"><Icon Name="refresh" Size="17" /></button>
+        </div>
+        @if (readErrors.Count > 0)
+        {
+            <div class="state compact" role="alert">
+                <strong>Certaines fiches sont illisibles</strong>
+                <p class="muted">Les fichiers concernés sont conservés. Les matières lisibles restent disponibles. Après correction ou synchronisation, réessayez.</p>
+                <details><summary class="faint">Détails</summary><pre class="plan">@string.Join(Environment.NewLine, readErrors)</pre></details>
+            </div>
+        }
+        @if (Shown.Count == 0)
+        {
+            <div class="state">
+                @if (all.Count > 0)
+                {
+                    <strong>Aucun résultat</strong>
+                    <p class="muted">Modifiez la recherche ou réaffichez toutes les familles.</p>
+                    <button class="btn" @onclick="Clear">Effacer les filtres</button>
+                }
+                else if (readErrors.Count == 0)
+                {
+                    <strong>Aucun filament enregistré</strong>
+                    <p class="muted">Ajoutez vos bobines pour calculer le coût matière de vos estimations.</p>
+                    <button class="btn primary" @onclick="() => editing = new Editing(null)">Ajouter un filament</button>
+                }
+            </div>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Filament</th><th>Matière</th><th>Prix</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                    @foreach (var filament in Shown.Skip(page * PageSize).Take(PageSize))
+                    {
+                        var id = "fil-" + filament.Id.ToString("N");
+                        <tr>
+                            <td><strong>@filament.Brand · @filament.Name</strong></td>
+                            <td>
+                                <div class="material">
+                                    @if (Hex(filament.Color) is { } hex)
+                                    {
+                                        <span class="swatch" style="background:@hex" aria-hidden="true"></span>
+                                    }
+                                    <span>@filament.Material@(string.IsNullOrWhiteSpace(filament.Color) ? "" : " · " + filament.Color)</span>
+                                </div>
+                                <div class="row-actions badges">
+                                    @foreach (var variant in FilamentCatalogSearch.Variants(filament.Material))
+                                    {
+                                        <span class="badge info">@variant</span>
+                                    }
+                                    @if (filament.IsAbrasive)
+                                    {
+                                        <span class="badge warn">Abrasif</span>
+                                    }
+                                </div>
+                            </td>
+                            <td class="num">@filament.PricePerKg.ToString("0.00") €/kg</td>
+                            <td class="actions-col"><button id="@id" class="ibtn small" aria-label="@("Actions : " + filament.Brand + " " + filament.Name)" @onclick="@(() => OpenMenu(filament, id))"><Icon Name="more" Size="16" /></button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (Shown.Count > PageSize)
+            {
+                <nav class="pager" aria-label="Pages">
+                    <button class="btn small" disabled="@(page == 0)" @onclick="() => page--">Précédent</button>
+                    <span class="faint num">@(page * PageSize + 1)–@Math.Min(Shown.Count, (page + 1) * PageSize) sur @Shown.Count</span>
+                    <button class="btn small" disabled="@((page + 1) * PageSize >= Shown.Count)" @onclick="() => page++">Suivant</button>
+                </nav>
+            }
+        }
+    }
+
+    <div class="pop" popover="auto" @ref="menu">
+        @if (menuItem is { } m)
+        {
+            <div class="pop-list" role="menu">
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => editing = new Editing(m))"><Icon Name="edit" Size="14" /><span>Modifier</span></button>
+                <hr />
+                <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => Trash(m))"><Icon Name="trash" Size="14" /><span>Corbeille</span></button>
+            </div>
+        }
+    </div>
+</div>
+
+@if (editing is { } e)
+{
+    <FilamentForm Original="e.Filament" OnDone="v => Save(e.Filament, v)" />
+}
+
+@code {
+    private const int PageSize = 50;
+    private sealed record Editing(FilamentProfile? Filament);
+
+    private static readonly Dictionary<string, string> Colors = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["noir"] = "#1B1B1B", ["blanc"] = "#F4F4F4", ["gris"] = "#8A8F98", ["argent"] = "#C0C4CA", ["rouge"] = "#D93A3A", ["bleu"] = "#2F6FD6",
+        ["vert"] = "#3BA55C", ["jaune"] = "#F2C230", ["orange"] = "#F08A24", ["violet"] = "#8A4FD8", ["rose"] = "#E66BA8", ["marron"] = "#7A4A2A",
+        ["beige"] = "#D8C3A0", ["or"] = "#D4AF37", ["naturel"] = "#E8DFC8", ["transparent"] = "#00000000"
+    };
+
+    private string root = "", search = "", family = FilamentCatalogSearch.AllFamilies;
+    private string? loadError;
+    private int page;
+    private IReadOnlyList<FilamentProfile>? all;
+    private IReadOnlyList<string> readErrors = [];
+    private ElementReference menu;
+    private FilamentProfile? menuItem;
+    private Editing? editing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            (all, readErrors) = await Task.Run(() =>
+            {
+                var reader = new WorkspaceInventoryReader();
+                return (reader.LoadFilaments(root), reader.ReadErrors);
+            });
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        { all = null; loadError = exception.Message; }
+    }
+
+    private IReadOnlyList<FilamentProfile> Shown => all is null ? [] : FilamentCatalogSearch.Filter(all, search, family);
+
+    private string Summary
+    {
+        get
+        {
+            if (all is null) return "Chargement des matières…";
+            var shown = Shown.Count;
+            var text = shown == all.Count ? $"{shown} référence{(shown > 1 ? "s" : "")} · tarifs au kilogramme" : $"{shown} sur {all.Count} références · tarifs au kilogramme";
+            return readErrors.Count > 0 ? text + $" · {readErrors.Count} fiche{(readErrors.Count > 1 ? "s" : "")} illisible{(readErrors.Count > 1 ? "s" : "")}" : text;
+        }
+    }
+
+    private void Clear() { search = ""; family = FilamentCatalogSearch.AllFamilies; page = 0; }
+
+    /// <summary>The #RRGGBB code of a colour given by name (first word) or by code, or null when not recognised.</summary>
+    private static string? Hex(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var text = name.Trim();
+        var key = text.StartsWith('#') ? text : text.Split(' ', '-', '/')[0];
+        var hex = key.StartsWith('#') ? key : Colors.GetValueOrDefault(key);
+        return hex is not null && System.Text.RegularExpressions.Regex.IsMatch(hex, "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$") ? hex : null;
+    }
+
+    private async Task OpenMenu(FilamentProfile filament, string id)
+    {
+        menuItem = filament;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", menu, id);
+    }
+
+    private async Task Run(Func<Task> action) { await JS.InvokeVoidAsync("ms3d.hidePopover", menu); await action(); }
+    private Task Run(Action action) => Run(() => { action(); return Task.CompletedTask; });
+
+    private async Task Write(Func<string> write)
+    {
+        try { Notifications.Notify(await Task.Run(write)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { Notifications.Notify(exception.Message, error: true); }
+        await LoadAsync();
+    }
+
+    private async Task Save(FilamentProfile? original, FilamentForm.Values? v)
+    {
+        editing = null;
+        if (v is null) return;
+        if (original is null) await Write(() => { new WorkspaceFilamentEditor().Create(root, v.Brand, v.Name, v.Material, v.PricePerKg, v.Abrasive, v.Color); return "Filament ajouté."; });
+        else await Write(() => { new WorkspaceFilamentEditor().Update(root, original, v.Brand, v.Name, v.Material, v.PricePerKg, v.Abrasive, v.Color); return "Fiche filament enregistrée."; });
+    }
+
+    private async Task Trash(FilamentProfile filament)
+    {
+        if (!await Dialogs.ConfirmTrash(filament.Brand + " " + filament.Name, "La fiche pourra être restaurée depuis la corbeille.")) return;
+        await Write(() => { new FilamentStore(root).Trash(filament.Id); return "Filament envoyé dans la corbeille."; });
+    }
+}
