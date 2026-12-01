@@ -53,6 +53,9 @@ public interface IDesktop
     /// <summary>Remembers the choice, then quits or reduces to the notification area.</summary>
     void CloseWith(bool quit);
 
+    /// <summary>Starts the application again, after a change that every window must see (workshop mode).</summary>
+    void Restart();
+
     /// <summary>Settings → Application: the next close asks again.</summary>
     void ResetCloseChoice();
 

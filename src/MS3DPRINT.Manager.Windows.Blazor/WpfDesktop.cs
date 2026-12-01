@@ -89,6 +89,13 @@ internal sealed class WpfDesktop : IDesktop
         Application.Current.MainWindow?.Close();
     }
 
+    /// <summary>Starts the application again (after a change of workshop mode): the new instance waits for this one to close.</summary>
+    public void Restart()
+    {
+        if (Environment.ProcessPath is { } exe) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { ArgumentList = { "--after-restart" }, UseShellExecute = false })?.Dispose();
+        Quit();
+    }
+
     public void CloseWith(bool quit)
     {
         MainPlacement.CloseAction = quit ? "quit" : "tray";

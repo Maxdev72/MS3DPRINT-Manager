@@ -58,8 +58,15 @@ internal static class Program
         monitor.Announced += (title, body, error) => notifications.Notify(title + " : " + body, error);
         _ = monitor.RefreshAsync(new WorkspaceLocation().Resolve());
         app.Exit += (_, _) => monitor.Dispose();
-        // The picture of the workshop for the phone, published in the exchange folder.
-        services.GetRequiredService<MobilePublisher>().Start();
+        // The online workshop: sessions protected by the Windows account, sheets and tasks aligned every 10 s.
+        ServerWorkspace.SessionStoreFactory = () => new Remote.WindowsRemoteSessionStore();
+        var server = services.GetRequiredService<ServerWorkspace>();
+        server.Start();
+        app.Exit += (_, _) => server.Dispose();
+        // The picture of the workshop for the phone, published in the exchange folder (the phone reads the local workshop).
+        var mobile = services.GetRequiredService<MobilePublisher>();
+        mobile.Enabled = () => !server.IsServer;
+        mobile.Start();
         new Thread(() => { while (wake.WaitOne()) desktop.ShowPage("surveillance"); }) { IsBackground = true, Name = "Surveillance link" }.Start();
         app.Run(new MainWindow(services, showSurveillance ? "/surveillance" : "/"));
     }

@@ -1,0 +1,306 @@
+@using MS3DPRINT.Manager.Core.Migration
+@using MS3DPRINT.Manager.Core.Remote
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@implements IDisposable
+
+@*
+    « Synchroniser mon atelier » (GuidedMigrationPanel): sign in, back up this PC and prepare a copy, send it to a private space,
+    compare with the online workshop, choose a version for each conflict, confirm; the server is backed up before any change and
+    the PC stays intact. A preparation in progress is taken up again from its journal.
+*@
+<Drawer Open="true" OnClose="Close" Title="Synchroniser mon atelier"
+        Description="Manager prépare et sauvegarde votre atelier automatiquement. Vous confirmez le bilan avant de modifier le serveur. Votre PC reste intact.">
+    <ChildContent>
+        @if (step == 0 && saved is null)
+        {
+            <label class="field"><span>Serveur HTTPS</span><input @bind="address" disabled="@busy" /></label>
+            <label class="field"><span>Compte</span><input @bind="account" disabled="@busy" autocomplete="username" /></label>
+            <label class="field"><span>Mot de passe · conservé uniquement en mémoire</span><input type="password" @bind="password" disabled="@busy" autocomplete="current-password" /></label>
+        }
+        else if (step == 0)
+        {
+            <p class="muted">Connecté en tant que @saved!.Account sur @saved.Server.TrimEnd('/'). Aucun mot de passe à saisir.</p>
+        }
+        @foreach (var line in lines) { <p class="muted pre">@line</p> }
+        @if (conflicts.Count > 0 && step == 3)
+        {
+            <p>Certaines données existent dans deux versions. Quelle version souhaitez-vous garder ?</p>
+            <button class="btn small" disabled="@busy" @onclick="KeepPcForAll">Garder la version du PC pour tous les conflits</button>
+            <details class="section-fold"><summary>Choisir fichier par fichier</summary>
+                <div class="fold-body">
+                    @foreach (var conflict in conflicts)
+                    {
+                        <label class="field"><span>@conflict.Name</span>
+                            <select @bind="conflict.Choice"><option value="0">Choisir la version…</option><option value="1">Conserver PC</option><option value="2">Conserver serveur</option></select>
+                        </label>
+                    }
+                </div>
+            </details>
+        }
+        @if (details.Count > 0)
+        {
+            <details class="section-fold"><summary>@detailsTitle</summary><p class="faint pre">@string.Join("\n\n", details)</p></details>
+        }
+        @if (canRestart) { <button class="btn small" disabled="@busy" @onclick="NewPreparation">Nouvelle préparation</button> }
+        @if (status is not null) { <p class="faint" role="status">@status</p> }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="Close" autofocus="@(step == 4)">Fermer</button>
+        @if (nextLabel is not null) { <button class="btn primary" disabled="@busy" @onclick="Advance">@nextLabel</button> }
+    </Footer>
+</Drawer>
+
+@code {
+    private sealed class Conflict { public required string Path; public required string Name; public int Choice; }
+
+    [Parameter, EditorRequired] public string Root { get; set; } = "";
+    [Parameter] public RemoteDeviceSession? Saved { get; set; }
+    /// <summary>The session of the account that now holds the online workshop, once it is active and the PC was stable.</summary>
+    [Parameter] public EventCallback<RemoteDeviceSession?> OnDone { get; set; }
+
+    private static readonly string PrivateRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "MS3DPRINT Manager", "workspace-migration");
+#pragma warning disable CA1416 // the pages run in a desktop WebView, never in a browser
+    private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromMinutes(30) };
+#pragma warning restore CA1416
+    private readonly CancellationTokenSource lifetime = new();
+    private RemoteWorkspaceClient? client;
+    private RemoteDeviceSession? saved;
+    private GuidedWorkspaceMigration? migration;
+    private WorkspaceMigrationStatus? remote;
+    private readonly HashSet<Guid> inactiveCollections = [];
+    private List<Conflict> conflicts = [];
+    private List<string> lines = [], details = [];
+    private string detailsTitle = "";
+    private string address = "https://ms3dforge.fr", account = "", password = "";
+    private string? status, nextLabel = "Se connecter et préparer la synchronisation";
+    private int step;
+    private bool busy, startNew, canRestart, closed;
+
+    protected override void OnInitialized()
+    {
+        if (Saved is { } s && s.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5)) { saved = s; address = s.Server.TrimEnd('/'); account = s.Account; nextLabel = "Préparer la synchronisation"; }
+    }
+
+    private bool CanStartNewPreparation => migration is { } m &&
+        (!m.Journal.ApplyRequested || m.Journal.Receipt is not null ||
+         remote is { Phase: WorkspaceMigrationPhase.Blocked, Receipt: null } blocked
+         && blocked.OperationId == m.Journal.OperationId && blocked.ArchiveBytes == m.Journal.ArchiveBytes
+         && string.Equals(blocked.ArchiveSha256, m.Journal.ArchiveSha256, StringComparison.OrdinalIgnoreCase));
+
+    private void RequireCurrent()
+    {
+        lifetime.Token.ThrowIfCancellationRequested();
+        if (closed || !Directory.Exists(Root)) throw new InvalidOperationException("Cet atelier n’est plus actif. Rouvrez la reprise depuis les Paramètres.");
+    }
+
+    private void Show(params string[] text) { lines = [.. text]; details = []; conflicts = []; }
+
+    private async Task Advance()
+    {
+        if (busy) return;
+        busy = true; canRestart = false;
+        try
+        {
+            RequireCurrent();
+            switch (step)
+            {
+                case 0: await SignInAndStart(); break;
+                case 1: await PrepareAndReview(); break;
+                case 2: await TransferAndReview(); break;
+                case 3: await FreezeReview(); break;
+                case 4:
+                    status = "Activation demandée ; conservation du journal local…"; StateHasChanged();
+                    remote = await Task.Run(() => migration!.ApplyAsync(client!, remote!, lifetime.Token)); RequireCurrent();
+                    await RenderResult(); break;
+                default:
+                    remote = await migration!.CheckAsync(client!, lifetime.Token); RequireCurrent();
+                    await RenderResult(); break;
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or RemoteWorkspaceException or OperationCanceledException or HttpRequestException)
+        {
+            if (!closed) { status = e.Message; canRestart = CanStartNewPreparation; }
+        }
+        finally { busy = false; }
+    }
+
+    private async Task SignInAndStart()
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var server) || server.Scheme != "https") throw new ArgumentException("Indiquez une adresse HTTPS valide.");
+        client = new RemoteWorkspaceClient(http, server);
+        var name = account.Trim(); var secret = password; password = "";
+        status = "Connexion…"; StateHasChanged();
+        // The remembered device session is reused; a password is asked only when it is refused.
+        if (saved is { } s && secret.Length == 0 && new Uri(s.Server) == server && string.Equals(s.Account, name, StringComparison.OrdinalIgnoreCase))
+        {
+            client.RestoreSession(s);
+            try { await client.GetMigrationCapabilitiesAsync(lifetime.Token); }
+            catch (RemoteWorkspaceException e) when (e.Kind == RemoteFailure.Unauthorized)
+            {
+                saved = null; nextLabel = "Se connecter et préparer la synchronisation";
+                throw new RemoteWorkspaceException(RemoteFailure.Unauthorized, "Session expirée : saisissez votre mot de passe.");
+            }
+        }
+        else { await client.LoginAsync(name, secret, lifetime.Token); await client.GetMigrationCapabilitiesAsync(lifetime.Token); }
+        RequireCurrent();
+        Directory.CreateDirectory(PrivateRoot);
+        WorkspacePathSafety.EnsureNoLinks(PrivateRoot);
+        var candidates = Directory.EnumerateDirectories(PrivateRoot)
+            .Where(d => Guid.TryParseExact(Path.GetFileName(d), "N", out _))
+            .Select(d => { WorkspacePathSafety.EnsureNoLinks(d); return Path.Combine(d, "journal.json"); })
+            .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc);
+        foreach (var path in startNew ? Enumerable.Empty<string>() : candidates)
+        {
+            try { migration = GuidedWorkspaceMigration.Load(path, server, name, Root); break; }
+            catch (GuidedWorkspaceMigrationIdentityException) { }
+        }
+        migration ??= await Task.Run(() => GuidedWorkspaceMigration.Create(server, name, Root, PrivateRoot)); RequireCurrent();
+        if (migration.Journal.ApplyRequested)
+        {
+            step = 5; remote = await migration.CheckAsync(client, lifetime.Token); RequireCurrent();
+            await RenderResult(); return;
+        }
+        if (migration.Journal.ArchiveSha256 is not null) await TransferAndReview();
+        else await PrepareAndReview();
+    }
+
+    private async Task PrepareAndReview()
+    {
+        step = 1; nextLabel = "Réessayer la préparation";
+        status = "Sauvegarde de votre PC et préparation de la copie…"; StateHasChanged();
+        var report = await Task.Run(() => migration!.Prepare(inactiveCollections)); RequireCurrent();
+        // Missing folders are preserved in the private annex, disclosed before final activation.
+        var missing = report.Issues.Where(i => i.Blocking).ToArray();
+        if (missing.Length > 0 && missing.All(i => i.Code == "MissingCollectionFolder" && Guid.TryParse(Path.GetFileNameWithoutExtension(i.Path), out _)))
+        {
+            foreach (var issue in missing) inactiveCollections.Add(Guid.Parse(Path.GetFileNameWithoutExtension(issue.Path)));
+            status = "Conservation des anciennes fiches et vérification de la copie…"; StateHasChanged();
+            report = await Task.Run(() => migration!.Prepare(inactiveCollections)); RequireCurrent();
+        }
+        if (!report.Succeeded)
+        {
+            Show("La préparation ne peut pas encore se terminer. Votre PC est intact et aucun fichier n’a été envoyé.");
+            (detailsTitle, details) = ("Voir le problème", report.Issues.Select(i => i.Path + " · " + i.Message).ToList());
+            status = "Vous pouvez réessayer. Si le problème persiste, conservez cette fenêtre pour le diagnostic.";
+            return;
+        }
+        await TransferAndReview();
+    }
+
+    private async Task TransferAndReview()
+    {
+        step = 2; nextLabel = "Réessayer la comparaison";
+        Show("Votre PC est sauvegardé. La copie est envoyée dans un espace privé pour comparaison ; l’atelier serveur actif reste inchangé jusqu’à votre confirmation.");
+        status = "Envoi et comparaison avec votre atelier en ligne…"; StateHasChanged();
+        var progress = new Progress<long>(bytes => _ = InvokeAsync(() =>
+        {
+            if (!closed && step == 2 && busy) { status = $"Envoi de la copie : {WorkspaceBackupHistory.Size(bytes)} / {WorkspaceBackupHistory.Size(migration!.Journal.ArchiveBytes)}"; StateHasChanged(); }
+        }));
+        remote = await migration!.TransferAsync(client!, progress, lifetime.Token); RequireCurrent();
+        RenderReview();
+        if (remote.Phase == WorkspaceMigrationPhase.Prepared && !remote.Issues.Any(i => i.Blocking) && remote.Plan is { } plan && !plan.Files.Any(f => f.Kind == WorkspaceDifferenceKind.Conflict))
+            await FreezeReview();
+    }
+
+    private void RenderReview()
+    {
+        if (remote?.Phase != WorkspaceMigrationPhase.Prepared || remote.Plan is not { } plan)
+        {
+            Show([.. (remote?.Issues ?? []).Select(i => Path.GetFileName(i.Path) + " · " + i.Message)]);
+            var legacy = remote is { Phase: WorkspaceMigrationPhase.Blocked, Receipt: null, Plan: not null } && remote.Issues.Count > 0 && remote.Issues.All(i => i.Code == "ProjectProfileMissing");
+            status = legacy ? "Le compagnon serveur doit être mis à jour pour conserver ces dossiers historiques. Votre copie est déjà envoyée ; elle sera réutilisée après la mise à jour."
+                : "La comparaison est bloquée. Aucune activation effectuée. Conservez cette reprise et préparez une nouvelle comparaison après correction du problème indiqué.";
+            step = 2; nextLabel = legacy ? "Réessayer après mise à jour" : null;
+            canRestart = CanStartNewPreparation;
+            return;
+        }
+        Show([.. remote.Issues.Where(i => i.Code != "PreservedProjectFolder").Select(i => Path.GetFileName(i.Path) + " · " + i.Message), .. Historical(plan), Summary(plan)]);
+        conflicts = plan.Files.Where(f => f.Kind == WorkspaceDifferenceKind.Conflict).Select(f => new Conflict
+        {
+            Path = f.Path, Name = f.DisplayName,
+            Choice = remote.Choices.FirstOrDefault(c => c.Path == f.Path) is { } c ? (c.Choice == WorkspaceConflictChoice.Pc ? 1 : 2) : 0
+        }).ToList();
+        (detailsTitle, details) = ("Voir les fichiers concernés", plan.Files.Where(f => f.Kind != WorkspaceDifferenceKind.Same)
+            .Select(f => f.DisplayName + "\n" + f.Path + "\n" + Detail("PC", f.Pc) + "\n" + Detail("Serveur", f.Server)).ToList());
+        status = "Les éléments présents uniquement sur le serveur sont conservés. Aucune version n’est choisie d’après sa date.";
+        step = 3; nextLabel = "Continuer avec ces choix";
+    }
+
+    private async Task KeepPcForAll()
+    {
+        if (busy || step != 3) return;
+        foreach (var conflict in conflicts) conflict.Choice = 1;
+        await Advance();
+    }
+
+    private async Task FreezeReview()
+    {
+        if (conflicts.Any(c => c.Choice < 1)) throw new InvalidDataException("Choisissez une version pour chaque conflit, ou utilisez le bouton pour garder toutes les versions du PC.");
+        var selected = conflicts.Select(c => new WorkspaceReconciliationChoice(c.Path, c.Choice == 1 ? WorkspaceConflictChoice.Pc : WorkspaceConflictChoice.Server)).ToArray();
+        remote = await client!.SetMigrationChoicesAsync(migration!.Journal.OperationId!.Value, selected, lifetime.Token); RequireCurrent();
+        if (remote.Phase != WorkspaceMigrationPhase.Prepared || remote.Plan is null || remote.Issues.Any(i => i.Blocking) || string.IsNullOrWhiteSpace(remote.ReviewHash)) { RenderReview(); return; }
+        var text = new List<string> { Summary(remote.Plan) };
+        text.AddRange(Historical(remote.Plan));
+        if (selected.Length > 0) text.Add($"Versions retenues : {selected.Count(c => c.Choice == WorkspaceConflictChoice.Pc)} du PC · {selected.Count(c => c.Choice == WorkspaceConflictChoice.Server)} du serveur.");
+        var annex = Path.Combine(migration.Journal.Directory, migration.Journal.PreparationName!, "inactive-collections");
+        WorkspacePathSafety.EnsureNoLinks(annex);
+        var inactive = Directory.Exists(annex) ? Directory.EnumerateFiles(annex, "*.json").Count(p => Guid.TryParse(Path.GetFileNameWithoutExtension(p), out _)) : 0;
+        if (inactive > 0) text.Add($"{inactive} ancienne(s) fiche(s) de modèles sans dossier conservée(s) à part dans la sauvegarde privée, sans activation sur le serveur.");
+        text.Add("Votre PC reste intact. Le serveur est sauvegardé avant toute modification.");
+        text.Add("Après confirmation, Manager ouvrira les clients, projets et tâches partagés avec le site. Les autres modules restent dans l’atelier local.");
+        Show([.. text]);
+        if (migration.Journal.ExcludedEntries.Count > 0) (detailsTitle, details) = ("Ces éléments restent uniquement sur ce PC", [.. migration.Journal.ExcludedEntries]);
+        status = "Tout est prêt. La synchronisation attend votre confirmation.";
+        step = 4; nextLabel = "Confirmer la synchronisation";
+    }
+
+    private async Task RenderResult()
+    {
+        if (remote!.Phase == WorkspaceMigrationPhase.Applied && migration!.Journal.Receipt is not null)
+        {
+            Show("Votre atelier est disponible en ligne. Les sauvegardes du PC et du serveur sont conservées.");
+            if (!await Task.Run(() => migration.SourceStable()))
+            {
+                status = "Serveur activé, mais le PC a changé depuis la sauvegarde. Le mode local est conservé ; vérifiez ces changements avant de poursuivre.";
+                step = 5; nextLabel = "Vérifier l’état du serveur"; canRestart = true; return;
+            }
+            status = "Synchronisation terminée. Ouverture de votre atelier en ligne…";
+            await OnDone.InvokeAsync(client!.CaptureSession(migration.Journal.Account));
+        }
+        else
+        {
+            status = $"État : {remote.Phase}. Aucune nouvelle activation ne sera envoyée.\n" + string.Join("\n", remote.Issues.Select(i => i.Message));
+            step = 5; nextLabel = "Vérifier uniquement l’état et le reçu";
+            canRestart = CanStartNewPreparation;
+        }
+    }
+
+    /// <summary>The old preparation stays kept; signing in again saves the current state of the PC in a new one.</summary>
+    private void NewPreparation()
+    {
+        if (busy || !CanStartNewPreparation) return;
+        migration?.Dispose(); migration = null; client?.ForgetSession(); client = null; startNew = true;
+        step = 0; remote = null; saved = null; inactiveCollections.Clear(); canRestart = false;
+        Show(); status = "L’ancienne préparation reste conservée. Reconnectez-vous pour sauvegarder l’état actuel du PC dans une nouvelle reprise.";
+        nextLabel = "Se connecter et préparer la synchronisation";
+    }
+
+    private static IEnumerable<string> Historical(WorkspaceReconciliationPlan plan)
+    {
+        var folders = plan.Issues.Where(i => i.Code == "PreservedProjectFolder" && !i.Blocking).ToArray();
+        if (folders.Length > 0) yield return $"{folders.Length} dossier(s) historique(s) conservé(s) avec tous leurs fichiers. Aucune fiche projet ni tâche ne sera inventée.";
+    }
+
+    private static string Summary(WorkspaceReconciliationPlan plan) => $"Fichiers à ajouter : {plan.Files.Count(f => f.Kind == WorkspaceDifferenceKind.PcOnly):N0}\nConservés du serveur : {plan.Files.Count(f => f.Kind == WorkspaceDifferenceKind.ServerOnly):N0}\nVersions différentes : {plan.Files.Count(f => f.Kind == WorkspaceDifferenceKind.Conflict):N0}";
+
+    private static string Detail(string label, MigrationFile? file) => file is null ? label + " : absent" : $"{label} : {file.Bytes:N0} octets · {file.ModifiedAt.ToLocalTime():g}\nSHA256 {file.Sha256}";
+
+    private Task Close() => OnDone.InvokeAsync(null);
+
+    public void Dispose()
+    {
+        closed = true; lifetime.Cancel(); password = ""; client?.ForgetSession();
+        if (!busy) { http.Dispose(); migration?.Dispose(); }
+    }
+}

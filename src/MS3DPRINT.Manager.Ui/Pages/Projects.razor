@@ -11,6 +11,8 @@
 @using MS3DPRINT.Manager.Desktop.Projects
 @using MS3DPRINT.Manager.Ui.Components.Projects
 @using MS3DPRINT.Manager.Ui.Components.Files
+@inject ServerWorkspace Server
+@implements IDisposable
 @inject IJSRuntime JS
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
@@ -375,6 +377,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Server.DataChanged += OnServerData;
         root = new WorkspaceLocation().Resolve();
         if (StatusQuery is { } s) status = s;
         await LoadAsync();
@@ -766,4 +769,9 @@
         await Write(Actions.TrashAsync(project));
         if (SheetPath is not null) Nav.NavigateTo("projets");
     }
+
+    /// <summary>The sync with the online workshop brought or sent sheets: the list reloads.</summary>
+    private void OnServerData() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose() => Server.DataChanged -= OnServerData;
 }

@@ -7,6 +7,8 @@
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Dashboard
 @using MS3DPRINT.Manager.Ui.Components.Clients
+@inject ServerWorkspace Server
+@implements IDisposable
 @inject IJSRuntime JS
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
@@ -243,6 +245,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Server.DataChanged += OnServerData;
         if (Kinds.Any(k => k.Item2 == KindQuery)) kind = KindQuery!;
         root = new WorkspaceLocation().Resolve();
         await LoadAsync();
@@ -471,4 +474,9 @@
         if (await Write(() => { new EntityManagementService(root).TrashClient(client); return "Client envoyé dans la corbeille."; }) && SheetPath is not null)
             Nav.NavigateTo("clients");
     }
+
+    /// <summary>The sync with the online workshop brought or sent sheets: the list reloads.</summary>
+    private void OnServerData() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose() => Server.DataChanged -= OnServerData;
 }

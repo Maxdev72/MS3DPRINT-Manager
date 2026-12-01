@@ -5,6 +5,7 @@
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Dashboard
 @using MS3DPRINT.Manager.Core.Files
+@inject ServerWorkspace Server
 @inject FileOpener Opener
 @inject IDesktop Desktop
 @inject Notifications Notifications
@@ -125,6 +126,15 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Server.DataChanged -= OnServerData;
+        Server.DataChanged += OnServerData;
+        await LoadDashboard();
+    }
+
+    private void OnServerData() => _ = InvokeAsync(async () => { await LoadDashboard(); StateHasChanged(); });
+
+    private async Task LoadDashboard()
+    {
         // Same read as the Avalonia dashboard (MainWindow.PreloadAsync): read-only, off the interface thread.
         var root = new WorkspaceLocation().Resolve();
         try
@@ -173,7 +183,7 @@
         else Notifications.Notify("Le dossier de ce fichier est indisponible.", error: true);
     }
 
-    public void Dispose() => Opener.RecentChanged -= OnRecentChanged;
+    public void Dispose() { Opener.RecentChanged -= OnRecentChanged; Server.DataChanged -= OnServerData; }
 
     private string Summary
     {

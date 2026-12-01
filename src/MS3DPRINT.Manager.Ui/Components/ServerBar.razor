@@ -1,0 +1,76 @@
+@inject ServerWorkspace Server
+@implements IDisposable
+
+@*
+    Server bar (ServerConnectionBar): the online workshop's state, one action at a time (sign in while signed out, sign out while
+    connected), the receipt to check when a command's result is uncertain. Data refreshes on its own every 10 s.
+*@
+@if (Server.IsServer)
+{
+    <div class="server-bar" role="status" title="@Tip">
+        <Icon Name="refresh" Size="14" />
+        <span>@Server.Status</span>
+        @if (Server.LastError is { } error) { <span class="warn">· @error</span> }
+        @if (Server.Connection?.Copy?.PendingCommand is not null)
+        {
+            <button class="btn small" disabled="@Server.Busy" @onclick="Server.CheckReceipt">Vérifier le reçu</button>
+        }
+        @if (Server.Connection?.IsAuthenticated == true)
+        {
+            <button class="btn small" disabled="@Server.Busy" @onclick="Server.Logout">Se déconnecter</button>
+        }
+        else
+        {
+            <button class="btn small primary" disabled="@Server.Busy" @onclick="() => login = true">Se connecter</button>
+        }
+    </div>
+}
+@if (login)
+{
+    <Drawer Open="true" OnClose="() => login = false" EnterConfirms="true" Title="Se connecter à l’atelier en ligne"
+            Description="Clients, projets et tâches actualisés automatiquement toutes les 30 secondes après connexion. Dernière copie consultable hors connexion.">
+        <ChildContent>
+            <label class="field"><span>Adresse du serveur</span><input @bind="address" placeholder="https://ms3dforge.fr" /></label>
+            <label class="field"><span>Identifiant</span><input @bind="account" autocomplete="username" /></label>
+            <label class="field"><span>Mot de passe</span><input type="password" @bind="password" autocomplete="current-password" /></label>
+            <label class="check"><input type="checkbox" @bind="remember" /> Rester connecté sur cet ordinateur</label>
+            @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="() => login = false">Annuler</button>
+            <button class="btn primary" data-primary disabled="@Server.Busy" @onclick="SignIn">Se connecter</button>
+        </Footer>
+    </Drawer>
+}
+
+@code {
+    private bool login, remember = true;
+    private string address = "https://ms3dforge.fr", account = "", password = "";
+    private string? error;
+
+    private string Tip => (Server.Connection?.Server?.Host ?? "ms3dforge.fr") + " · " + (Server.Connection?.Account ?? "non connecté")
+        + (Server.Connection?.Copy?.ReadAt is { } read ? "\nDernière lecture " + read.ToLocalTime().ToString("dd/MM HH:mm") : "");
+
+    protected override void OnInitialized()
+    {
+        Server.Changed += OnChanged;
+        account = Server.Connection?.Account ?? "";
+        if (Server.Connection?.Server is { } known) address = known.AbsoluteUri;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task SignIn()
+    {
+        error = null;
+        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var server) || server.Scheme != "https") { error = "Saisissez l’adresse HTTPS du serveur."; return; }
+        if (string.IsNullOrWhiteSpace(account) || string.IsNullOrEmpty(password)) { error = "Saisissez votre identifiant et votre mot de passe."; return; }
+        var secret = password;
+        password = "";
+        await Server.Login(server, account.Trim(), secret, remember);
+        if (Server.Connection?.IsAuthenticated == true) { login = false; _ = Server.Synchronize(); }
+        else error = Server.LastError ?? "Connexion impossible.";
+    }
+
+    public void Dispose() => Server.Changed -= OnChanged;
+}

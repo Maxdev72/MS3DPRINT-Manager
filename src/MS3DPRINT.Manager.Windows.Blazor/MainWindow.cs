@@ -76,6 +76,7 @@ internal sealed class MainWindow : Window
         services.AddSingleton<UiPreferences>();
         services.AddSingleton<Notifications>();
         services.AddSingleton<MobilePublisher>();
+        services.AddSingleton<ServerWorkspace>();
         // The printers' live links and cameras are shared by every window.
         services.AddSingleton<MS3DPRINT.Manager.Desktop.Printers.PrinterMonitor>();
         services.AddSingleton<MS3DPRINT.Manager.Desktop.Printers.CameraHub>();
