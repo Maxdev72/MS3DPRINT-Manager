@@ -98,4 +98,33 @@ public sealed class EstimateFormTests
         Assert.True(checkedCount > 0, "Aucun devis V2 dans cet atelier.");
         Assert.True(differences.Count == 0, $"{differences.Count} / {checkedCount} : " + string.Join(" | ", differences));
     }
+
+    [Fact]
+    public void A_slicer_file_with_several_plates_switches_to_per_plate_data()
+    {
+        var form = new EstimateForm { Filament = Pla };
+        form.Reset(null, Pla);
+
+        var message = form.ApplySlicer(new SlicerEstimate(123.5m, 185, 2), "plateaux.gcode.3mf");
+
+        Assert.Equal("123,5", form.Weight);
+        Assert.Equal(("3", "5"), (form.DurationHours, form.DurationMinutes));
+        Assert.Equal(1, form.DataMode);
+        Assert.True(form.PrintDataEntered);
+        Assert.Equal("« plateaux.gcode.3mf » : 123,5 g et 3 h 05 min pour 2 plateaux.", message);
+    }
+
+    [Fact]
+    public void A_single_slicer_plate_asks_to_check_piece_or_plate()
+    {
+        var form = new EstimateForm { Filament = Pla };
+        form.Reset(null, Pla);
+
+        var message = form.ApplySlicer(new SlicerEstimate(40m, 60, 1) { FromLength = true }, "piece.gcode");
+
+        Assert.Equal(0, form.DataMode);
+        Assert.Contains("PLA 1,75 mm", message);
+        Assert.EndsWith("Vérifiez s’il s’agit d’une pièce ou d’un plateau.", message);
+        Assert.StartsWith("« projet.3mf » ne contient pas encore de tranchage", EstimateForm.SlicerMissing("projet.3mf"));
+    }
 }

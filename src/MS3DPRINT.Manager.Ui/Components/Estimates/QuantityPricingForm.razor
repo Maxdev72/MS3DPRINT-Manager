@@ -1,0 +1,91 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Estimates
+@inject IJSRuntime JS
+
+@*
+    Prices for 1, 5, 10, 20 and 50 pieces (QuantityPricingWindow): one discount per quantity, applied once to the reference
+    price; the price of the current estimate is not changed.
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="Tarifs par quantité" Description="Modifiez les pourcentages ; les prix et la marge se mettent à jour.">
+    <ChildContent>
+        @if (results is not null)
+        {
+            <strong>Référence avant remise : @Money(results[0].ReferenceUnitPrice) / pièce</strong>
+        }
+        <p class="muted">Remises appliquées une seule fois au tarif de référence, sans cumuler la remise du devis. Les prix du devis en cours restent inchangés.</p>
+        @for (var i = 0; i < Quantities.Length; i++)
+        {
+            var index = i;
+            var r = results?[i];
+            <div class="tier">
+                <strong>@Quantities[i] pièce@(Quantities[i] == 1 ? "" : "s")</strong>
+                <div class="tier-prices">
+                    <span>@(r is null ? "—" : Money(r.UnitPrice) + " / pièce · total " + Money(r.TotalPrice))</span>
+                    @if (r is not null)
+                    {
+                        <span class="@(r.BelowFloor ? "warn" : "faint")">Marge estimée : @r.MarginPercent.ToString("0.00", French) % · résultat @Money(r.Profit)@(r.BelowFloor ? " · Sous le prix plancher" : "")</span>
+                    }
+                </div>
+                <span class="unit-input"><input inputmode="decimal" aria-label="@($"Remise pour {Quantities[i]} pièce{(Quantities[i] == 1 ? "" : "s")}")" value="@discounts[i]" @onchange="e => Change(index, e)" /><span class="faint">%</span></span>
+            </div>
+        }
+        <p class="faint">Coûts et marges projetés : frais par commande conservés, frais par pièce adaptés. Avec une capacité renseignée, les impressions sont comptées par plateaux complets ; sinon poids et durée sont extrapolés. Vérifiez le slicer ou le devis fournisseur avant de vous engager.</p>
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+        <div><button class="btn small" @onclick="Copy">@(copied ? "Grille copiée" : "Copier la grille")</button></div>
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Keep">Conserver les remises</button>
+    </Footer>
+</Drawer>
+
+@code {
+    private static readonly int[] Quantities = [1, 5, 10, 20, 50];
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private static string Money(decimal value) => value.ToString("N2", French) + " €";
+
+    [Parameter, EditorRequired] public EstimateInputs Input { get; set; } = default!;
+    [Parameter] public IReadOnlyList<QuantityPriceTier>? Tiers { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<QuantityPriceTier>?> OnDone { get; set; }
+
+    private string[] discounts = [];
+    private IReadOnlyList<QuantityPriceResult>? results;
+    private string? error;
+    private bool copied;
+
+    protected override void OnInitialized()
+    {
+        var tiers = Tiers ?? QuantityPricing.Defaults();
+        discounts = Quantities.Select(q => (tiers.FirstOrDefault(t => t.Quantity == q)?.DiscountPercent ?? QuantityPricing.Defaults().Single(t => t.Quantity == q).DiscountPercent).ToString("0.##", French)).ToArray();
+        Refresh();
+    }
+
+    private void Change(int index, ChangeEventArgs e) { discounts[index] = e.Value as string ?? ""; copied = false; Refresh(); }
+
+    private bool Refresh()
+    {
+        results = null; error = null;
+        try
+        {
+            var tiers = Quantities.Select((q, i) => decimal.TryParse(discounts[i].Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var d)
+                ? new QuantityPriceTier(q, d) : throw new ArgumentException("Saisissez une remise de 0 à 100 %.")).ToArray();
+            results = QuantityPricing.Calculate(Input, tiers);
+            return true;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException) { error = e.Message; return false; }
+    }
+
+    private async Task Copy()
+    {
+        if (!Refresh()) return;
+        var text = "Quantité\tPrix unitaire\tRemise\tTotal" + Environment.NewLine + string.Join(Environment.NewLine,
+            results!.Select(r => $"{r.Tier.Quantity}\t{Money(r.UnitPrice)}\t{r.Tier.DiscountPercent.ToString("0.##", French)} %\t{Money(r.TotalPrice)}"));
+        try { await JS.InvokeVoidAsync("ms3d.copy", text); copied = true; }
+        catch (JSException e) { error = "Copie impossible : " + e.Message; }
+    }
+
+    private Task Keep() => Refresh() ? OnDone.InvokeAsync(results!.Select(r => r.Tier).ToArray()) : Task.CompletedTask;
+}

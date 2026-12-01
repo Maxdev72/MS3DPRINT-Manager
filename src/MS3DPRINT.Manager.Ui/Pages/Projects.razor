@@ -33,6 +33,7 @@
                     <span class="muted"><span class="num">@sheet.Reference</span> · @sheet.ClientTitle()</span>
                 </div>
                 <div class="row-actions">
+                    <a class="btn primary" href="@($"estimations?projet={Uri.EscapeDataString(sheet.Reference)}")"><Icon Name="calc" Size="15" />Préparer une estimation</a>
                     <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
                     <button id="sheet-more" class="ibtn" aria-label="Autres actions du projet" title="Ouvrir le dossier, copier, dupliquer" @onclick="@(() => OpenPop(Pop.Menu, "sheet-more", sheet))"><Icon Name="more" /></button>
                 </div>
@@ -116,7 +117,7 @@
                     <summary>Estimations liées (@linkedEstimates.Count) <span class="faint">Retrouver les prix enregistrés pour ce projet</span></summary>
                     @foreach (var quote in linkedEstimates)
                     {
-                        <div class="li static"><span class="li-title">@quote.Name</span><span class="num">@Money(quote.Result.FinalPrice)</span></div>
+                        <a class="li" href="@($"estimations?devis={quote.Id}")" title="Ouvrir ce devis dans Estimations"><span class="li-title">@quote.Name</span><span class="num">@Money(quote.Result.FinalPrice)</span></a>
                     }
                 </details>
             }

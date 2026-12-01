@@ -116,9 +116,9 @@ body { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 .danger { color: var(--danger); }
 .ok { color: var(--ok); }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-.field input, .field select, .field textarea { height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--text); font: inherit; font-size: 14px; }
+.field input, .field select, .field textarea, .tier input { height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--text); font: inherit; font-size: 14px; }
 .field textarea { height: auto; min-height: 88px; padding: 10px 12px; resize: vertical; }
-.field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.field input:focus, .field select:focus, .field textarea:focus, .tier input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 .form-row { display: flex; gap: 16px; flex-wrap: wrap; }
 .form-row > .field { flex: 1 1 200px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }

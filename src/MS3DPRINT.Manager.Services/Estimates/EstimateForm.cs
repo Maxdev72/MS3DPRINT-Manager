@@ -151,6 +151,27 @@ public sealed class EstimateForm
         catch (OverflowException) { DurationInvalid = true; Hours = "—"; }
     }
 
+    /// <summary>Weight and time read from the slicer's file (ApplySlicerFileAsync); the message to show.</summary>
+    public string ApplySlicer(SlicerEstimate estimate, string fileName)
+    {
+        Weight = Exact(estimate.Grams);
+        DurationHours = (estimate.Minutes / 60).ToString();
+        DurationMinutes = (estimate.Minutes % 60).ToString();
+        WriteDuration();
+        PrintDataEntered = true;
+        // A file holds a whole plate (or several): a single sliced piece is the only case where "per piece" stays right.
+        if (estimate.Plates > 1 && DataMode != 1) DataMode = 1;
+        var plates = estimate.Plates > 1 ? $" pour {estimate.Plates} plateaux" : "";
+        return $"« {fileName} » : {Exact(estimate.Grams)} g et {estimate.Minutes / 60} h {estimate.Minutes % 60:00} min{plates}."
+            + (estimate.FromLength ? " Poids calculé pour du PLA 1,75 mm : corrigez-le pour une autre matière." : "")
+            + (DataMode != 1 ? " Vérifiez s’il s’agit d’une pièce ou d’un plateau." : "");
+    }
+
+    /// <summary>Why a slicer file gave nothing.</summary>
+    public static string SlicerMissing(string fileName) => fileName.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)
+        ? $"« {fileName} » ne contient pas encore de tranchage : tranchez le plateau dans le slicer, enregistrez, puis recommencez."
+        : $"« {fileName} » : poids et durée introuvables dans ce fichier.";
+
     // ───── Printer, electricity, charges ─────
 
     /// <summary>Takes the rate, maintenance and power of the chosen printer (or the fleet).</summary>

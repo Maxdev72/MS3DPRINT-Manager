@@ -46,11 +46,11 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
 | Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
 | Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ✅ sauf « Ouvrir » (Explorateur au lieu du dossier dans l'app, avec la page Dossiers) |
-| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ✅ sauf « Préparer une estimation » / « Enregistrer un encaissement » (avec Estimations et Recettes) et le mode serveur |
+| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ✅ sauf « Enregistrer un encaissement » (avec Recettes) et le mode serveur |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ✅ (`FilamentPickerWindow` avec Estimations) |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ✅ |
 | Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ✅ (détail ci-dessous) |
-| Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | 🔶 étape 1 faite (détail ci-dessous) |
+| Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | 🔶 étapes 1 et 2 faites (détail ci-dessous) |
 | Recettes | `MainWindow.Revenues*.cs`, `JournalPointing.cs` | `RevenueEntryWindow`, `RevenueBatchWindow`, `InvoicePaymentWindow`, `InvoiceTrackingWindow`, `InvoicePreviewUi`, `JournalPointingControls`, `ThresholdsWindow` | ⬜ |
 | Achats | `MainWindow.Purchases*.cs` | `PurchaseEntryWindow`, `ExpensePlanWindow`, `ExpensePaymentWindow` | ⬜ |
 | Documents | `MainWindow.Documents.cs`, `DocumentReadingUi` | — | ⬜ |
@@ -135,8 +135,9 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | « À planifier » : projets sans échéance | ✅ | essai |
 | Fiche projet : statut, priorité, échéance, créé le, description, note enregistrée sur demande | ✅ | essai |
 | Fiche projet : tâches ouvertes (8 premières) et « Gérer les tâches du projet » | ✅ | relu |
-| Fiche projet : estimations liées | 🔶 | liste affichée ; ouverture dans Estimations avec cette page |
-| Fiche projet : « Préparer une estimation », « Enregistrer un encaissement » | ⬜ | avec Estimations et Recettes |
+| Fiche projet : estimations liées | ✅ | liste ; chaque devis s'ouvre dans Estimations (`estimations?devis=`) |
+| Fiche projet : « Préparer une estimation » | ✅ | essai : nouveau devis déjà associé au projet |
+| Fiche projet : « Enregistrer un encaissement » | ⬜ | avec Recettes |
 | Fiche projet : fichiers à classer (toutes les 10 s, Classer / Ignorer), bilan du projet (estimé, encaissé, reste, achats) | ✅ | bilan vérifié ; classement relu |
 | Fiche projet : fichiers | ✅ | voir le détail des fichiers ci-dessous |
 | Projets du serveur (atelier distant) | ⬜ | avec le lot Atelier distant |
@@ -207,7 +208,9 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Brouillon gardé pendant la saisie (même format que l'actuel), repris au retour | ✅ | brouillon de l'app actuelle repris |
 | Enregistrer (nouveau, mise à jour, copie), le calculateur repart à zéro ; conflit de version signalé | ✅ | essai |
 | Devis enregistrés : recherche, 20 puis « Afficher plus », ouvrir, dupliquer (« — copie »), corbeille confirmée, fichiers illisibles signalés | ✅ | essai |
-| Import du fichier du trancheur (poids et durée) | ⬜ | étape 2 |
-| Tarifs par quantité | ⬜ | étape 2 |
-| Aide des champs, « Réglages de l'atelier », « Créer un projet » depuis le devis, plusieurs brouillons dans la liste | ⬜ | étape 2 |
-| « Préparer une estimation » depuis la fiche projet, ouverture d'une estimation liée | ⬜ | étape 2 |
+| Import du fichier du trancheur (poids et durée), bouton ou dépôt sur le formulaire | ✅ | `EstimateFormTests` (plateaux, PLA 1,75 mm, 3MF non tranché) ; dépôt à vérifier à la souris |
+| Tarifs par quantité (1/5/10/20/50, conserver les remises, copier la grille) | ✅ | `QuantityPricingFormTests` + essai |
+| Aide des champs (textes partagés `EstimateHelpTexts`), « Créer un projet » depuis le devis (nom proposé, projet associé) | ✅ | essai |
+| « Réglages de l'atelier » | 🔶 | lien vers Paramètres, page à construire |
+| Plusieurs brouillons dans la liste | ⬜ | un seul brouillon repris aujourd'hui |
+| « Préparer une estimation » depuis la fiche projet, ouverture d'une estimation liée | ✅ | essai |

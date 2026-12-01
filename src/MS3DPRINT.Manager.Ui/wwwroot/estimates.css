@@ -30,3 +30,16 @@
 .history-row { display: flex; align-items: center; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .history-row .row-link { flex: 1; min-width: 0; }
 .history-row strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.slicer-read { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.slicer-read .faint { flex: 1; min-width: 220px; font-size: 12px; }
+.estimate-form[data-drop].drop-over { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 12px; }
+.help-entry { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.help-entry p { margin: 2px 0 0; }
+.tier { display: grid; grid-template-columns: 90px 1fr 110px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.tier-prices { display: flex; flex-direction: column; gap: 2px; }
+.tier-prices .faint, .tier-prices .warn { font-size: 12px; }
+.estimates .form-row > .field { min-width: 0; }
+.inline-pick { display: flex; gap: 8px; }
+.inline-pick select { flex: 1; min-width: 0; }
+.estimate-form .list-head { flex-wrap: wrap; gap: 12px; }

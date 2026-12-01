@@ -82,6 +82,8 @@
     [Parameter] public IReadOnlyList<ClientSummary> Clients { get; set; } = [];
     [Parameter] public ClientSummary? FixedClient { get; set; }
     [Parameter] public EventCallback<Values?> OnDone { get; set; }
+    /// <summary>A new project named after the estimate it comes from.</summary>
+    [Parameter] public string? SuggestedName { get; set; }
 
     private Values v = new();
     private string? error;
@@ -90,7 +92,7 @@
     protected override void OnInitialized()
     {
         v.Client = FixedClient;
-        if (Project is not { } project) return;
+        if (Project is not { } project) { v.Name = SuggestedName ?? ""; return; }
         var profile = project.Profile;
         suggested = project.Title();
         v.Name = Kind switch { FormKind.Complete => DisplayNames.Format(project.ProjectName), FormKind.Duplicate => project.Title() + " — copie", _ => project.Title() };

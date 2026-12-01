@@ -8,10 +8,14 @@
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Dashboard
 @using MS3DPRINT.Manager.Desktop.Estimates
+@using MS3DPRINT.Manager.Desktop.Projects
 @using MS3DPRINT.Manager.Ui.Components.Estimates
 @using MS3DPRINT.Manager.Ui.Components.Inventory
 @inject Dialogs Dialogs
 @inject Notifications Notifications
+@inject IDesktop Desktop
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Ui.Components.Projects
 @implements IDisposable
 
 @*
@@ -20,10 +24,14 @@
 *@
 <div class="page wide estimates">
     <div class="estimate-layout">
-        <section class="estimate-form">
+        <section class="estimate-form" data-drop="trancheur">
             <header class="list-head">
                 <div class="tasks-title"><h1>@(form.Loaded is null || form.IsDuplicate ? "Préparer votre devis" : "Modifier le devis")</h1></div>
-                <button class="btn" @onclick="New"><Icon Name="plus" Size="15" />Nouveau devis</button>
+                <div class="row-actions">
+                    <button class="ibtn" title="Comprendre les champs" aria-label="Aide des champs du devis" @onclick="() => helping = true"><Icon Name="help" Size="17" /></button>
+                    <a class="btn" href="parametres?section=atelier" title="Taux horaire, charges, échecs et valeurs proposées dans chaque devis"><Icon Name="sliders" Size="15" />Réglages de l’atelier</a>
+                    <button class="btn" @onclick="New"><Icon Name="plus" Size="15" />Nouveau devis</button>
+                </div>
             </header>
             @if (draftStatus is not null)
             {
@@ -43,15 +51,18 @@
 
             <div class="form-row">
                 <label class="field"><span>Nom du devis</span><input @bind="form.Name" @bind:after="Changed" /></label>
-                <label class="field"><span>Projet associé</span>
-                    <select value="@(form.Project?.ProjectPath ?? "")" @onchange="ChooseProject">
-                        <option value="">Aucun projet</option>
-                        @foreach (var p in projects)
-                        {
-                            <option value="@p.ProjectPath">@p.Title() · @p.Reference · @p.ClientTitle()</option>
-                        }
-                    </select>
-                </label>
+                <div class="field"><span>Projet associé</span>
+                    <div class="inline-pick">
+                        <select aria-label="Projet associé" value="@(form.Project?.ProjectPath ?? "")" @onchange="ChooseProject">
+                            <option value="">Aucun projet</option>
+                            @foreach (var p in projects)
+                            {
+                                <option value="@p.ProjectPath">@p.Title() · @p.Reference · @p.ClientTitle()</option>
+                            }
+                        </select>
+                        <button class="btn" title="Créer un projet et l’associer à ce devis" @onclick="StartProject"><Icon Name="plus" Size="14" />Créer un projet</button>
+                    </div>
+                </div>
             </div>
             <div class="field">
                 <span>Type de prestation</span>
@@ -120,6 +131,10 @@
                     </select>
                     <span class="faint">@BasisHint</span>
                 </label>
+                <div class="slicer-read">
+                    <button class="btn small" @onclick="PickSlicer"><Icon Name="file" Size="14" />Lire le fichier du slicer</button>
+                    <span class="faint">G-code (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) ou 3MF tranché : le poids et la durée sont remplis. Vous pouvez aussi déposer le fichier sur le formulaire.</span>
+                </div>
                 @if (form.IsV2 && form.DataMode == 1)
                 {
                     @Num("Pièces par plateau", "pièces", () => form.Capacity, v => form.Capacity = v, "0 = toute la commande")
@@ -225,6 +240,7 @@
                     @Num("Votre prix avant remise", "€", () => form.Commercial, v => form.Commercial = v, "Prix conseillé")
                 }
             </div>
+            <div><button class="btn small" @onclick="OpenQuantities">@(form.QuantityTiers is null ? "Tarifs par quantité" : "Tarifs par quantité · remises enregistrées")</button></div>
             @if (form.IsV2)
             {
                 <p class="faint">La remise s’applique au prix commercial saisi ou au prix conseillé. La rentabilité est recalculée sur le montant final arrondi.</p>
@@ -292,6 +308,27 @@
 {
     <FilamentForm OnDone="FilamentAdded" />
 }
+@if (quantities is { } quantityInput)
+{
+    <QuantityPricingForm Input="quantityInput" Tiers="form.QuantityTiers" OnDone="QuantitiesDone" />
+}
+@if (newProject is { } projectClients)
+{
+    <ProjectForm Kind="ProjectForm.FormKind.Create" Clients="projectClients" SuggestedName="@SuggestedProjectName" OnDone="ProjectCreated" />
+}
+<Drawer Open="helping" OnClose="() => helping = false" Title="Comprendre le devis" Description="Ce que représente chaque champ et comment il entre dans le prix.">
+    <ChildContent>
+        @foreach (var group in EstimateHelpTexts.Entries.GroupBy(e => e.Group))
+        {
+            <h3 class="zone">@group.Key</h3>
+            @foreach (var entry in group)
+            {
+                <div class="help-entry"><strong>@entry.Label</strong><p class="muted">@entry.Explanation</p></div>
+            }
+        }
+    </ChildContent>
+    <Footer><button class="btn" data-primary @onclick="() => helping = false">Fermer</button></Footer>
+</Drawer>
 
 @code {
     private readonly EstimateForm form = new();
@@ -305,7 +342,14 @@
     private WorkshopEstimateSettings? workshop;
     private EstimateReadResult history = new([], []);
     private int historyLimit = 20;
-    private bool saving, awaitingNewInput, addingFilament;
+    private bool saving, awaitingNewInput, addingFilament, helping;
+    private EstimateInputs? quantities;
+    private IReadOnlyList<ClientSummary>? newProject;
+
+    /// <summary>« Préparer une estimation » from a project sheet: a new estimate already linked to that project.</summary>
+    [SupplyParameterFromQuery(Name = "projet")] public string? ProjectQuery { get; set; }
+    /// <summary>A saved estimate opened from a project sheet.</summary>
+    [SupplyParameterFromQuery(Name = "devis")] public string? EstimateQuery { get; set; }
     private Guid draftId = Guid.NewGuid();
     private Timer? draftTimer;
 
@@ -328,8 +372,10 @@
             form.FleetMaintenance = PrinterCostCalculator.FleetMaintenanceHourlyRate(printers);
             form.FleetPowerWatts = PrinterCostCalculator.FleetAveragePowerWatts(printers);
             form.Reset(workshop, filaments.FirstOrDefault());
-            // A draft left by the last session (here or in the current version) comes back as it was typed.
-            if (await Task.Run(() => new EstimateDraftStore(root).LoadReadable().FirstOrDefault()) is { } draft)
+            // A draft left by the last session (here or in the current version) comes back as it was typed;
+            // coming from a project sheet starts a new estimate instead and leaves that draft in place.
+            if (ProjectQuery is not null || EstimateQuery is not null) Recalculate();
+            else if (await Task.Run(() => new EstimateDraftStore(root).LoadReadable().FirstOrDefault()) is { } draft)
             {
                 var editingExists = draft.Editing is { } editing && (await Task.Run(() => new EstimateStore(root).LoadReadable())).Any(q => q.Id == editing.Id);
                 form.RestoreDraft(draft, projects, editingExists);
@@ -345,6 +391,85 @@
             loadError = "Les filaments ne peuvent pas être lus : " + exception.Message;
         }
         await LoadHistoryAsync();
+        if (ProjectQuery is { } reference && projects.FirstOrDefault(p => p.Reference == reference) is { } project)
+        {
+            form.Project = project;
+            draftStatus = $"Préparation pour {project.Reference} · {project.ClientTitle()}";
+        }
+        else if (EstimateQuery is { } id && history.Estimates.FirstOrDefault(q => q.Id.ToString() == id) is { } linked) Open(linked);
+        Desktop.FilesDropped += OnDropped;
+    }
+
+    // ───── Slicer file: button or drop on the form ─────
+
+    private async Task PickSlicer()
+    {
+        if (await Desktop.PickFile("Fichier du slicer", "G-code ou 3MF tranché|*.gcode;*.gco;*.3mf") is { } path) await ApplySlicer(path);
+    }
+
+    private void OnDropped(string zone, IReadOnlyList<string> paths)
+    {
+        if (zone == "trancheur" && paths.Count > 0) _ = InvokeAsync(() => ApplySlicer(paths[0]));
+    }
+
+    private async Task ApplySlicer(string path)
+    {
+        var name = Path.GetFileName(path);
+        if (!form.InternalPrinting) { Notifications.Notify("Le fichier du slicer sert aux pièces imprimées dans l’atelier.", error: true); return; }
+        var estimate = await Task.Run(() => SlicerEstimateReader.Read(path));
+        if (estimate is null) { Notifications.Notify(EstimateForm.SlicerMissing(name), error: true); return; }
+        var message = form.ApplySlicer(estimate, name);
+        Changed();
+        Notifications.Notify(message);
+        StateHasChanged();
+    }
+
+    // ───── Quantity tiers ─────
+
+    private void OpenQuantities()
+    {
+        if (!form.IsV2) { Notifications.Notify("Convertissez ce devis pour utiliser les tarifs par quantité.", error: true); return; }
+        if (form.IsModellingOnly) { Notifications.Notify("Les tarifs par quantité concernent les pièces imprimées."); return; }
+        Recalculate();
+        if (inputs is null) return;
+        quantities = inputs;
+    }
+
+    private void QuantitiesDone(IReadOnlyList<QuantityPriceTier>? tiers)
+    {
+        quantities = null;
+        if (tiers is null) return;
+        form.QuantityTiers = tiers;
+        Changed();
+        Notifications.Notify("Remises par quantité conservées dans le devis.");
+    }
+
+    // ───── Create a project from the estimate ─────
+
+    private string? SuggestedProjectName => form.Name.Trim() is { Length: > 0 } typed && typed != "Nouvelle estimation" ? typed : null;
+
+    private async Task StartProject()
+    {
+        try { newProject = await Task.Run(() => new WorkspaceClientReader().Load(root)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { Notifications.Notify("Clients illisibles : " + e.Message, error: true); }
+    }
+
+    private async Task ProjectCreated(ProjectForm.Values? v)
+    {
+        newProject = null;
+        if (v is null) return;
+        try
+        {
+            var before = projects.Select(p => p.ProjectPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            await new ProjectActions(root).CreateAsync(v.Client!, v.Name, v.Priority, v.Due);
+            projects = await Task.Run(() => new WorkspaceProjectReader().Load(root));
+            form.Project = projects.FirstOrDefault(p => !before.Contains(p.ProjectPath));
+            Changed();
+            Notifications.Notify(form.Project is null ? "Projet créé." : "Projet créé et associé au devis.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { Notifications.Notify(e.Message, error: true); }
     }
 
     // ───── Labels ─────
@@ -605,6 +730,7 @@
 
     public void Dispose()
     {
+        Desktop.FilesDropped -= OnDropped;
         // The last change is not lost when leaving the page.
         if (draftTimer is not null)
         {
