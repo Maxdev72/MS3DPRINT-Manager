@@ -273,6 +273,20 @@
             <EstimatePrice Inputs="inputs" Result="result" />
             <button class="btn primary save-btn" disabled="@(saving || awaitingNewInput)" @onclick="Save">@(form.Loaded is null || form.IsDuplicate ? "Enregistrer le devis" : "Enregistrer la mise à jour")</button>
             <section class="history">
+                @if (OtherDrafts.Count > 0)
+                {
+                    <div class="section-head"><h2>Brouillons à reprendre</h2></div>
+                    @foreach (var draft in OtherDrafts)
+                    {
+                        var name = draft.Fields.GetValueOrDefault("Name") ?? "Brouillon sans nom";
+                        <div class="li">
+                            <button class="row-link plain" aria-label="@("Reprendre le brouillon " + name)" @onclick="() => ResumeDraft(draft)">
+                                <span class="li-title">@name</span><span class="faint">Brouillon · @draft.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                            </button>
+                            <button class="ibtn small" title="Supprimer le brouillon" aria-label="@("Supprimer le brouillon " + name)" @onclick="() => RemoveDraft(draft, name)"><Icon Name="trash" Size="15" /></button>
+                        </div>
+                    }
+                }
                 <div class="section-head"><h2>Devis enregistrés</h2></div>
                 <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher un devis : nom, client ou projet…" aria-label="Rechercher un devis" @bind="historySearch" @bind:event="oninput" @bind:after="() => historyLimit = 20" /></label>
                 <p class="faint">@HistoryCount</p>
@@ -709,8 +723,42 @@
 
     // ───── History ─────
 
+    private IReadOnlyList<EstimateDraft> drafts = [];
+    private IReadOnlyList<EstimateDraft> OtherDrafts => drafts.Where(d => d.Id != draftId).ToArray();
+
+    /// <summary>Another draft comes back as it was typed; the one in progress is saved first and stays in the list.</summary>
+    private async Task ResumeDraft(EstimateDraft draft)
+    {
+        try
+        {
+            draftTimer?.Dispose(); draftTimer = null;
+            await Task.Run(() => new EstimateDraftStore(root).Save(form.ToDraft(draftId, inputs, result)));
+            var fresh = (await Task.Run(() => new EstimateDraftStore(root).LoadReadable())).FirstOrDefault(d => d.Id == draft.Id);
+            if (fresh is null) { Notifications.Notify("Ce brouillon n’est plus disponible.", error: true); await LoadHistoryAsync(); return; }
+            var editingExists = fresh.Editing is { } editing && history.Estimates.Any(q => q.Id == editing.Id);
+            form.RestoreDraft(fresh, projects, editingExists);
+            draftId = fresh.Id;
+            inputs = fresh.Inputs; result = fresh.Result;
+            draftStatus = "Brouillon repris · " + fresh.UpdatedAt.ToLocalTime().ToString("dd/MM à HH:mm");
+            awaitingNewInput = false;
+            if (result is null) Recalculate();
+            await LoadHistoryAsync();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Notifications.Notify(e.Message, error: true); }
+    }
+
+    private async Task RemoveDraft(EstimateDraft draft, string name)
+    {
+        if (!await Dialogs.ConfirmRemoval(name, "Ce brouillon sera supprimé définitivement. Les devis enregistrés sont conservés.")) return;
+        try { await Task.Run(() => new EstimateDraftStore(root).Remove(draft.Id)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Notifications.Notify(e.Message, error: true); }
+        await LoadHistoryAsync();
+    }
+
     private async Task LoadHistoryAsync()
     {
+        try { drafts = await Task.Run(() => new EstimateDraftStore(root).LoadReadable()); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException) { drafts = []; }
         try { history = await Task.Run(() => new EstimateStore(root).LoadWithDiagnostics()); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
         { history = new([], []); Notifications.Notify("Impossible de lire les estimations : " + exception.Message, error: true); }

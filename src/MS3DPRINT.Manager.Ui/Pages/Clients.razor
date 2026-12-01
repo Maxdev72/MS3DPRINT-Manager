@@ -223,6 +223,8 @@
     private sealed record Coding(ClientSummary Client, string Name, string Suggestion, Func<string, ClientCodeChangePlan> Plan);
 
     [SupplyParameterFromQuery(Name = "fiche")] public string? SheetPath { get; set; }
+    /// <summary>« Fiches client à compléter » from the home page.</summary>
+    [SupplyParameterFromQuery(Name = "type")] public string? KindQuery { get; set; }
 
     private string root = "";
     private IReadOnlyList<ClientSummary>? all;
@@ -241,6 +243,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Kinds.Any(k => k.Item2 == KindQuery)) kind = KindQuery!;
         root = new WorkspaceLocation().Resolve();
         await LoadAsync();
     }

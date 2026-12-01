@@ -39,7 +39,7 @@
                 @foreach (var project in dashboard.WorkQueue)
                 {
                     var (deadline, urgent) = Deadline(project);
-                    <a class="li" href="projets" title="@(project.Title() + " · " + project.Reference)">
+                    <a class="li" href="@($"projets?fiche={Uri.EscapeDataString(project.ProjectPath)}")" title="@(project.Title() + " · " + project.Reference)">
                         <div class="li-text">
                             <span class="li-title">@project.Title()</span>
                             <span class="li-sub">@project.ClientTitle() — @NextAction(project)</span>
@@ -65,6 +65,24 @@
                             <span class="@(late ? "warn" : "li-sub")">@(late ? $"En retard · {task.DueDate:dd/MM}" : "Aujourd’hui")</span>
                         </div>
                     </a>
+                }
+
+                @{ var queued = dashboard.WorkQueue.Select(p => p.Reference).ToHashSet(StringComparer.OrdinalIgnoreCase); }
+                @foreach (var project in dashboard.Deadlines.Where(p => !queued.Contains(p.Reference)))
+                {
+                    var (deadline, urgent) = Deadline(project);
+                    <a class="li" href="@($"projets?fiche={Uri.EscapeDataString(project.ProjectPath)}")">
+                        <div class="li-text"><span class="li-title">@project.Title()</span><span class="li-sub">@project.Reference</span></div>
+                        <span class="@(urgent ? "warn" : "muted") nowrap">@deadline</span>
+                    </a>
+                }
+                @if (dashboard.IncompleteProjects > 0)
+                {
+                    <a class="lnk" href="projets?statut=TODO">@(dashboard.IncompleteProjects == 1 ? "1 projet à compléter" : $"{dashboard.IncompleteProjects} projets à compléter")</a>
+                }
+                @if (dashboard.IncompleteClients > 0)
+                {
+                    <a class="lnk" href="@($"clients?type={Uri.EscapeDataString("Fiche à compléter")}")">@(dashboard.IncompleteClients == 1 ? "1 fiche client à compléter" : $"{dashboard.IncompleteClients} fiches client à compléter")</a>
                 }
 
                 <div class="section-head recent-head"><h2>Fichiers récents</h2></div>
