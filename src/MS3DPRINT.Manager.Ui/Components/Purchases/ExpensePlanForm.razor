@@ -1,0 +1,138 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Purchases
+@using MS3DPRINT.Manager.Core.Revenues
+@inject IDesktop Desktop
+
+@*
+    A financing or a recurring expense (ExpensePlanWindow): typed (amount, frequency, dates) or pasted from the bank's table.
+    The schedule is previewed before it is saved; forecasts and confirmed payments stay apart from the purchase register.
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" Title="@Heading" Description="Prévisions et paiements confirmés restent séparés du registre des achats.">
+    <ChildContent>
+        <label class="field"><span>Organisme</span><input maxlength="250" @bind="organization" @bind:after="Changed" /></label>
+        <label class="field"><span>Équipement ou libellé</span><input maxlength="500" @bind="label" @bind:after="Changed" /></label>
+        @if (Kind == ExpensePlanKind.Financing)
+        {
+            <div class="segmented">
+                <button class="@(!table ? "on" : "")" @onclick="() => { table = false; Changed(); }">Fiche simple</button>
+                <button class="@(table ? "on" : "")" @onclick="() => { table = true; Changed(); }">Tableau bancaire</button>
+            </div>
+        }
+        @if (!table)
+        {
+            <label class="field"><span>Montant habituel</span><span class="unit-input"><input inputmode="decimal" placeholder="35,08" @bind="amount" @bind:after="Changed" /><span class="faint">€</span></span></label>
+            <label class="field"><span>Fréquence</span>
+                <select @bind="interval" @bind:after="Changed"><option value="1">Mensuelle</option><option value="3">Trimestrielle</option><option value="12">Annuelle</option></select>
+            </label>
+            <label class="field"><span>Première échéance restante</span><input type="date" @bind="first" @bind:after="Changed" /><span class="faint field-hint">Les paiements antérieurs ne sont pas recréés.</span></label>
+            <label class="field"><span>Dernière échéance</span><input type="date" @bind="end" @bind:after="Changed" />
+                <span class="faint field-hint">@(Kind == ExpensePlanKind.Financing ? "Obligatoire pour un financement." : "Facultative : vide pour une charge sans fin connue.")</span></label>
+            <label class="field"><span>Dernier montant (facultatif)</span><span class="unit-input"><input inputmode="decimal" placeholder="Même montant si vide" @bind="last" @bind:after="Changed" /><span class="faint">€</span></span></label>
+        }
+        else
+        {
+            <p class="muted">Collez une sélection Excel ou un CSV UTF-8. Date et Montant/Mensualité sont requis. Capital, Intérêts, Assurance et Capital restant dû sont facultatifs. Conservez uniquement les échéances, dans l’ordre des dates.</p>
+            <button class="btn small" @onclick="ImportCsv">Importer un CSV…</button>
+            <label class="field"><span>Tableau bancaire</span><textarea rows="8" maxlength="500000" placeholder="Date;Montant;Capital;Intérêts;Assurance;Capital restant dû" @bind="tableText" @bind:after="Changed"></textarea></label>
+        }
+        <div><button class="btn small" @onclick="() => Preview()">Prévisualiser</button></div>
+        @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+        @if (preview is not null)
+        {
+            var rows = ExpensePlans.Schedule(preview, DateOnly.FromDateTime(DateTime.Today));
+            <strong>@rows.Count échéances · @RevenueExporter.Money(rows.Sum(r => r.Amount))@(preview.EndOn is null && rows.Count > 0 ? " · prévision jusqu’au " + rows[^1].DueOn.ToString("dd/MM/yyyy") : "")</strong>
+            <details class="section-fold"><summary>Contrôler les échéances</summary>
+                @foreach (var r in rows) { <p class="faint">@ExpensePlanCard.Describe(r)</p> }
+            </details>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" @onclick="Save">Enregistrer la fiche</button>
+    </Footer>
+</Drawer>
+
+@code {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+
+    [Parameter] public ExpensePlanKind Kind { get; set; }
+    [Parameter] public ExpensePlan? Original { get; set; }
+    /// <summary>Saves the plan; returns an error to show, or null when it was saved.</summary>
+    [Parameter] public Func<ExpensePlan, Task<string?>>? Save_ { get; set; }
+    [Parameter] public EventCallback<ExpensePlan?> OnDone { get; set; }
+
+    private Guid id;
+    private string organization = "", label = "", amount = "", last = "", tableText = "";
+    private int interval = 1;
+    private DateTime first = DateTime.Today;
+    private DateTime? end;
+    private bool table;
+    private string? error;
+    private ExpensePlan? preview;
+
+    private string Heading => Original is not null ? "Modifier l’échéancier" : Kind == ExpensePlanKind.Financing ? "Ajouter un financement" : "Ajouter une charge récurrente";
+
+    protected override void OnInitialized()
+    {
+        id = Original?.Id ?? Guid.NewGuid();
+        if (Original is not { } o) return;
+        (organization, label, amount) = (o.Organization, o.Label, o.RegularAmount.ToString("0.00", French));
+        first = o.FirstDueOn.ToDateTime(TimeOnly.MinValue); end = o.EndOn?.ToDateTime(TimeOnly.MinValue);
+        last = o.LastAmount?.ToString("0.00", French) ?? ""; interval = o.IntervalMonths is 3 or 12 ? o.IntervalMonths : 1;
+        if (o.Kind == ExpensePlanKind.Financing)
+        {
+            table = true;
+            string N(decimal? n) => n?.ToString("0.00", French) ?? "";
+            tableText = "Date;Montant;Capital;Intérêts;Assurance;Capital restant dû\n" + string.Join("\n", o.Installments.Select(r => $"{r.DueOn:dd/MM/yyyy};{N(r.Amount)};{N(r.Principal)};{N(r.Interest)};{N(r.Insurance)};{N(r.RemainingCapital)}"));
+        }
+    }
+
+    private void Changed() { preview = null; error = null; }
+
+    private async Task ImportCsv()
+    {
+        if (await Desktop.PickFile("Importer le tableau bancaire", "Tableau CSV ou texte|*.csv;*.tsv;*.txt") is not { } path) return;
+        try
+        {
+            if (new FileInfo(path).Length > 500_000) throw new ArgumentException("Le tableau est limité à 500 Ko.");
+            tableText = await File.ReadAllTextAsync(path);
+            Changed(); Preview();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { error = e.Message; }
+    }
+
+    private bool Preview()
+    {
+        preview = null; error = null;
+        try
+        {
+            ExpensePlan p;
+            if (Kind == ExpensePlanKind.Financing && table)
+                p = ExpensePlans.FromTable(id, organization, label, ExpenseScheduleImport.Parse(tableText, id));
+            else
+            {
+                if (!ExpenseScheduleImport.Amount(amount, out var value) || value <= 0) throw new ArgumentException("Saisissez un montant habituel positif, au centime.");
+                decimal? lastAmount = null;
+                if (!string.IsNullOrWhiteSpace(last)) { if (!ExpenseScheduleImport.Amount(last, out var l) || l <= 0) throw new ArgumentException("Vérifiez le dernier montant."); lastAmount = l; }
+                if (end is null && lastAmount is not null) throw new ArgumentException("Un dernier montant nécessite une date de fin.");
+                p = ExpensePlans.Create(id, Kind, organization, label, value, DateOnly.FromDateTime(first), interval, end is { } e ? DateOnly.FromDateTime(e) : null, lastAmount);
+            }
+            if (Original is not null)
+            {
+                if (p.Installments.Select(r => r.DueOn).SequenceEqual(Original.Installments.Select(r => r.DueOn))) p = p with { IntervalMonths = Original.IntervalMonths };
+                p = p with { Payments = Original.Payments, CreatedAt = Original.CreatedAt, UpdatedAt = Original.UpdatedAt, IsArchived = Original.IsArchived };
+            }
+            preview = p;
+            return true;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or OverflowException) { error = e.Message; return false; }
+    }
+
+    private async Task Save()
+    {
+        // The schedule is shown before it is saved: a first click previews it.
+        if (preview is null) { if (Preview()) error = "Vérifiez l’aperçu, puis cliquez de nouveau sur Enregistrer la fiche."; return; }
+        if (Save_ is not null && await Save_(preview) is { } problem) { error = problem; return; }
+        await OnDone.InvokeAsync(preview);
+    }
+}

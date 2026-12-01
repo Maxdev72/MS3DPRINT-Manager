@@ -1,0 +1,391 @@
+@page "/achats"
+@using System.Text
+@using MS3DPRINT.Manager.Core.Purchases
+@using MS3DPRINT.Manager.Core.Revenues
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Ui.Components.Purchases
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@inject IJSRuntime JS
+@implements IDisposable
+
+@*
+    Purchases (MainWindow.Purchases*.cs): the register in date order with traceable correction and cancellation, reconciliation and
+    exports; the schedules (financings and recurring expenses) kept apart, with their confirmed payments.
+*@
+<div class="page wide" data-drop="achats">
+    <header class="page-head list-head">
+        <div class="tasks-title">
+            <h1>Achats</h1>
+            <span class="faint">@(schedule ? $"{Plans.Count} fiche(s) · prévisions et paiements confirmés" : Summary)</span>
+        </div>
+        <div class="row-actions wrap">
+            <div class="segmented">
+                <button class="@(!schedule ? "on" : "")" @onclick="() => schedule = false">Registre</button>
+                <button class="@(schedule ? "on" : "")" @onclick="ShowSchedule">Échéanciers</button>
+            </div>
+            @if (!schedule)
+            {
+                <select class="select" aria-label="Année" value="@year" @onchange="async e => { year = int.Parse((string)e.Value!); await LoadAsync(); }">
+                    @foreach (var y in years) { <option value="@y">@y</option> }
+                </select>
+                <button id="purchase-export" class="btn" @onclick="OpenExport">Exporter…</button>
+                <button class="btn primary" @onclick="() => Open(null)"><Icon Name="plus" Size="15" />Enregistrer un achat</button>
+            }
+            else
+            {
+                <label class="check"><input type="checkbox" @bind="archived" /> Archives</label>
+                <button class="btn" @onclick="() => plan = (null, ExpensePlanKind.Recurring)">Ajouter une charge récurrente</button>
+                <button class="btn primary" @onclick="() => plan = (null, ExpensePlanKind.Financing)"><Icon Name="plus" Size="15" />Ajouter un financement</button>
+            }
+        </div>
+    </header>
+
+    @if (schedule)
+    {
+        <p class="muted">Les dates passées ne sont pas considérées payées automatiquement. Le registre des achats reste indépendant.</p>
+        @if (planErrors.Count > 0) { <div class="state compact"><strong>Certaines fiches sont illisibles</strong><p class="muted">Les fichiers sont conservés. Les autres échéanciers restent disponibles.</p></div> }
+        @if (Plans.Count == 0)
+        {
+            <div class="state"><strong>@(archived ? "Aucune fiche archivée" : "Aucune charge planifiée")</strong><p class="muted">Ajoutez un financement à partir des montants de la banque, ou une charge récurrente.</p></div>
+        }
+        @foreach (var item in Plans)
+        {
+            <ExpensePlanCard @key="item.Id" Plan="item" Open="item.Id == expanded" OnEdit="e => plan = (e, e.Kind)" OnChange="UpdatePlan" />
+        }
+    }
+    else if (loadError is not null)
+    {
+        <div class="state"><strong>Registre indisponible</strong><p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p><p class="faint">@loadError</p><button class="btn" @onclick="LoadAsync">Réessayer</button></div>
+    }
+    else if (register is not null)
+    {
+        @if (register.Errors.Count > 0)
+        {
+            <div class="state compact"><strong>Certaines lignes du registre sont illisibles</strong><p class="muted">Le fichier est conservé tel quel. Les autres lignes restent affichées.</p></div>
+        }
+        @if (register.Lines.Count == 0)
+        {
+            <div class="state"><strong>Aucun achat en @year</strong><p class="muted">Enregistrez chaque achat de matières ou de fournitures avec la facture du fournisseur. Vous pouvez aussi déposer une facture ou un ticket ici.</p>
+                <button class="btn primary" @onclick="() => Open(null)">Enregistrer un achat</button></div>
+        }
+        else
+        {
+            <PointingBar Items="PointingItems" Filter="pointingFilter" FilterChanged="f => { pointingFilter = f; page = 0; }" Selected="selected" OnPoint="p => Point(p.Item1, p.Item2)" />
+            <table class="table">
+                <thead><tr><th class="check-col"><span class="sr-only">Sélection</span></th><th>Date</th><th>Fournisseur</th><th>Libellé</th><th class="num">Montant</th><th>Règlement</th><th>Pièce</th><th>Pointé</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                    @foreach (var line in Shown.Skip(page * PageSize).Take(PageSize))
+                    {
+                        var entry = line.Entry;
+                        <tr class="@(line.IsCancelled ? "cancelled" : "")">
+                            <td class="check-col"><input type="checkbox" disabled="@line.IsCancelled" aria-label="@("Sélectionner pour le pointage : " + entry.Label)" checked="@selected.Contains(entry.Id)" @onchange="e => Toggle(entry.Id, e.Value is true)" /></td>
+                            <td class="num">@entry.PurchasedOn.ToString("dd/MM/yyyy")</td>
+                            <td>@entry.Supplier</td>
+                            <td><strong>@(line.IsCancelled ? $"{entry.Label} — annulé : {line.Cancellation!.Reason}" : line.IsCorrected ? $"{entry.Label} (corrigé)" : entry.Label)</strong></td>
+                            <td class="num">@RevenueExporter.Money(entry.Amount)</td>
+                            <td>@entry.PaymentMethod</td>
+                            <td>@entry.Reference</td>
+                            <td>@if (line.IsCancelled) { <span class="faint">—</span> } else { <input type="checkbox" aria-label="@("Pointage de : " + entry.Label)" checked="@(line.PointedAt is not null)" @onchange="e => Point([entry.Id], e.Value is true)" /> }</td>
+                            <td class="actions-col nowrap">
+                                @if (!string.IsNullOrWhiteSpace(entry.DocumentPath)) { <button class="ibtn small" title="Ouvrir le justificatif" aria-label="@("Ouvrir le justificatif de " + entry.Label)" @onclick="() => OpenDocument(entry)"><Icon Name="file" Size="15" /></button> }
+                                @if (line.IsCorrected) { <button class="ibtn small" title="Voir l’historique" aria-label="@("Historique de " + entry.Label)" @onclick="() => History(line)"><Icon Name="clock" Size="15" /></button> }
+                                @if (!line.IsCancelled)
+                                {
+                                    <button class="ibtn small" title="Corriger" aria-label="@("Corriger " + entry.Label)" @onclick="() => Open(entry)"><Icon Name="edit" Size="15" /></button>
+                                    <button class="ibtn small" title="Annuler l’achat" aria-label="@("Annuler l’achat " + entry.Label)" @onclick="() => cancelling = entry"><Icon Name="close" Size="15" /></button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (Shown.Count > PageSize)
+            {
+                <nav class="pager" aria-label="Pages">
+                    <button class="btn small" disabled="@(page == 0)" @onclick="() => page--">Précédent</button>
+                    <span class="faint num">@(page * PageSize + 1)–@Math.Min(Shown.Count, (page + 1) * PageSize) sur @Shown.Count</span>
+                    <button class="btn small" disabled="@((page + 1) * PageSize >= Shown.Count)" @onclick="() => page++">Suivant</button>
+                </nav>
+            }
+        }
+    }
+
+    <div class="pop" popover="auto" @ref="exportMenu">
+        <div class="pop-list" role="menu">
+            <button class="pop-item" role="menuitem" @onclick="() => Export(0)">Registre PDF</button>
+            <button class="pop-item" role="menuitem" @onclick="() => Export(1)">Fichier CSV</button>
+            <button class="pop-item" role="menuitem" @onclick="() => Export(2)">Totaux annuels</button>
+        </div>
+    </div>
+</div>
+
+@if (editing is { } form)
+{
+    <PurchaseForm Suppliers="suppliers" Existing="form.Existing" Context="context" DocumentPath="form.Document" OnDone="Saved" />
+}
+@if (cancelling is { } c)
+{
+    <Drawer Open="true" OnClose="() => cancelling = null" Title="@($"Annuler « {c.Label} » ?")"
+            Description="@($"{RevenueExporter.Money(c.Amount)} payés le {c.PurchasedOn:dd/MM/yyyy} à {c.Supplier}. La ligne reste visible, barrée, avec son motif, et n’est plus comptée dans les totaux.")">
+        <ChildContent>
+            <label class="field"><span>Motif de l’annulation</span><input placeholder="Ex. Montant erroné, doublon…" @bind="cancelReason" /></label>
+            @if (cancelError is not null) { <p class="field-error" role="alert">@cancelError</p> }
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="() => cancelling = null" autofocus>Garder l’achat</button>
+            <button class="btn danger" @onclick="Cancel">Annuler l’achat</button>
+        </Footer>
+    </Drawer>
+}
+@if (plan is { } p)
+{
+    <ExpensePlanForm Kind="p.Kind" Original="p.Original" Save_="SavePlan" OnDone="_ => plan = null" />
+}
+
+@code {
+    private const int PageSize = 50;
+    private sealed record Editing(PurchaseEntry? Existing, string? Document);
+
+    private string root = "";
+    private int year = DateTime.Today.Year, page, pointingFilter, waiting;
+    private int[] years = [DateTime.Today.Year];
+    private PurchaseYear? register;
+    private string? loadError, cancelReason, cancelError;
+    private IReadOnlyList<string> suppliers = [];
+    private MS3DPRINT.Manager.Core.Recognition.AnalysisContext? context;
+    private Editing? editing;
+    private PurchaseEntry? cancelling;
+    private readonly HashSet<Guid> selected = [];
+    private ElementReference exportMenu;
+    private bool schedule, archived;
+    private IReadOnlyList<ExpensePlan> plans = [];
+    private IReadOnlyList<string> planErrors = [];
+    private Guid? expanded;
+    private (ExpensePlan? Original, ExpensePlanKind Kind)? plan;
+
+    private IReadOnlyList<ExpensePlan> Plans => plans.Where(p => p.IsArchived == archived).ToArray();
+
+    private IReadOnlyList<PurchaseLine> Shown => register is null ? [] : register.Lines
+        .Where(l => pointingFilter == 0 || (!l.IsCancelled && (l.PointedAt is not null) == (pointingFilter == 2))).Reverse().ToArray();
+
+    private IReadOnlyList<PointingBar.Item> PointingItems => register?.Lines.Select(l => new PointingBar.Item(l.Entry.Id, l.Entry.Label, l.Entry.Amount, l.IsCancelled, l.PointedAt)).ToArray() ?? [];
+
+    private string Summary
+    {
+        get
+        {
+            if (register is null) return loadError is null ? "Chargement du registre…" : "Lecture du registre indisponible";
+            var s = PurchaseTotals.Compute(register.Lines);
+            var valid = register.Lines.Count(l => !l.IsCancelled);
+            return $"{valid} achat{(valid > 1 ? "s" : "")} en {year} · total payé {RevenueExporter.Money(s.Total)}"
+                + (s.CancelledCount > 0 ? $" · {s.CancelledCount} annulé{(s.CancelledCount > 1 ? "s" : "")}" : "")
+                + (waiting > 0 ? $" · {waiting} saisie{(waiting > 1 ? "s" : "")} du téléphone à importer" : "");
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        Desktop.FilesDropped += OnDropped;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null; selected.Clear(); page = 0;
+        try
+        {
+            var selectedYear = year;
+            var result = await Task.Run(() =>
+            {
+                var journal = new PurchaseJournal(root);
+                int phone;
+                try { phone = MS3DPRINT.Manager.Core.Mobile.MobileInbox.Scan(root).Items.Count; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { phone = 0; }
+                var known = journal.Years().SelectMany(y => journal.Load(y).Lines).Select(l => l.Entry.Supplier).Distinct(StringComparer.CurrentCultureIgnoreCase).Order().ToArray();
+                return (Years: journal.Years(), Year: journal.Load(selectedYear), Waiting: phone, Suppliers: known);
+            });
+            years = result.Years.Append(DateTime.Today.Year).Append(selectedYear).Distinct().OrderByDescending(y => y).ToArray();
+            register = result.Year; waiting = result.Waiting; suppliers = result.Suppliers;
+            context = DocumentReadingHelper.Context(root, [], suppliers);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        { register = null; loadError = e.Message; }
+    }
+
+    private void OnDropped(string zone, IReadOnlyList<string> paths)
+    {
+        if (zone == "achats" && editing is null && !schedule && paths.Count == 1 && DocumentReadingHelper.IsReadable(paths[0])) _ = InvokeAsync(() => { editing = new Editing(null, paths[0]); StateHasChanged(); });
+    }
+
+    private void Open(PurchaseEntry? existing) => editing = new Editing(existing, null);
+
+    private async Task Saved(PurchaseForm.Outcome? outcome)
+    {
+        var form = editing;
+        editing = null;
+        if (outcome is null || form is null) return;
+        try
+        {
+            var entry = outcome.Entry;
+            var source = outcome.SourcePath ?? (form.Existing is not null ? RevenueInvoiceArchive.Resolve(root, entry.DocumentPath) : null);
+            if (source is not null)
+            {
+                var stored = await Task.Run(() => RevenueInvoiceArchive.StorePurchase(root, source, entry.Supplier, entry.PurchasedOn.Year));
+                entry = entry with { DocumentPath = stored };
+            }
+            var journal = new PurchaseJournal(root);
+            if (form.Existing is { } existing)
+            {
+                await Task.Run(() => journal.Correct(existing, entry, outcome.Reason, DateTimeOffset.Now));
+                Notifications.Notify("Correction enregistrée. Les valeurs d’origine restent dans l’historique de la ligne.");
+            }
+            else
+            {
+                var duplicate = await Task.Run(() => journal.IsReferenceKnown(entry.Supplier, entry.Reference));
+                await Task.Run(() => journal.Append(entry));
+                Notifications.Notify(duplicate ? $"Achat enregistré. Attention : la pièce {entry.Reference} de {entry.Supplier} figure déjà dans le registre." : "Achat enregistré.", error: duplicate);
+            }
+            year = entry.PurchasedOn.Year;
+            await LoadAsync();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException) { Notifications.Notify(e.Message, error: true); }
+    }
+
+    private async Task Cancel()
+    {
+        if (cancelling is not { } entry) return;
+        if (string.IsNullOrWhiteSpace(cancelReason)) { cancelError = "Indiquez le motif de l’annulation."; return; }
+        try
+        {
+            var reason = cancelReason.Trim();
+            await Task.Run(() => new PurchaseJournal(root).Cancel(entry, reason, DateTimeOffset.Now));
+            Notifications.Notify("Achat annulé. Il reste visible dans le registre.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException) { Notifications.Notify(e.Message, error: true); }
+        cancelling = null; cancelReason = null; cancelError = null;
+        await LoadAsync();
+    }
+
+    private Task History(PurchaseLine line)
+    {
+        var first = line.FirstRecorded;
+        return Dialogs.Ask(new DialogRequest($"Historique de « {line.Entry.Label} »",
+            $"Valeurs d’origine : {first.PurchasedOn:dd/MM/yyyy} · {first.Supplier} · {first.Label} · {RevenueExporter.Money(first.Amount)} · pièce {first.Reference}", "Fermer")
+            { Lines = PurchaseHistory.Describe(line).ToArray(), Cancel = "Fermer" });
+    }
+
+    private void OpenDocument(PurchaseEntry entry)
+    {
+        var path = RevenueInvoiceArchive.Resolve(root, entry.DocumentPath);
+        if (path is null) { Notifications.Notify("Le justificatif joint est introuvable dans l’espace de travail.", error: true); return; }
+        if (MS3DPRINT.Manager.Core.Files.ExecutableFileGuard.IsExecutable(path)) { Notifications.Notify("Ouverture refusée : « " + Path.GetFileName(path) + " » est un programme, pas un document.", error: true); return; }
+        if (!Desktop.OpenFile(path)) Notifications.Notify("Impossible d’ouvrir le justificatif.", error: true);
+    }
+
+    private void Toggle(Guid id, bool on) { if (on) selected.Add(id); else selected.Remove(id); }
+
+    private async Task Point(IReadOnlyList<Guid> ids, bool pointed)
+    {
+        if (register is null) return;
+        var entries = register.Lines.Where(l => ids.Contains(l.Entry.Id) && !l.IsCancelled && (l.PointedAt is null) == pointed).Select(l => l.Entry).ToArray();
+        if (entries.Length == 0) return;
+        if (!pointed && !await Dialogs.ConfirmRemoval(entries.Length == 1 ? "Pointage de " + entries[0].Label : $"Pointage de {entries.Length} lignes",
+            "Ces lignes reviendront dans « À pointer ». Les achats, les recettes et leurs montants sont conservés.")) { StateHasChanged(); return; }
+        try
+        {
+            await Task.Run(() => new PurchaseJournal(root).SetPointed(entries, pointed, DateTimeOffset.Now));
+            Notifications.Notify($"{entries.Length} ligne{(entries.Length > 1 ? "s" : "")} {(pointed ? "pointée" : "dépointée")}{(entries.Length > 1 ? "s" : "")}.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        { Notifications.Notify("Pointage non enregistré : " + e.Message, error: true); }
+        await LoadAsync();
+    }
+
+    private async Task OpenExport() => await JS.InvokeVoidAsync("ms3d.popover", exportMenu, "purchase-export");
+
+    private async Task Export(int kind)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", exportMenu);
+        var (name, filter) = kind switch
+        {
+            0 => ($"registre-des-achats-{year}.pdf", "Registre PDF|*.pdf"),
+            1 => ($"registre-des-achats-{year}.csv", "Fichier CSV|*.csv"),
+            _ => ($"registre-des-achats-{year}.txt", "Totaux annuels|*.txt")
+        };
+        if (await Desktop.PickSaveFile("Exporter le registre des achats " + year, name, filter) is not { } path) return;
+        try
+        {
+            var selectedYear = year;
+            var bytes = await Task.Run(() =>
+            {
+                var data = new PurchaseJournal(root).Load(selectedYear);
+                var header = new RevenueHeaderStore(root).Load();
+                var bom = new UTF8Encoding(true).GetPreamble();
+                return kind switch
+                {
+                    0 => PurchaseExporter.ToPdf(data, header),
+                    1 => bom.Concat(Encoding.UTF8.GetBytes(PurchaseExporter.ToCsv(data))).ToArray(),
+                    _ => bom.Concat(Encoding.UTF8.GetBytes(PurchaseExporter.AnnualSummary(selectedYear, PurchaseTotals.Compute(data.Lines), header))).ToArray()
+                };
+            });
+            await File.WriteAllBytesAsync(path, bytes);
+            Notifications.Notify("Export enregistré : " + Path.GetFileName(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+        { Notifications.Notify("Export impossible : " + e.Message, error: true); }
+    }
+
+    // ───── Schedules ─────
+
+    private async Task ShowSchedule()
+    {
+        schedule = true;
+        await LoadPlans();
+    }
+
+    private async Task LoadPlans()
+    {
+        try
+        {
+            (plans, planErrors) = await Task.Run(() => { var store = new ExpensePlanStore(root); var loaded = store.LoadReadable(); return (loaded, store.ReadErrors); });
+            expanded ??= Plans.FirstOrDefault()?.Id;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException) { plans = []; Notifications.Notify("Échéanciers indisponibles : " + e.Message, error: true); }
+    }
+
+    private async Task<string?> SavePlan(ExpensePlan changed)
+    {
+        var original = plan?.Original;
+        return await Write(() =>
+        {
+            var store = new ExpensePlanStore(root);
+            if (original is null) { store.Create(changed); return changed; }
+            return store.Update(changed, original.UpdatedAt);
+        });
+    }
+
+    private Task<string?> UpdatePlan(ExpensePlan changed)
+    {
+        var original = plans.First(p => p.Id == changed.Id);
+        return Write(() => new ExpensePlanStore(root).Update(changed, original.UpdatedAt));
+    }
+
+    private async Task<string?> Write(Func<ExpensePlan> write)
+    {
+        try
+        {
+            var saved = await Task.Run(write);
+            expanded = saved.Id;
+            await LoadPlans();
+            StateHasChanged();
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { return e.Message + " Actualisez la liste avant de réessayer. Votre formulaire est conservé."; }
+    }
+
+    public void Dispose() => Desktop.FilesDropped -= OnDropped;
+}
