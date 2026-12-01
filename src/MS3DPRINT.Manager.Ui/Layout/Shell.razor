@@ -1,6 +1,8 @@
 @inherits LayoutComponentBase
 @inject NavigationManager Nav
 @inject UiPreferences Preferences
+@inject Notifications Notifications
+@inject IDesktop Desktop
 @implements IDisposable
 
 <div class="shell" data-theme="@(dark ? "dark" : "light")">
@@ -29,6 +31,7 @@ else
             </div>
         }
         <div class="nav-group nav-footer">
+            <UpdateWatcher />
             @foreach (var entry in Navigation.Footer)
             {
                 <NavLink class="nav" ActiveClass="on" href="@entry.Route"><Icon Name="@entry.Icon" /><span>@entry.Label</span></NavLink>
@@ -47,12 +50,21 @@ else
             </label>
             <div class="topbar-actions">
                 <button class="ibtn" @onclick="ToggleTheme" aria-label="@(dark ? "Passer au thème clair" : "Passer au thème sombre")"><Icon Name="@(dark ? "sun" : "moon")" /></button>
-                <button class="ibtn" aria-label="Notifications"><Icon Name="bell" /></button>
+                <button class="ibtn badge-host" aria-label="Notifications · @Notifications.Unread non lue(s)" title="Notifications · @Notifications.Unread non lue(s)" @onclick="() => OpenCenter(null)">
+                    <Icon Name="bell" />
+                    @if (Notifications.Unread > 0)
+                    {
+                        <span class="badge num">@Notifications.Unread</span>
+                    }
+                </button>
             </div>
         </div>
         <div class="content">@Body</div>
+        <Toasts OnDetails="OpenCenter" />
     </main>
+    <NotificationCenter Open="centerOpen" Selected="centerSelected" OnClose="() => centerOpen = false" />
 }
+<DialogHost />
 </CascadingValue>
 </div>
 
@@ -62,10 +74,23 @@ else
 
     private string CurrentLabel => Navigation.Find(Nav.ToBaseRelativePath(Nav.Uri))?.Label ?? "";
 
+    private bool centerOpen;
+    private NotificationEntry? centerSelected;
+
     protected override void OnInitialized()
     {
         Nav.LocationChanged += OnLocationChanged;
         Preferences.Changed += OnPreferencesChanged;
+        Notifications.Changed += OnPreferencesChanged;
+        if (!Separate) Desktop.PageRequested += OnPageRequested;
+    }
+
+    private void OnPageRequested(string path) => InvokeAsync(() => Nav.NavigateTo(path));
+
+    private void OpenCenter(NotificationEntry? selected)
+    {
+        centerSelected = selected;
+        centerOpen = true;
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
@@ -78,5 +103,7 @@ else
     {
         Nav.LocationChanged -= OnLocationChanged;
         Preferences.Changed -= OnPreferencesChanged;
+        Notifications.Changed -= OnPreferencesChanged;
+        Desktop.PageRequested -= OnPageRequested;
     }
 }

@@ -71,6 +71,11 @@ export async function show(canvas, url) {
     return indices / 3;
 }
 
+export function clear(canvas) {
+    const state = viewers.get(canvas);
+    if (state?.mesh) { state.scene.remove(state.mesh); state.mesh.geometry.dispose(); state.mesh = null; }
+}
+
 export function close(canvas) {
     const state = viewers.get(canvas);
     if (!state) return;

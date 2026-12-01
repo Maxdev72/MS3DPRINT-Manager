@@ -1,0 +1,73 @@
+@inject Notifications Notifications
+@implements IDisposable
+
+@* Short messages in the top-right corner: two at most, gone after 4.5 s (8 s for an error), kept while pointed or focused. *@
+<div class="toasts" role="status" aria-live="polite">
+    @foreach (var toast in shown)
+    {
+        <div class="toast @(toast.Entry.Error ? "error" : "")" @onmouseenter="() => toast.Hold(true)" @onmouseleave="() => toast.Hold(false)"
+             @onfocusin="() => toast.Hold(true)" @onfocusout="() => toast.Hold(false)">
+            <span class="toast-icon"><Icon Name="@(toast.Entry.Error ? "alert" : "ok")" Size="16" /></span>
+            <div class="toast-text">
+                <span title="@toast.Entry.Title">@toast.Entry.Title</span>
+                @if (toast.Entry.Error || toast.Entry.Title.Length > 120 || toast.Entry.Action is not null)
+                {
+                    <div class="toast-actions">
+                        @if (toast.Entry.Action is { } action)
+                        {
+                            <button class="lnk-btn" @onclick="() => { Dismiss(toast); action.Run(); }">@action.Label</button>
+                        }
+                        @if (toast.Entry.Error || toast.Entry.Title.Length > 120)
+                        {
+                            <button class="lnk-btn" aria-label="Consulter la notification complète" @onclick="() => { Dismiss(toast); OnDetails.InvokeAsync(toast.Entry); }">Détails</button>
+                        }
+                    </div>
+                }
+            </div>
+            <button class="ibtn small" aria-label="Fermer la notification" title="Fermer" @onclick="() => Dismiss(toast)"><Icon Name="close" Size="14" /></button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback<NotificationEntry> OnDetails { get; set; }
+
+    private readonly List<Toast> shown = [];
+
+    private sealed class Toast(NotificationEntry entry, Action<Toast> expire)
+    {
+        private Timer? _timer;
+        public NotificationEntry Entry { get; } = entry;
+        public void Hold(bool hold)
+        {
+            _timer?.Dispose();
+            _timer = hold ? null : new Timer(_ => expire(this), null, TimeSpan.FromSeconds(Entry.Error ? 8 : 4.5), Timeout.InfiniteTimeSpan);
+        }
+        public void Stop() => _timer?.Dispose();
+    }
+
+    protected override void OnInitialized() => Notifications.Posted += OnPosted;
+
+    private void OnPosted(NotificationEntry entry) => InvokeAsync(() =>
+    {
+        // An identical toast already on screen is not stacked a second time.
+        if (shown.Any(toast => toast.Entry.Title == entry.Title)) return;
+        var toast = new Toast(entry, expired => InvokeAsync(() => Dismiss(expired)));
+        shown.Insert(0, toast);
+        while (shown.Count > 2) { shown[^1].Stop(); shown.RemoveAt(shown.Count - 1); }
+        toast.Hold(false);
+        StateHasChanged();
+    });
+
+    private void Dismiss(Toast toast)
+    {
+        toast.Stop();
+        if (shown.Remove(toast)) StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        Notifications.Posted -= OnPosted;
+        foreach (var toast in shown) toast.Stop();
+    }
+}

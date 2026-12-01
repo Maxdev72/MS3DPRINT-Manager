@@ -12,6 +12,21 @@ internal sealed class WpfDesktop : IDesktop
     public IServiceProvider? Services { get; set; }
 
     public event Action<string, IReadOnlyList<string>>? FilesDropped;
+    public event Action? Activated;
+    public event Action<string>? PageRequested;
+
+    public void RaiseActivated() => Activated?.Invoke();
+
+    /// <summary>Brings the main window to the front on its page; called from any thread.</summary>
+    public void ShowPage(string path) => Application.Current.Dispatcher.BeginInvoke(() =>
+    {
+        var main = Application.Current.MainWindow;
+        if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
+        main.Activate();
+        PageRequested?.Invoke(path);
+    });
+
+    public void Quit() => Application.Current.MainWindow?.Close();
 
     public void Dropped(string zone, IReadOnlyList<string> paths) => FilesDropped?.Invoke(zone, paths);
 

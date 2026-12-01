@@ -3,6 +3,8 @@
 @using MS3DPRINT.Manager.Desktop.Viewer
 @inject IJSRuntime JS
 @inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
 @implements IAsyncDisposable
 
 @* Trials of the plan's lot 0: 3D viewer, files dropped in and dragged out, a page in its own window. *@
@@ -31,6 +33,7 @@
             </span>
             <span class="faint num">@($"{triangles:N0}") triangles · @size</span>
             <button class="btn" @onclick="Pick">Changer…</button>
+            <button class="btn danger" @onclick="Remove">Retirer de l’aperçu</button>
         </div>
     }
 
@@ -81,12 +84,21 @@
             triangles = mesh.TriangleCount;
             size = $"{mesh.Size.X:0.#} × {mesh.Size.Y:0.#} × {mesh.Size.Z:0.#} mm";
             await viewer!.InvokeAsync<int>("show", canvas, packet);
+            Notifications.Notify($"{Path.GetFileName(file)} affiché : {triangles:N0} triangles.");
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or JSException)
         {
             error = exception.Message;
+            Notifications.Notify("Impossible d’afficher " + Path.GetFileName(file), error: true, detail: exception.Message);
         }
         StateHasChanged();
+    }
+
+    private async Task Remove()
+    {
+        if (path is null || !await Dialogs.ConfirmRemoval(Path.GetFileName(path), "Le modèle quitte seulement cet aperçu. Le fichier reste à sa place sur le disque.")) return;
+        path = null;
+        await viewer!.InvokeVoidAsync("clear", canvas);
     }
 
     private void OpenCameras() => Desktop.OpenWindow("fenetre/cameras", "Surveillance · MS3DPRINT Manager");

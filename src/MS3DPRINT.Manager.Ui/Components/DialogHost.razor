@@ -1,0 +1,55 @@
+@inject Dialogs Dialogs
+@inject IJSRuntime JS
+@implements IDisposable
+
+@* The window's question (Dialogs.Ask): confirmation of a deletion, an update… *@
+@if (Dialogs.Current is { } request)
+{
+    <dialog @ref="element" class="dialog" aria-labelledby="dialog-title" data-enter-confirms="@((!request.Destructive).ToString().ToLowerInvariant())"
+            @oncancel="() => Dialogs.Answer(false)" @oncancel:preventDefault>
+        <header class="dialog-head">
+            <h2 id="dialog-title">@request.Heading</h2>
+            @if (!string.IsNullOrWhiteSpace(request.Description))
+            {
+                <p class="muted">@request.Description</p>
+            }
+        </header>
+        @if (request.Lines.Count > 0)
+        {
+            <div class="dialog-body">
+                @if (request.LinesHeading is { } heading)
+                {
+                    <p class="faint">@heading</p>
+                }
+                <ul class="dialog-lines">
+                    @foreach (var line in request.Lines)
+                    {
+                        <li>@line</li>
+                    }
+                </ul>
+            </div>
+        }
+        <footer class="dialog-foot">
+            <button class="btn" autofocus="@request.Destructive" @onclick="() => Dialogs.Answer(false)">@request.Cancel</button>
+            <button class="btn @(request.Destructive ? "danger-solid" : "primary")" data-primary autofocus="@(!request.Destructive)" @onclick="() => Dialogs.Answer(true)">@request.Confirm</button>
+        </footer>
+    </dialog>
+}
+
+@code {
+    private ElementReference element;
+    private DialogRequest? shown;
+
+    protected override void OnInitialized() => Dialogs.Changed += OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Dialogs.Current is null || ReferenceEquals(shown, Dialogs.Current)) { shown = Dialogs.Current; return; }
+        shown = Dialogs.Current;
+        await JS.InvokeVoidAsync("ms3d.modal", element);
+    }
+
+    public void Dispose() => Dialogs.Changed -= OnChanged;
+}

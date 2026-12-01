@@ -1,12 +1,19 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using Microsoft.Extensions.DependencyInjection;
 using MS3DPRINT.Manager.Core.Storage;
+using MS3DPRINT.Manager.Desktop;
+using MS3DPRINT.Manager.Ui.Platform;
 
 namespace MS3DPRINT.Manager.Windows.Blazor;
 
 /// <summary>Start-up of the Blazor version; mirrors MS3DPRINT.Manager.Windows.App/Program.cs step by step.</summary>
 internal static class Program
 {
+    /// <summary>The link once used by Windows notifications; a notification left in the Windows centre still opens Surveillance.</summary>
+    private const string SurveillanceLink = "ms3dprint://surveillance";
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -15,23 +22,68 @@ internal static class Program
         // One Manager per user session, shared with the Avalonia version: both use the same workspace and remote cache.
 #if DEBUG
         // Development build only: may run beside the installed Manager to compare both interfaces.
-        using var single = new Mutex(false, @"Local\MS3DPRINT-Manager-blazor-dev");
+        const string Suffix = "-blazor-dev";
 #else
-        using var single = new Mutex(false, @"Local\MS3DPRINT-Manager-single-instance");
+        const string Suffix = "";
 #endif
+        using var single = new Mutex(false, @"Local\MS3DPRINT-Manager-single-instance" + Suffix);
         bool owned;
+        // After « Redémarrer le logiciel » the previous instance is still closing: wait for it rather than wake it.
         try { owned = single.WaitOne(args.Contains("--after-restart") ? 15000 : 1500); } catch (AbandonedMutexException) { owned = true; }
-        if (!owned) return; // shortcut: the running instance is not brought to the front yet; port FocusRunningInstance and the surveillance link with the shell.
+        var showSurveillance = args.Any(a => a.StartsWith(SurveillanceLink, StringComparison.OrdinalIgnoreCase));
+        // A notification click starts this executable with the link: wake the running one.
+        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MS3DPRINT-Manager-show-surveillance" + Suffix);
+        if (!owned) { if (showSurveillance) wake.Set(); else FocusRunningInstance(); return; }
+
         // Before any settings store is created: bring the preferences once kept next to the executable into the profile.
         try { LegacySettingsMigration.Run(ApplicationPaths.LegacyDataDirectory, ApplicationPaths.DataDirectory); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { ErrorLog.Write(exception); }
         var ocr = new WindowsOcrEngine();
         if (ocr.IsAvailable) Core.Recognition.DocumentReader.Ocr = ocr;
         Core.Recognition.DocumentReader.Rasterizer = new WindowsPdfRasterizer();
         LocalProtection.Protect = Remote.WindowsDataProtection.Protect;
         LocalProtection.Unprotect = Remote.WindowsDataProtection.Unprotect;
+        // « Afficher les animations » of Windows reaches the pages as prefers-reduced-motion, honoured by app.css.
+        ConfigureUpdates();
 
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        app.Run(new MainWindow(MainWindow.BuildServices()));
+        app.DispatcherUnhandledException += (_, e) => ErrorLog.Write(e.Exception);
+        var services = MainWindow.BuildServices();
+        var desktop = (WpfDesktop)services.GetRequiredService<IDesktop>();
+        new Thread(() => { while (wake.WaitOne()) desktop.ShowPage("surveillance"); }) { IsBackground = true, Name = "Surveillance link" }.Start();
+        app.Run(new MainWindow(services, showSurveillance ? "/surveillance" : "/"));
+    }
+
+    private static void FocusRunningInstance()
+    {
+        using var current = System.Diagnostics.Process.GetCurrentProcess();
+        foreach (var other in System.Diagnostics.Process.GetProcessesByName(current.ProcessName))
+        {
+            using (other)
+            {
+                if (other.Id == current.Id || other.MainWindowHandle == IntPtr.Zero) continue;
+                ShowWindow(other.MainWindowHandle, 9); // SW_RESTORE
+                SetForegroundWindow(other.MainWindowHandle);
+                return;
+            }
+        }
+    }
+
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+
+    /// <summary>Update through Velopack, only when installed by Setup.exe; the application decides when to check and always asks before installing.</summary>
+    private static void ConfigureUpdates()
+    {
+        var manager = new Velopack.UpdateManager(new Velopack.Sources.GithubSource("https://github.com/Maxdev72/MS3DPRINT-Manager", null, false));
+        if (!manager.IsInstalled) return;
+        Velopack.UpdateInfo? pending = null;
+        UpdateService.Check = async () =>
+        {
+            pending = await manager.CheckForUpdatesAsync();
+            return pending?.TargetFullRelease.Version.ToString();
+        };
+        UpdateService.Download = async () => { if (pending is not null) await manager.DownloadUpdatesAsync(pending); };
+        UpdateService.InstallAfterExit = () => { if (pending is not null) manager.WaitExitThenApplyUpdates(pending, silent: false, restart: true); };
     }
 }

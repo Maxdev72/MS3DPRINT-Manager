@@ -46,6 +46,7 @@ internal sealed class MainWindow : Window
         Content = view;
 
         SourceInitialized += (_, _) => UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        if (startPath == "/") Activated += (_, _) => _desktop.RaiseActivated();
     }
 
     public static IServiceProvider BuildServices()
@@ -57,6 +58,9 @@ internal sealed class MainWindow : Window
 #endif
         services.AddSingleton<IDesktop, WpfDesktop>();
         services.AddSingleton<UiPreferences>();
+        services.AddSingleton<Notifications>();
+        // One per window: each window asks its own questions.
+        services.AddScoped<Dialogs>();
         var provider = services.BuildServiceProvider();
         ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
         return provider;

@@ -1,0 +1,91 @@
+@inject Notifications Notifications
+@inject Dialogs Dialogs
+@inject IJSRuntime JS
+@implements IDisposable
+
+<Drawer Open="Open" OnClose="OnClose" Title="Notifications"
+        Description="Les 200 dernières notifications de cette session restent consultables, même après la disparition des messages temporaires.">
+    <div class="form-row">
+        <label class="field">
+            <span>Afficher</span>
+            <select @bind="filter">
+                <option value="0">Toutes</option>
+                <option value="1">Erreurs</option>
+                <option value="2">Non lues</option>
+            </select>
+        </label>
+    </div>
+    <div class="row-actions">
+        <button class="btn" disabled="@(Notifications.Unread == 0)" @onclick="Notifications.MarkRead">Tout marquer comme lu</button>
+        <button class="btn" disabled="@(Notifications.Entries.Count == 0)" @onclick="Clear">Effacer l’historique</button>
+    </div>
+    <p class="muted" aria-live="polite">@Count</p>
+    @if (Visible.Count == 0)
+    {
+        <p class="empty">@(filter switch { 1 => "Aucune erreur dans cet historique.", 2 => "Toutes les notifications ont été lues.", _ => "Aucune notification pour le moment." })</p>
+    }
+    @foreach (var entry in Visible)
+    {
+        <details class="notice" open="@ReferenceEquals(entry, Selected)">
+            <summary>
+                <span class="@(entry.Error ? "danger" : "ok")"><Icon Name="@(entry.Error ? "alert" : "ok")" Size="16" /></span>
+                <span class="notice-titles">
+                    <strong title="@entry.Title">@entry.Title</strong>
+                    <span class="faint">@($"{entry.Created:dd/MM HH:mm}") · @(entry.Error ? "Erreur" : "Information") · @(entry.Read ? "Lue" : "Non lue")</span>
+                </span>
+            </summary>
+            <p class="notice-detail">@Detail(entry)</p>
+            <button class="btn" @onclick="() => Copy(entry)">Copier les détails</button>
+        </details>
+    }
+    @if (feedback is not null)
+    {
+        <p class="muted" role="status">@feedback</p>
+    }
+</Drawer>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>The entry opened from a toast's « Détails »: shown first and unfolded.</summary>
+    [Parameter] public NotificationEntry? Selected { get; set; }
+
+    private int filter;
+    private string? feedback;
+
+    private IReadOnlyList<NotificationEntry> Visible => Notifications.Entries
+        .Where(entry => filter switch { 1 => entry.Error, 2 => !entry.Read, _ => true })
+        .OrderBy(entry => ReferenceEquals(entry, Selected) ? 0 : 1).ToArray();
+
+    private string Count
+    {
+        get
+        {
+            var shown = Visible.Count; var unread = Notifications.Unread;
+            return $"{shown} résultat{(shown > 1 ? "s" : "")} · {unread} non lue{(unread > 1 ? "s" : "")} au total";
+        }
+    }
+
+    private static string Detail(NotificationEntry entry)
+    {
+        var detail = string.Join(Environment.NewLine + Environment.NewLine, new[] { entry.Message, entry.Detail }.Where(text => !string.IsNullOrWhiteSpace(text)));
+        return detail.Length == 0 ? entry.Title : detail;
+    }
+
+    protected override void OnInitialized() => Notifications.Changed += OnChanged;
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task Clear()
+    {
+        if (await Dialogs.ConfirmRemoval("historique des notifications", "Les notifications de cette session seront retirées. Vos documents et les résultats des opérations sont conservés."))
+            Notifications.Clear();
+    }
+
+    private async Task Copy(NotificationEntry entry)
+    {
+        try { await JS.InvokeVoidAsync("ms3d.copy", entry.Title + Environment.NewLine + Detail(entry)); feedback = "Détails copiés."; }
+        catch (JSException exception) { feedback = "Impossible de copier les détails : " + exception.Message; }
+    }
+
+    public void Dispose() => Notifications.Changed -= OnChanged;
+}

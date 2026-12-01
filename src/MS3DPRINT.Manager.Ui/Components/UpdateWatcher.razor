@@ -1,0 +1,109 @@
+@using MS3DPRINT.Manager.Desktop
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@implements IDisposable
+
+@*
+    Updates, as in MainWindow.Updates.cs: shortly after start-up, every 5 minutes, when the window comes back to the front
+    (at most every 3 minutes) and on demand. A new version is downloaded first; installing always asks, and a version
+    put off stays one click away in the side bar.
+*@
+@if (ready is not null)
+{
+    <button class="nav update-ready" @onclick="() => AskInstall(ready)"><Icon Name="download" /><span>Installer la version @ready</span></button>
+}
+
+@code {
+    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5), ActivationInterval = TimeSpan.FromMinutes(3);
+    private Timer? timer, askWhenFree;
+    private string? ready, declined;
+    private bool busy;
+    private DateTime lastCheck;
+
+    protected override void OnInitialized()
+    {
+        if (UpdateService.Check is null) return;
+        timer = new Timer(_ => InvokeAsync(() => Check(manual: false)), null, TimeSpan.FromSeconds(10), Interval);
+        Desktop.Activated += OnActivated;
+    }
+
+    private void OnActivated()
+    {
+        if (DateTime.UtcNow - lastCheck > ActivationInterval) _ = InvokeAsync(() => Check(manual: false));
+    }
+
+    /// <summary>Settings → Application: « Rechercher une mise à jour ».</summary>
+    public Task CheckNow() => Check(manual: true);
+
+    private async Task Check(bool manual)
+    {
+        if (busy) return;
+        if (UpdateService.Check is not { } check)
+        {
+            if (manual) Notifications.Notify("Les mises à jour ne sont disponibles qu’avec la version installée par Setup.exe.");
+            return;
+        }
+        busy = true;
+        lastCheck = DateTime.UtcNow;
+        try
+        {
+            string? version;
+            try { version = await check(); }
+            catch (Exception exception)
+            {
+                ErrorLog.Write(exception);
+                if (manual) Notifications.Notify("Impossible de vérifier les mises à jour. Vérifiez votre connexion.", error: true);
+                return;
+            }
+            if (version is null) { if (manual) Notifications.Notify("Vous utilisez la dernière version."); return; }
+            if (ready != version)
+            {
+                if (manual) Notifications.Notify("Téléchargement de la mise à jour…");
+                try { await UpdateService.Download!(); }
+                catch (Exception exception)
+                {
+                    ErrorLog.Write(exception);
+                    if (manual) Notifications.Notify("La mise à jour n’a pas pu être téléchargée. Réessayez plus tard.", error: true);
+                    return;
+                }
+                ready = version;
+                StateHasChanged();
+            }
+            // A version put off is not asked again by the timer: the side bar button stays until the user installs it.
+            if (!manual && version == declined) return;
+            // Busy (a question open): ask as soon as the user is free, without waiting for the next check.
+            if (!manual && Dialogs.IsOpen) { AskWhenFree(version); return; }
+            await AskInstall(version);
+        }
+        finally { busy = false; }
+    }
+
+    private void AskWhenFree(string version)
+    {
+        askWhenFree?.Dispose();
+        askWhenFree = new Timer(_ => InvokeAsync(async () =>
+        {
+            if (Dialogs.IsOpen || busy) return;
+            askWhenFree?.Dispose();
+            if (ready != version || version == declined) return;
+            busy = true;
+            try { await AskInstall(version); } finally { busy = false; }
+        }), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+    }
+
+    private async Task AskInstall(string version)
+    {
+        if (!await Dialogs.ConfirmUpdate(version)) { declined = version; return; }
+        // shortcut: no import or save runs in the rebuilt pages yet; check « operation in progress » here when they do.
+        UpdateService.InstallAfterExit!();
+        Desktop.Quit();
+    }
+
+    public void Dispose()
+    {
+        timer?.Dispose();
+        askWhenFree?.Dispose();
+        Desktop.Activated -= OnActivated;
+    }
+}

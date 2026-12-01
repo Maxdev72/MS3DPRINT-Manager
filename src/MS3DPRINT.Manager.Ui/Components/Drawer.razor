@@ -1,0 +1,44 @@
+@inject IJSRuntime JS
+
+@* Side panel over the page: modal, focus kept inside, Échap or the cross closes it and the focus returns to the trigger. *@
+@if (Open)
+{
+    <dialog @ref="element" class="drawer" aria-labelledby="@titleId" @oncancel="Close" @oncancel:preventDefault>
+        <header class="drawer-head">
+            <div class="drawer-titles">
+                <h2 id="@titleId">@Title</h2>
+                @if (Description is not null)
+                {
+                    <p class="muted">@Description</p>
+                }
+            </div>
+            <button class="ibtn" aria-label="Fermer" title="Fermer · Échap" @onclick="Close"><Icon Name="close" /></button>
+        </header>
+        <div class="drawer-body">@ChildContent</div>
+        @if (Footer is not null)
+        {
+            <footer class="drawer-foot">@Footer</footer>
+        }
+    </dialog>
+}
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+
+    private readonly string titleId = "drawer-" + Guid.NewGuid().ToString("N")[..8];
+    private ElementReference element;
+    private bool shown;
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Open && !shown) await JS.InvokeVoidAsync("ms3d.modal", element);
+        shown = Open;
+    }
+}

@@ -12,4 +12,13 @@ public interface IDesktop
 
     /// <summary>Opens a page in its own window (Surveillance…), or brings it to the front when already open.</summary>
     void OpenWindow(string path, string title);
+
+    /// <summary>The main window came back to the front.</summary>
+    event Action? Activated;
+
+    /// <summary>Another start of the application asks for a page (a notification left in Windows opens Surveillance).</summary>
+    event Action<string>? PageRequested;
+
+    /// <summary>Closes the application normally, as with the window's cross.</summary>
+    void Quit();
 }
