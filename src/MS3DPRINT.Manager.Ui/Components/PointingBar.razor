@@ -1,0 +1,44 @@
+@using MS3DPRINT.Manager.Core.Revenues
+
+@* Reconciliation with the bank statement (JournalPointingControls), shared by Recettes and Achats: filter, totals and the selection. *@
+<div class="pointing">
+    <div class="segmented" role="group" aria-label="Pointage">
+        @foreach (var (label, value) in Filters)
+        {
+            <button aria-pressed="@((Filter == value).ToString().ToLowerInvariant())" class="@(Filter == value ? "on" : "")" @onclick="() => FilterChanged.InvokeAsync(value)">@label</button>
+        }
+    </div>
+    <span class="faint" role="status">Pointés : @pointed.Length · @RevenueExporter.Money(pointed.Sum(i => i.Amount)) — À pointer : @pending.Length · @RevenueExporter.Money(pending.Sum(i => i.Amount))</span>
+    @if (Selected.Count > 0)
+    {
+        <span class="faint">@Selected.Count ligne(s) sélectionnée(s)</span>
+        <button class="btn small" @onclick="() => OnPoint.InvokeAsync((Selected.ToArray(), true))">Pointer la sélection</button>
+        <button class="btn small" @onclick="() => OnPoint.InvokeAsync((Selected.ToArray(), false))">Dépointer la sélection</button>
+        <button class="btn small" @onclick="Selected.Clear">Tout désélectionner</button>
+    }
+    else
+    {
+        <button class="btn small" disabled="@(Eligible.Length == 0)" @onclick="() => Selected.UnionWith(Eligible)">Sélectionner les lignes de ce filtre</button>
+    }
+</div>
+
+@code {
+    public sealed record Item(Guid Id, string Label, decimal Amount, bool IsCancelled, DateTimeOffset? PointedAt);
+    private static readonly (string, int)[] Filters = [("Tous", 0), ("À pointer", 1), ("Pointés", 2)];
+
+    [Parameter, EditorRequired] public IReadOnlyList<Item> Items { get; set; } = [];
+    [Parameter] public int Filter { get; set; }
+    [Parameter] public EventCallback<int> FilterChanged { get; set; }
+    [Parameter, EditorRequired] public HashSet<Guid> Selected { get; set; } = [];
+    [Parameter] public EventCallback<(IReadOnlyList<Guid>, bool)> OnPoint { get; set; }
+
+    private Item[] pointed = [], pending = [];
+    private Guid[] Eligible => Items.Where(i => !i.IsCancelled && (Filter == 0 || (i.PointedAt is not null) == (Filter == 2))).Select(i => i.Id).ToArray();
+
+    protected override void OnParametersSet()
+    {
+        var active = Items.Where(i => !i.IsCancelled).ToArray();
+        pointed = active.Where(i => i.PointedAt is not null).ToArray();
+        pending = active.Where(i => i.PointedAt is null).ToArray();
+    }
+}

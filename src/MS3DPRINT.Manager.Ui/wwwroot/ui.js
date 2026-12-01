@@ -3,7 +3,20 @@ window.ms3d = {
     // Native modal dialog: focus trapped inside, Échap raises "cancel", focus back to the trigger on close.
     modal: el => { if (el && !el.open) el.showModal(); },
     close: el => { if (el?.open) el.close(); },
-    copy: text => navigator.clipboard.writeText(text)
+    copy: text => navigator.clipboard.writeText(text),
+    // The picture on the clipboard (a screenshot) as base64 PNG, or null.
+    clipboardImage: async () => {
+        try {
+            for (const item of await navigator.clipboard.read()) {
+                const type = item.types.find(t => t.startsWith('image/'));
+                if (!type) continue;
+                const bytes = new Uint8Array(await (await item.getType(type)).arrayBuffer());
+                let text = ''; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                return btoa(text);
+            }
+        } catch { }
+        return null;
+    }
 };
 // Entrée confirms a non-destructive dialog from a field; on a button it activates that button (Annuler stays Annuler).
 document.addEventListener("keydown", e => {

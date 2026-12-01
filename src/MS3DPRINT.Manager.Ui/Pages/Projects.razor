@@ -34,6 +34,7 @@
                 </div>
                 <div class="row-actions">
                     <a class="btn primary" href="@($"estimations?projet={Uri.EscapeDataString(sheet.Reference)}")"><Icon Name="calc" Size="15" />Préparer une estimation</a>
+                    <a class="btn" href="@($"recettes?projet={Uri.EscapeDataString(sheet.Reference)}")"><Icon Name="trend" Size="15" />Enregistrer un encaissement</a>
                     <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
                     <button id="sheet-more" class="ibtn" aria-label="Autres actions du projet" title="Ouvrir le dossier, copier, dupliquer" @onclick="@(() => OpenPop(Pop.Menu, "sheet-more", sheet))"><Icon Name="more" /></button>
                 </div>

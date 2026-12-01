@@ -1,0 +1,134 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Filaments
+@using MS3DPRINT.Manager.Core.Revenues
+@inject IDesktop Desktop
+
+@*
+    Invoice tracking (InvoiceTrackingWindow and InvoicePaymentWindow): the filed PDFs and their payments over all years.
+    A payment, even partial, is recorded for one invoice; an invoice without payment creates no revenue.
+*@
+<Drawer Open="true" OnClose="() => OnClose.InvokeAsync()" Title="@(paying is null ? "Suivi des factures" : "Enregistrer un paiement")"
+        Description="@(paying is null ? "PDF classés et paiements de toutes les années. Une facture sans paiement ne crée aucune recette." : $"{paying.Invoice.Data.InvoiceNumber} · {Who(paying)} · reste {RevenueExporter.Money(paying.Remaining)}")">
+    <ChildContent>
+        @if (paying is null)
+        {
+            <div class="row-actions wrap">
+                <div class="segmented">
+                    @foreach (var (label, value) in Filters)
+                    {
+                        <button class="@(filter == value ? "on" : "")" @onclick="() => filter = value">@label</button>
+                    }
+                </div>
+                <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Numéro ou client" aria-label="Rechercher une facture" @bind="search" @bind:event="oninput" /></label>
+            </div>
+            <p class="faint">@Shown.Count facture(s) affichée(s) · Reste à encaisser : @RevenueExporter.Money(Shown.Sum(i => i.Remaining))@(Unreadable > 0 ? $" · {Unreadable} document(s) non lisible(s)" : "")@(Truncated ? " · recherche limitée aux premiers fichiers" : "")</p>
+            <div class="row-actions wrap">
+                <button class="btn small" @onclick="() => OnRefresh.InvokeAsync()"><Icon Name="refresh" Size="14" />Actualiser</button>
+                <button class="btn small" @onclick="() => OnImport.InvokeAsync()">Importer plusieurs encaissements</button>
+            </div>
+            @foreach (var invoice in Shown)
+            {
+                var data = invoice.Invoice.Data;
+                <div class="batch-row">
+                    <div class="batch-head">
+                        <strong>@data.InvoiceNumber · @Who(invoice)</strong>
+                        <span class="spacer"></span>
+                        <span class="badge @(invoice.State switch { InvoicePaymentState.Unpaid => "warn", InvoicePaymentState.Partial => "info", _ => "ok" })">@(invoice.State switch { InvoicePaymentState.Unpaid => "À encaisser", InvoicePaymentState.Partial => "Partiellement encaissée", _ => "Soldée" })</span>
+                    </div>
+                    <span class="faint">Émise le @(data.IssuedOn?.ToString("dd/MM/yyyy") ?? "date inconnue") · Facturé @RevenueExporter.Money(invoice.Total) · Encaissé @RevenueExporter.Money(invoice.Collected) · Reste @RevenueExporter.Money(invoice.Remaining)</span>
+                    @if (invoice.Overpaid > 0) { <span class="warn">Excédent encaissé : @RevenueExporter.Money(invoice.Overpaid). Vérifiez les paiements dans le livre.</span> }
+                    <div class="row-actions wrap">
+                        <button class="btn small" @onclick="() => Desktop.OpenFile(invoice.Invoice.FilePath)">Voir la facture</button>
+                        @if (invoice.Remaining > 0) { <button class="btn small" @onclick="() => StartPayment(invoice)">Enregistrer un paiement</button> }
+                    </div>
+                    @if (invoice.Payments.Count > 0)
+                    {
+                        <details class="section-fold"><summary>@invoice.Payments.Count paiement(s) enregistré(s)</summary>
+                            @foreach (var p in invoice.Payments) { <p class="faint">@p.ReceivedOn.ToString("dd/MM/yyyy") · @RevenueExporter.Money(p.Amount) · @p.PaymentMethod</p> }
+                        </details>
+                    }
+                </div>
+            }
+            @if (Shown.Count == 0) { <p class="muted">Aucune facture pour ce filtre.</p> }
+        }
+        else
+        {
+            <button class="btn small" @onclick="() => Desktop.OpenFile(paying.Invoice.FilePath)">Voir la facture</button>
+            <label class="field"><span>Date d’encaissement</span><input type="date" max="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="date" /><span class="faint field-hint">Date réelle de réception du paiement.</span></label>
+            <label class="field"><span>Montant encaissé</span><span class="unit-input"><input inputmode="decimal" @bind="amount" /><span class="faint">€</span></span><span class="faint field-hint">Vous pouvez enregistrer une partie du solde.</span></label>
+            <label class="field"><span>Nature</span>
+                <select @bind="nature"><option value="">À choisir</option><option value="Services">Prestation</option><option value="Goods">Marchandises</option><option value="Mixed">Mixte</option></select>
+            </label>
+            @if (nature == "Mixed")
+            {
+                <label class="field"><span>Part marchandises</span><span class="unit-input"><input inputmode="decimal" @bind="goods" /><span class="faint">€</span></span><span class="faint field-hint">Répartition de ce paiement, pas du total de la facture.</span></label>
+            }
+            <label class="field"><span>Mode de règlement</span><select @bind="payment">@foreach (var m in RevenueForm.PaymentMethods) { <option value="@m">@m</option> }</select></label>
+            @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+        }
+    </ChildContent>
+    <Footer>
+        @if (paying is null) { <button class="btn" data-primary @onclick="() => OnClose.InvokeAsync()">Fermer</button> }
+        else
+        {
+            <button class="btn" @onclick="() => paying = null">Retour au suivi</button>
+            <button class="btn primary" @onclick="SavePayment">Enregistrer le paiement</button>
+        }
+    </Footer>
+</Drawer>
+
+@code {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private static readonly (string, int)[] Filters = [("À encaisser", 0), ("Partielles", 1), ("Soldées", 2), ("Toutes", 3)];
+
+    [Parameter, EditorRequired] public IReadOnlyList<InvoiceReceivable> Invoices { get; set; } = [];
+    [Parameter] public int Unreadable { get; set; }
+    [Parameter] public bool Truncated { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public EventCallback OnImport { get; set; }
+    /// <summary>A payment for one invoice: the entry, the invoice total and what was collected before.</summary>
+    [Parameter] public EventCallback<(RevenueEntry Entry, decimal Total, decimal Collected)> OnPayment { get; set; }
+
+    private int filter;
+    private string search = "", amount = "", nature = "", goods = "", payment = "Virement";
+    private DateTime date = DateTime.Today;
+    private string? error;
+    private InvoiceReceivable? paying;
+
+    private static string Who(InvoiceReceivable i) => i.Invoice.Data.ClientName ?? i.Invoice.FolderClient ?? "Client inconnu";
+
+    private IReadOnlyList<InvoiceReceivable> Shown => Invoices.Where(i => filter switch
+    {
+        0 => i.Remaining > 0, 1 => i.State == InvoicePaymentState.Partial, 2 => i.State == InvoicePaymentState.Paid, _ => true
+    }).Where(i => search.Trim().Length == 0 || $"{i.Invoice.Data.InvoiceNumber} {i.Invoice.Data.ClientName} {i.Invoice.FolderClient}".Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
+
+    private void StartPayment(InvoiceReceivable invoice)
+    {
+        paying = invoice; error = null; date = DateTime.Today;
+        amount = invoice.Remaining.ToString("0.00", French);
+        nature = invoice.Invoice.Data.Nature?.ToString() ?? ""; goods = "";
+    }
+
+    private static bool Money(string text, out decimal value)
+    {
+        if (!FilamentPrice.TryParse(text, out value)) return false;
+        value = Math.Round(value, 2, MidpointRounding.AwayFromZero); return true;
+    }
+
+    private async Task SavePayment()
+    {
+        if (paying is not { } invoice) return;
+        var day = DateOnly.FromDateTime(date);
+        if (day > DateOnly.FromDateTime(DateTime.Today)) { error = "Indiquez la date réelle d’encaissement sans date future."; return; }
+        if (!Money(amount, out var value) || value <= 0 || value > invoice.Remaining) { error = "Le montant doit être positif et ne pas dépasser le reste à encaisser."; return; }
+        if (!Enum.TryParse<RevenueNature>(nature, out var kind)) { error = "Choisissez la nature de ce paiement."; return; }
+        decimal goodsPart = kind == RevenueNature.Goods ? value : 0;
+        if (kind == RevenueNature.Mixed && (!Money(goods, out goodsPart) || goodsPart <= 0 || goodsPart >= value)) { error = "La part marchandises doit être positive et inférieure au montant de ce paiement."; return; }
+        var projects = invoice.Payments.Select(p => p.ProjectRef).Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var entry = new RevenueEntry(Guid.NewGuid(), day, "Paiement facture " + invoice.Invoice.Data.InvoiceNumber, value, kind, goodsPart, value - goodsPart, payment, null,
+            invoice.Invoice.Data.ClientName ?? invoice.Invoice.FolderClient, projects.Length == 1 ? projects[0] : null, invoice.Invoice.Data.InvoiceNumber!, invoice.Invoice.RelativePath, DateTimeOffset.UtcNow);
+        paying = null;
+        await OnPayment.InvokeAsync((entry, invoice.Total, invoice.Collected));
+    }
+}
