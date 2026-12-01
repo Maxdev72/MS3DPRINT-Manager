@@ -23,17 +23,17 @@ Légende : ✅ fait et vérifié · 🔶 partiel · ⬜ à faire
 | Centre de notifications : 200 dernières, filtres Toutes / Erreurs / Non lues, tout marquer lu, effacer (confirmé), copier les détails | `NotificationCenterWindow` | `NotificationCenter.razor` | ✅ | test bUnit + essai réel |
 | Panneau latéral modal (focus gardé, Échap, retour du focus) | `MainWindow.SidePanel.cs` | `Drawer.razor` | ✅ | essai réel |
 | Caméras en direct A1/P1 (JPEG) et X1/H2/X2 (RTSP), relance après 15 s sans image | `Printers/VlcCamera.cs`, `PrinterLiveCard` | `CameraFeed`, `camera.js` | ✅ | essai sur A1, H2D, H2S |
-| Visionneuse 3D : STL, OBJ, 3MF avec les lecteurs C# | `Viewer/*` | `MeshPacket`, `viewer.js` (three.js) | 🔶 | affichage vérifié ; mesures, coupe, orientation, plateau, analyse à reprendre au lot 3.7 |
+| Visionneuse 3D : STL, OBJ, 3MF avec les lecteurs C# | `Viewer/*` | `MeshPacket`, `viewer.js` (three.js) | ✅ | voir la page Visionneuse |
 | Fichiers déposés depuis l'Explorateur (vrais chemins) | `FileBrowserView.Drop.cs` | `drop.js`, `IDesktop.FilesDropped`, `FileBrowser` | 🔶 | branché sur l'import ; à essayer à la souris |
 | Glisser des fichiers vers l'Explorateur | `FileBrowserView.DragOut.cs` | `drop.js`, `MainWindow.OnMessage` | 🔶 | code en place, à essayer à la souris |
 | Page dans sa propre fenêtre (Surveillance) | `MainWindow.Monitoring.Window.cs` | `IDesktop.OpenWindow`, routes `fenetre/…` | ✅ | essai réel |
-| Placement des fenêtres gardé | `WindowPlacementStore` | — | ⬜ | |
-| Fermer : réduire ou quitter (zone de notification) | `ConfirmCloseWindow`, `MainWindow.axaml.cs` | — | ⬜ | |
-| Recherche globale Ctrl K | `MainWindow.Search.cs` | champ affiché, inactif | ⬜ | |
-| Historique de navigation (précédent / suivant) | `MainWindow.Navigation.History.cs` | — | ⬜ | |
-| Écran de démarrage, atelier indisponible, assistant de première installation | `SplashWindow`, `WorkspaceUnavailableWindow`, `WorkspaceSetupWindow`, `UseWorkspaceWindow` | — | ⬜ | |
+| Placement des fenêtres gardé | `WindowPlacementStore` | `WindowPlacementFile` (mêmes fichiers) | ✅ | essai |
+| Fermer : réduire ou quitter (zone de notification) | `ConfirmCloseWindow`, `MainWindow.axaml.cs` | `CloseChoice`, `NotifyIcon` | ✅ | essai |
+| Recherche globale Ctrl K | `MainWindow.Search.cs` | `GlobalSearch` | ✅ | essai |
+| Historique de navigation (précédent / suivant) | `MainWindow.Navigation.History.cs` | boutons et Alt+← / Alt+→ | ✅ | |
+| Écran de démarrage, atelier indisponible, assistant de première installation | `SplashWindow`, `WorkspaceUnavailableWindow`, `WorkspaceSetupWindow` | `WorkspaceStartup` | ✅ | atelier indisponible essayé ; pas d’écran de démarrage séparé (la fenêtre s’ouvre directement) |
 | Tableaux triables à tri mémorisé, menus « ⋯ », pagination | `ListToolbar`, `PagedRows`, `MainWindow.Controls.cs` | `.table`, popover `ms3d.popover`, pages de 50 | 🔶 | fait pour Clients ; repris page par page |
-| Champ date, autocomplétion client sans accents | `DateBox`, `ClientPickerWindow` | — | ⬜ | |
+| Champ date, autocomplétion client sans accents | `DateBox`, `ClientPickerWindow` | champ date natif, `ClientSelect`, listes de suggestions | ✅ | |
 
 ## Pages (lot 3)
 
@@ -41,26 +41,26 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 
 | Page | Sources actuelles | Fenêtres associées | État |
 |---|---|---|---|
-| Accueil | `MainWindow.Dashboard.cs` | — | 🔶 lecture seule faite ; actions rapides à vérifier |
-| Recherche | `MainWindow.Search.cs`, `Settings.Search.cs` | — | ⬜ |
-| Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
-| Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
+| Accueil | `MainWindow.Dashboard.cs` | — | ✅ chiffres, à reprendre (ouvre la fiche), aujourd’hui, échéances, fiches à compléter, fichiers récents |
+| Recherche | `MainWindow.Search.cs`, `Settings.Search.cs` | — | ✅ Ctrl K : pages, clients, projets, fichiers (↑ ↓ Entrée Échap) |
+| Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | ✅ (détail ci-dessous) |
+| Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | ✅ (détail ci-dessous) |
 | Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ✅ sauf « Ouvrir » (Explorateur au lieu du dossier dans l'app, avec la page Dossiers) |
 | Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ✅ sauf « Enregistrer un encaissement » (avec Recettes) et le mode serveur |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ✅ (`FilamentPickerWindow` avec Estimations) |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ✅ |
 | Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ✅ (détail ci-dessous) |
-| Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | 🔶 étapes 1 et 2 faites (détail ci-dessous) |
-| Recettes | `MainWindow.Revenues*.cs`, `JournalPointing.cs` | `RevenueEntryWindow`, `RevenueBatchWindow`, `InvoicePaymentWindow`, `InvoiceTrackingWindow`, `InvoicePreviewUi`, `JournalPointingControls`, `ThresholdsWindow` | ⬜ |
-| Achats | `MainWindow.Purchases*.cs` | `PurchaseEntryWindow`, `ExpensePlanWindow`, `ExpensePaymentWindow` | ⬜ |
-| Documents | `MainWindow.Documents.cs`, `DocumentReadingUi` | — | ⬜ |
-| Modèles 3D | `MainWindow.ModelSearch.cs`, `ModelSearch/*` | `DownloadDialog` | ⬜ |
-| Visionneuse 3D | `MainWindow.Viewer.cs`, `Viewer/*` | — | 🔶 affichage |
-| Rendu produit | `MainWindow.Render.cs`, `Rendering/*` | `RenderResultWindow` | ⬜ |
-| Paramètres | `MainWindow.Settings*.cs`, `Presentation.cs`, `Brand.cs` | `RestoreBackupWindow`, `BrandResourcesWindow`, `ChangelogWindow`, `ConfirmRestartWindow`, `ConfirmHistoryWindow` | ⬜ |
-| Corbeille | `MainWindow.Trash.cs` | — | ⬜ |
-| Atelier distant / serveur, migration | `MainWindow.Remote*.cs`, `Migration.cs`, `Remote/*` | — | ⬜ |
-| Mobile (boîtes de réception) | `MainWindow.Mobile.cs` | `MobileInboxWindow`, `MobileRevenueInboxWindow` | ⬜ |
+| Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | ✅ étapes 1 et 2, brouillons multiples, depuis la visionneuse |
+| Recettes | `MainWindow.Revenues*.cs`, `JournalPointing.cs` | `RevenueEntryWindow`, `RevenueBatchWindow`, `InvoicePaymentWindow`, `InvoiceTrackingWindow`, `InvoicePreviewUi`, `JournalPointingControls`, `ThresholdsWindow` | ✅ livre, saisie lue sur facture, correction, annulation, historique, pointage, factures sans recette, suivi et paiements, exports, plafonds, téléphone |
+| Achats | `MainWindow.Purchases*.cs` | `PurchaseEntryWindow`, `ExpensePlanWindow`, `ExpensePaymentWindow` | ✅ registre, justificatifs lus, correction, annulation, historique, pointage, exports, échéanciers, téléphone |
+| Documents | `MainWindow.Documents.cs`, `DocumentReadingUi` | — | ✅ dossiers de l’entreprise ouverts dans l’app (page Dossiers) |
+| Modèles 3D | `MainWindow.ModelSearch.cs`, `ModelSearch/*` | `DownloadDialog` | ✅ choix des sites, recherche ou adresse, navigateur à onglets (profil conservé), téléchargements proposés |
+| Visionneuse 3D | `MainWindow.Viewer.cs`, `Viewer/*` | — | ✅ infos, unités, estimation rapide, faisabilité, affichage, orientation, mesures, coupe, parois ; ⬜ comparaison de deux versions, durée par le trancheur, plateaux 3MF |
+| Rendu produit | `MainWindow.Render.cs`, `Rendering/*` | `RenderResultWindow` | ✅ aperçu Blender à la souris, orientation, matière, ambiance, caméras, rendu final, enregistrement ; ⬜ peinture par zones, dissociation 3MF, planche contact |
+| Paramètres | `MainWindow.Settings*.cs`, `Presentation.cs`, `Brand.cs` | `RestoreBackupWindow`, `BrandResourcesWindow`, `ChangelogWindow`, `ConfirmRestartWindow`, `ConfirmHistoryWindow` | ✅ (sauf surlignage des correspondances de recherche) |
+| Corbeille | `MainWindow.Trash.cs` | — | ✅ |
+| Atelier distant / serveur, migration | `MainWindow.Remote*.cs`, `Migration.cs`, `Remote/*` | — | ✅ mode, connexion, session mémorisée, synchro 10 s des fiches et tâches, migration guidée ; ⬜ clients et projets présents seulement sur le serveur (sans dossier sur ce PC) non listés |
+| Mobile (boîtes de réception) | `MainWindow.Mobile.cs` | `MobileInboxWindow`, `MobileRevenueInboxWindow` | ✅ publication de l’état, import des achats et recettes du téléphone, réglages |
 
 ## Détail — Tâches (`Pages/Tasks.razor`, `Services/Tasks/TaskSheet.cs`)
 
@@ -100,7 +100,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Modifier la fiche (identité, contact principal, adresse, notes) | ✅ | essai |
 | Changer le code : aperçu des dossiers renommés, majuscules, contrôle, confirmation | ✅ | essai |
 | Menu ⋯ : Ouvrir le dossier, Modifier, Changer le code, Renommer, Déplacer, Corbeille (confirmée, Annuler a le focus) | 🔶 | « Ouvrir le dossier » ouvre l'Explorateur (l'actuel ouvre le dossier dans l'app, à reprendre avec la page Dossiers) ; Déplacer relu |
-| « Nouveau projet » depuis la fiche client | ⬜ | avec la page Projets |
+| « Nouveau projet » depuis la fiche client | ✅ | lien vers Projets |
 | Ouvrir un projet depuis la fiche | 🔶 | lien vers la page Projets (encore à reconstruire) |
 | Clients du serveur (mode atelier distant) | ⬜ | avec le lot Atelier distant |
 
@@ -137,7 +137,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Fiche projet : tâches ouvertes (8 premières) et « Gérer les tâches du projet » | ✅ | relu |
 | Fiche projet : estimations liées | ✅ | liste ; chaque devis s'ouvre dans Estimations (`estimations?devis=`) |
 | Fiche projet : « Préparer une estimation » | ✅ | essai : nouveau devis déjà associé au projet |
-| Fiche projet : « Enregistrer un encaissement » | ⬜ | avec Recettes |
+| Fiche projet : « Enregistrer un encaissement » | ✅ | ouvre Recettes avec client, référence et prix du dernier devis |
 | Fiche projet : fichiers à classer (toutes les 10 s, Classer / Ignorer), bilan du projet (estimé, encaissé, reste, achats) | ✅ | bilan vérifié ; classement relu |
 | Fiche projet : fichiers | ✅ | voir le détail des fichiers ci-dessous |
 | Projets du serveur (atelier distant) | ⬜ | avec le lot Atelier distant |
@@ -190,7 +190,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Plein écran de la surveillance (bouton, F11, Échap) | 🔶 | code en place, à essayer |
 | Fenêtre de surveillance séparée | ✅ | essai |
 | Caméras seulement quand une carte est à l'écran | ✅ | les caméras s'arrêtent en quittant la page |
-| Placement de la fenêtre séparée gardé | ⬜ | avec le placement des fenêtres |
+| Placement de la fenêtre séparée gardé | ✅ | surveillance-window.json |
 
 ## Détail — Estimations, étape 1 (`Pages/Estimates.razor`, `Components/Estimates/EstimatePrice.razor`, `Services/Estimates/EstimateForm.cs`)
 
@@ -211,6 +211,6 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Import du fichier du trancheur (poids et durée), bouton ou dépôt sur le formulaire | ✅ | `EstimateFormTests` (plateaux, PLA 1,75 mm, 3MF non tranché) ; dépôt à vérifier à la souris |
 | Tarifs par quantité (1/5/10/20/50, conserver les remises, copier la grille) | ✅ | `QuantityPricingFormTests` + essai |
 | Aide des champs (textes partagés `EstimateHelpTexts`), « Créer un projet » depuis le devis (nom proposé, projet associé) | ✅ | essai |
-| « Réglages de l'atelier » | 🔶 | lien vers Paramètres, page à construire |
-| Plusieurs brouillons dans la liste | ⬜ | un seul brouillon repris aujourd'hui |
+| « Réglages de l'atelier » | ✅ | Paramètres → Atelier |
+| Plusieurs brouillons dans la liste | ✅ | reprendre, supprimer (confirmé) |
 | « Préparer une estimation » depuis la fiche projet, ouverture d'une estimation liée | ✅ | essai |
