@@ -1,0 +1,110 @@
+@using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Core.ModelSearch
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop
+@inject IDesktop Desktop
+@inject FileOpener Opener
+@implements IDisposable
+
+@*
+    « Téléchargement terminé » (DownloadDialog): the 3D files the model browser downloaded, all ticked. Files that arrive while it
+    is open are added. Open them in the slicer (one process), with another application, or store them in a workspace folder.
+*@
+@if (files.Count > 0 && !picking)
+{
+    <Drawer Open="true" OnClose="Close" Title="Téléchargement terminé" Description="@Summary">
+        <ChildContent>
+            @foreach (var file in files)
+            {
+                <label class="check phone-row"><input type="checkbox" @bind="file.Ticked" /><span><strong>@Path.GetFileName(file.Path)</strong><br /><span class="faint">@Size(file.Path)</span></span></label>
+            }
+            <p class="notice-text warn">Vérifiez la licence de chaque modèle avant de l’imprimer pour un client : beaucoup sont réservés à l’usage personnel (CC BY-NC, « non commercial »).</p>
+            <div class="row-actions wrap">
+                <button class="btn small" @onclick="() => picking = true">Ranger dans un projet</button>
+                <button class="btn small" @onclick="OpenOne">Autre application</button>
+                <button class="btn small" @onclick="ShowFolder">Afficher le dossier</button>
+            </div>
+            @if (note is not null) { <p class="muted" role="status">@note</p> }
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="Close">Fermer</button>
+            <button class="btn primary" disabled="@busy" @onclick="OpenInSlicer">Ouvrir dans le slicer</button>
+        </Footer>
+    </Drawer>
+}
+@if (picking)
+{
+    <FolderPicker Root="@root" Start="@root" Title="Ranger les modèles téléchargés" Description="Choisissez le dossier du projet (par exemple 03_CAO_3D)." ConfirmLabel="Ranger ici" OnDone="Store" />
+}
+
+@code {
+    private sealed class Item { public required string Path { get; init; } public bool Ticked { get; set; } = true; }
+
+    private readonly List<Item> files = [];
+    private string root = "";
+    private string? note;
+    private bool busy, picking;
+
+    private string Summary => files.Count == 1 ? "1 fichier prêt à imprimer." : $"{files.Count} fichiers prêts à imprimer.";
+
+    protected override void OnInitialized() => Desktop.ModelsDownloaded += OnDownloaded;
+
+    private void OnDownloaded(IReadOnlyList<string> paths, string? problem) => _ = InvokeAsync(() =>
+    {
+        root = new WorkspaceLocation().Resolve();
+        foreach (var path in paths.Where(p => files.All(f => !string.Equals(f.Path, p, StringComparison.OrdinalIgnoreCase)))) files.Add(new Item { Path = path });
+        if (problem is not null) note = problem;
+        StateHasChanged();
+    });
+
+    private static string Size(string path)
+    {
+        try { var bytes = new FileInfo(path).Length; return bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024):0.#} Mo" : $"{Math.Max(1, bytes / 1024)} Ko"; }
+        catch (IOException) { return "plus dans le tampon"; }
+    }
+
+    private List<string> Ticked() => files.Where(f => f.Ticked).Select(f => f.Path)
+        .Where(p => File.Exists(p) && DownloadBuffer.IsModelFile(p) && !ExecutableFileGuard.IsExecutable(p)).ToList();
+
+    private async Task OpenInSlicer()
+    {
+        var paths = Ticked();
+        if (paths.Count == 0) { note = "Ces fichiers ne sont plus dans le tampon."; return; }
+        busy = true;
+        try { note = await Task.Run(() => SlicerLauncher.TryOpen(paths)) ?? "Ouverture dans le slicer…"; }
+        finally { busy = false; }
+    }
+
+    private async Task OpenOne()
+    {
+        if (Ticked() is not [var first, ..]) { note = "Ces fichiers ne sont plus dans le tampon."; return; }
+        await Opener.Open(first);
+    }
+
+    private void ShowFolder()
+    {
+        if (files.FirstOrDefault() is { } first && Path.GetDirectoryName(first.Path) is { } folder) Desktop.OpenFolder(folder);
+    }
+
+    /// <summary>Moves the ticked files out of the buffer into a folder of the workspace: what is kept there is no longer cleaned up.</summary>
+    private void Store(string? folder)
+    {
+        picking = false;
+        if (string.IsNullOrWhiteSpace(folder)) return;
+        try
+        {
+            var moved = DownloadBuffer.MoveModels(Ticked(), folder);
+            files.RemoveAll(f => !File.Exists(f.Path));
+            note = moved.Count + (moved.Count > 1 ? " fichiers rangés dans « " : " fichier rangé dans « ") + Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) + " ».";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { note = "Impossible de ranger ces fichiers : " + e.Message; }
+    }
+
+    private void Close()
+    {
+        Desktop.ReleaseDownloads(files.Select(f => f.Path).ToArray());
+        files.Clear(); note = null;
+    }
+
+    public void Dispose() => Desktop.ModelsDownloaded -= OnDownloaded;
+}

@@ -18,6 +18,7 @@ public static class Navigation
             new("Imprimantes", "imprimantes", "printer"),
             new("Surveillance", "surveillance", "camera"),
             new("Filaments", "filaments", "spool"),
+            new("Modèles 3D", "modeles", "search"),
             new("Rendu produit", "rendu", "cube"),
             new("Estimations", "estimations", "calc"),
         ],

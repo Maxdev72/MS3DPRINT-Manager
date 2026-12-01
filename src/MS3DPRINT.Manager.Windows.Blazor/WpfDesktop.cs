@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 using MS3DPRINT.Manager.Ui.Platform;
@@ -31,6 +32,45 @@ internal sealed class WpfDesktop : IDesktop
         // Only an existing folder, given as one argument: never a command line built from text.
         if (!System.IO.Directory.Exists(path)) return;
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { path }, UseShellExecute = false });
+    }
+
+    public event Action<IReadOnlyList<string>, string?>? ModelsDownloaded;
+    private ModelBrowserWindow? _browser;
+    private Core.ModelSearch.DownloadBuffer? _buffer;
+    private static readonly TimeSpan BufferKeeps = TimeSpan.FromDays(2);
+    private const long BufferMaxBytes = 1L * 1024 * 1024 * 1024;
+
+    public void OpenModelBrowser(IReadOnlyList<(string Title, string Url)> pages)
+    {
+        if (_buffer is null)
+        {
+            try
+            {
+                _buffer = new Core.ModelSearch.DownloadBuffer(Core.ModelSearch.DownloadBuffer.DefaultFolder);
+                _buffer.FileReady += file => Application.Current.Dispatcher.BeginInvoke(() => ModelsDownloaded?.Invoke([file.Path], null));
+                _buffer.BatchReady += batch => Application.Current.Dispatcher.BeginInvoke(() => ModelsDownloaded?.Invoke(batch.Files.Select(f => f.Path).ToArray(), batch.Problem));
+                _buffer.StartWatching();
+                _ = Task.Run(() => { try { _buffer.Maintain(BufferKeeps, BufferMaxBytes); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } });
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { MS3DPRINT.Manager.Desktop.ErrorLog.Write(e); }
+        }
+        if (_browser is null)
+        {
+            _browser = new ModelBrowserWindow(_buffer?.Folder ?? Core.ModelSearch.DownloadBuffer.DefaultFolder);
+            _browser.Closed += (_, _) => _browser = null;
+            _browser.Show();
+        }
+        _browser.Open(pages);
+    }
+
+    public void ReleaseDownloads(IReadOnlyList<string> paths)
+    {
+        if (_buffer is not { } buffer) return;
+        _ = Task.Run(() =>
+        {
+            try { buffer.ReleaseOffered(paths); buffer.Maintain(BufferKeeps, BufferMaxBytes); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        });
     }
 
     public void Quit() => Application.Current.MainWindow?.Close();

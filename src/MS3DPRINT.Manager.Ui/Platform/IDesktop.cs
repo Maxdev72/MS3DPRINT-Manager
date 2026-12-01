@@ -38,6 +38,15 @@ public interface IDesktop
     /// <summary>Shows a folder in the Windows Explorer.</summary>
     void OpenFolder(string path);
 
+    /// <summary>Opens the 3D-model search browser with one tab per page (a site already open is reused).</summary>
+    void OpenModelBrowser(IReadOnlyList<(string Title, string Url)> pages);
+
+    /// <summary>3D files the model browser finished downloading (a ZIP's models included), and a problem to tell, if any.</summary>
+    event Action<IReadOnlyList<string>, string?>? ModelsDownloaded;
+
+    /// <summary>The downloaded files are no longer on show: the buffer may clean them up later.</summary>
+    void ReleaseDownloads(IReadOnlyList<string> paths);
+
     /// <summary>Closes the application normally, as with the window's cross.</summary>
     void Quit();
 }

@@ -467,3 +467,9 @@ tr.cancelled td.actions-col { text-decoration: none; }
 td.actions-col.nowrap { white-space: nowrap; } td.actions-col.nowrap .ibtn { display: inline-flex; vertical-align: middle; }
 .plan-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; } .plan-card > summary { flex-direction: column; align-items: flex-start; gap: 2px; } .term { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); } .term > span { flex: 1; min-width: 220px; }
 .phone-row { align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.model-search { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
+.search-box.big { flex: 1; height: 44px; }
+.site-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.site-chip { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-size: 13px; }
+.site-chip.on { border-color: var(--accent); }
+.site-chip input { accent-color: var(--accent); margin-top: 3px; }

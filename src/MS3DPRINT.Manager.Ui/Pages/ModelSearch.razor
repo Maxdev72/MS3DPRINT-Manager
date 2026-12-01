@@ -1,0 +1,85 @@
+@page "/modeles"
+@using System.Text.Json
+@using MS3DPRINT.Manager.Core.ModelSearch
+@using MS3DPRINT.Manager.Core.Storage
+@inject IDesktop Desktop
+
+@*
+    Modèles 3D (ModelBrowserView): one box for a search or an address, the sites to search. A keyword opens one tab per ticked site
+    in the model browser, an address opens it; the finished 3D downloads are offered here, whatever page is shown.
+*@
+<div class="page">
+    <header class="page-head">
+        <h1>Modèles 3D</h1>
+        <span class="faint">Cherchez un modèle sur plusieurs sites à la fois. Les fichiers téléchargés vous sont proposés pour le slicer ou un projet.</span>
+    </header>
+    <div class="model-search">
+        <label class="search-box big"><Icon Name="search" Size="17" />
+            <input type="search" placeholder="Ex. support de bobine, boîte à vis, ou une adresse https://…" aria-label="Recherche ou adresse" @bind="query" @bind:event="oninput" @onkeydown="Key" autofocus />
+        </label>
+        <button class="btn primary" disabled="@(query.Trim().Length == 0)" @onclick="Search">Rechercher</button>
+    </div>
+    @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+    <div class="row-actions wrap">
+        <span class="faint">@selected.Count site@(selected.Count > 1 ? "s" : "") coché@(selected.Count > 1 ? "s" : "")</span>
+        <button class="btn small" @onclick="() => All(true)">Tout cocher</button>
+        <button class="btn small" @onclick="() => All(false)">Tout décocher</button>
+    </div>
+    @foreach (var group in ModelSearchSite.Defaults.GroupBy(s => s.Category))
+    {
+        <h3 class="settings-group">@group.Key</h3>
+        <div class="site-chips">
+            @foreach (var site in group)
+            {
+                <label class="site-chip @(selected.Contains(site.Name) ? "on" : "")" title="@site.Note">
+                    <input type="checkbox" checked="@selected.Contains(site.Name)" @onchange="e => Toggle(site.Name, e.Value is true)" />
+                    <span><strong>@site.Name</strong><br /><span class="faint">@site.Note</span></span>
+                </label>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private static string SelectionFile => Path.Combine(ApplicationPaths.DataDirectory, "model-search-sites.json");
+
+    private string query = "";
+    private string? error;
+    private HashSet<string> selected = [];
+
+    protected override void OnInitialized()
+    {
+        try
+        {
+            var names = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(SelectionFile)) ?? [];
+            selected = names.Where(n => ModelSearchSite.Defaults.Any(s => s.Name == n)).ToHashSet();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        if (selected.Count == 0) selected = ModelSearchSite.Defaults.Where(s => s.Enabled).Select(s => s.Name).ToHashSet();
+    }
+
+    private void Toggle(string name, bool on) { if (on) selected.Add(name); else selected.Remove(name); Save(); }
+
+    private void All(bool on) { selected = on ? ModelSearchSite.Defaults.Select(s => s.Name).ToHashSet() : []; Save(); }
+
+    private void Save()
+    {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(SelectionFile)!); AtomicFile.WriteAllText(SelectionFile, JsonSerializer.Serialize(selected.Order().ToList())); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the choice just is not remembered
+    }
+
+    private void Key(KeyboardEventArgs e) { if (e.Key == "Enter") Search(); }
+
+    /// <summary>An address opens that page; words search every ticked site, one tab each.</summary>
+    private void Search()
+    {
+        error = null;
+        var text = query.Trim();
+        if (text.Length == 0) return;
+        if (ModelSearchUrlBuilder.TryParseAddress(text) is { } address) { Desktop.OpenModelBrowser([(address.Host, address.AbsoluteUri)]); return; }
+        var pages = ModelSearchSite.Defaults.Where(s => selected.Contains(s.Name))
+            .Select(s => (s.Name, Url: ModelSearchUrlBuilder.Build(s, text)?.AbsoluteUri)).Where(p => p.Url is not null).Select(p => (p.Name, p.Url!)).ToArray();
+        if (pages.Length == 0) { error = "Cochez au moins un site."; return; }
+        Desktop.OpenModelBrowser(pages);
+    }
+}

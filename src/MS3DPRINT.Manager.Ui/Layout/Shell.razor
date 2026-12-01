@@ -32,6 +32,7 @@ else
         }
         <div class="nav-group nav-footer">
             <UpdateWatcher />
+            <MS3DPRINT.Manager.Ui.Components.Models.DownloadsPanel />
             @foreach (var entry in Navigation.Footer)
             {
                 <NavLink class="nav" ActiveClass="on" href="@entry.Route"><Icon Name="@entry.Icon" /><span>@entry.Label</span></NavLink>

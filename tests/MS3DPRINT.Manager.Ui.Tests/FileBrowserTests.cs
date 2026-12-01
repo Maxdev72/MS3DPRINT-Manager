@@ -11,6 +11,9 @@ public sealed class FileBrowserTests : BunitContext, IDisposable
     {
         public IReadOnlyList<string> Picked { get; set; } = [];
         public event Action<string, IReadOnlyList<string>>? FilesDropped { add { } remove { } }
+        public event Action<IReadOnlyList<string>, string?>? ModelsDownloaded { add { } remove { } }
+        public void OpenModelBrowser(IReadOnlyList<(string Title, string Url)> pages) { }
+        public void ReleaseDownloads(IReadOnlyList<string> paths) { }
         public event Action? Activated { add { } remove { } }
         public event Action<string>? PageRequested { add { } remove { } }
         public Task<string?> PickFile(string title, string filter) => Task.FromResult<string?>(null);
