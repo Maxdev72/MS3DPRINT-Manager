@@ -1,0 +1,73 @@
+@* A destination folder inside the workspace, never above it nor inside the folder being moved (FolderPickerWindow). *@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" Title="@Title" Description="@Description">
+    <ChildContent>
+        <span class="faint">Dossier choisi</span>
+        <strong class="path">@current</strong>
+        <div>
+            <button class="btn small" disabled="@Same(current, root)" @onclick="Up"><Icon Name="back" Size="14" />Dossier parent</button>
+        </div>
+        <div class="folder-list" role="list">
+            @if (folders.Count == 0)
+            {
+                <p class="empty list-empty">@(readError ?? "Aucun sous-dossier.")</p>
+            }
+            @foreach (var folder in folders)
+            {
+                <button role="listitem" class="pop-item" @onclick="() => Load(folder)"><Icon Name="folder" Size="15" /><span>@Path.GetFileName(folder)</span><Icon Name="chevron-right" Size="14" /></button>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" @onclick="() => OnDone.InvokeAsync(current)">@ConfirmLabel</button>
+    </Footer>
+</Drawer>
+
+@code {
+    [Parameter, EditorRequired] public string Root { get; set; } = "";
+    [Parameter, EditorRequired] public string Start { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    /// <summary>The folder being moved: neither it nor anything inside it can be chosen.</summary>
+    [Parameter] public string? Excluded { get; set; }
+    [Parameter] public string ConfirmLabel { get; set; } = "Déplacer ici";
+    [Parameter] public EventCallback<string?> OnDone { get; set; }
+
+    private string root = "", current = "";
+    private string? excluded, readError;
+    private IReadOnlyList<string> folders = [];
+
+    private static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private bool Inside(string path) => Same(Full(path), root) || Full(path).StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    private bool IsExcluded(string path) => excluded is not null && (Same(path, excluded) || path.StartsWith(excluded + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnInitialized()
+    {
+        root = Full(Root);
+        excluded = Excluded is null ? null : Full(Excluded);
+        Load(Inside(Start) ? Full(Start) : root);
+    }
+
+    private void Up()
+    {
+        if (Path.GetDirectoryName(current) is { } parent && Inside(parent)) Load(parent);
+    }
+
+    private void Load(string folder)
+    {
+        current = folder;
+        readError = null;
+        try
+        {
+            folders = Directory.EnumerateDirectories(folder)
+                .Where(path => !Path.GetFileName(path).StartsWith('.') && !IsExcluded(Full(path)))
+                .Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            folders = [];
+            readError = "Dossier illisible : " + exception.Message;
+        }
+    }
+}

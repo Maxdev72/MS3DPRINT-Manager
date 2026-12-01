@@ -19,6 +19,9 @@ public interface IDesktop
     /// <summary>Another start of the application asks for a page (a notification left in Windows opens Surveillance).</summary>
     event Action<string>? PageRequested;
 
+    /// <summary>Shows a folder in the Windows Explorer.</summary>
+    void OpenFolder(string path);
+
     /// <summary>Closes the application normally, as with the window's cross.</summary>
     void Quit();
 }

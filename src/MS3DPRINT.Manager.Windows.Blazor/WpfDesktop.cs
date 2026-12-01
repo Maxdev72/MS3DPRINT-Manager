@@ -26,6 +26,13 @@ internal sealed class WpfDesktop : IDesktop
         PageRequested?.Invoke(path);
     });
 
+    public void OpenFolder(string path)
+    {
+        // Only an existing folder, given as one argument: never a command line built from text.
+        if (!System.IO.Directory.Exists(path)) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { path }, UseShellExecute = false });
+    }
+
     public void Quit() => Application.Current.MainWindow?.Close();
 
     public void Dropped(string zone, IReadOnlyList<string> paths) => FilesDropped?.Invoke(zone, paths);

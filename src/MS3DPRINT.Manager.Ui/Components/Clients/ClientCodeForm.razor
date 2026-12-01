@@ -1,0 +1,73 @@
+@using MS3DPRINT.Manager.Core.Workspace
+
+@*
+    New client code (ChangeClientCodeWindow): as it is typed, exactly which project folders, fiches and estimates will follow.
+    Nothing changes here: the page applies the plan only once confirmed.
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="@("Changer le code de " + ClientName)"
+        Description="@($"Code actuel : {OldCode}. Le code commence les références de ses projets : le changer renomme leurs dossiers.")">
+    <ChildContent>
+        <label class="field"><span>Nouveau code</span>
+            <input class="num" maxlength="6" placeholder="ex. FA" value="@typed" @oninput="Typed" autofocus aria-describedby="code-hint" />
+            <span id="code-hint" class="faint">De 1 à 6 lettres ou chiffres, sans espace ni accent.</span>
+        </label>
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+        @if (plan is not null)
+        {
+            <pre class="plan" aria-live="polite">@Describe(plan)</pre>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary disabled="@(plan is null)" @onclick="() => OnDone.InvokeAsync(plan)">Changer le code</button>
+    </Footer>
+</Drawer>
+
+@code {
+    private const int MaxListedProjects = 8;
+
+    [Parameter, EditorRequired] public string ClientName { get; set; } = "";
+    [Parameter, EditorRequired] public string OldCode { get; set; } = "";
+    [Parameter, EditorRequired] public string Suggestion { get; set; } = "";
+    [Parameter, EditorRequired] public Func<string, ClientCodeChangePlan> Plan { get; set; } = default!;
+    [Parameter] public EventCallback<ClientCodeChangePlan?> OnDone { get; set; }
+
+    private string typed = "";
+    private string? error;
+    private ClientCodeChangePlan? plan;
+
+    protected override void OnInitialized() { typed = Suggestion; Refresh(); }
+
+    private void Typed(ChangeEventArgs e) { typed = ((e.Value as string) ?? "").ToUpperInvariant(); Refresh(); }
+
+    private void Refresh()
+    {
+        try { plan = Plan(typed.Trim()); error = null; }
+        catch (ArgumentException exception)
+        {
+            plan = null;
+            error = string.IsNullOrWhiteSpace(typed) ? null : exception.Message;
+        }
+    }
+
+    /// <summary>Same wording as ChangeClientCodeWindow.Describe.</summary>
+    public static string Describe(ClientCodeChangePlan plan)
+    {
+        var lines = new List<string>();
+        if (plan.Projects.Count == 0) lines.Add("Aucun dossier de projet à renommer : seul le code du client change.");
+        else
+        {
+            lines.Add(plan.Projects.Count == 1 ? "1 dossier de projet sera renommé :" : $"{plan.Projects.Count} dossiers de projet seront renommés :");
+            foreach (var rename in plan.Projects.Take(MaxListedProjects)) lines.Add($"   {rename.OldFolderName}  →  {rename.NewFolderName}");
+            if (plan.Projects.Count > MaxListedProjects) lines.Add($"   … et {plan.Projects.Count - MaxListedProjects} autres");
+            var estimates = plan.Projects.Sum(rename => rename.EstimateCount);
+            if (estimates > 0) lines.Add(estimates == 1 ? "1 estimation liée sera mise à jour." : $"{estimates} estimations liées seront mises à jour.");
+        }
+        if (plan.Skipped.Count > 0) lines.Add($"{plan.Skipped.Count} dossier(s) dont la référence ne commence pas par {plan.OldCode} restent tels quels.");
+        lines.Add("Les fichiers à l’intérieur des projets ne sont pas renommés.");
+        return string.Join(Environment.NewLine, lines);
+    }
+}

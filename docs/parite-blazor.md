@@ -32,7 +32,7 @@ Légende : ✅ fait et vérifié · 🔶 partiel · ⬜ à faire
 | Recherche globale Ctrl K | `MainWindow.Search.cs` | champ affiché, inactif | ⬜ | |
 | Historique de navigation (précédent / suivant) | `MainWindow.Navigation.History.cs` | — | ⬜ | |
 | Écran de démarrage, atelier indisponible, assistant de première installation | `SplashWindow`, `WorkspaceUnavailableWindow`, `WorkspaceSetupWindow`, `UseWorkspaceWindow` | — | ⬜ | |
-| Tableaux triables à tri mémorisé, menus « ⋯ », pagination | `ListToolbar`, `PagedRows`, `MainWindow.Controls.cs` | — | ⬜ | |
+| Tableaux triables à tri mémorisé, menus « ⋯ », pagination | `ListToolbar`, `PagedRows`, `MainWindow.Controls.cs` | `.table`, popover `ms3d.popover`, pages de 50 | 🔶 | fait pour Clients ; repris page par page |
 | Champ date, autocomplétion client sans accents | `DateBox`, `ClientPickerWindow` | — | ⬜ | |
 
 ## Pages (lot 3)
@@ -44,7 +44,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Accueil | `MainWindow.Dashboard.cs` | — | 🔶 lecture seule faite ; actions rapides à vérifier |
 | Recherche | `MainWindow.Search.cs`, `Settings.Search.cs` | — | ⬜ |
 | Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
-| Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | ⬜ |
+| Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
 | Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ⬜ |
 | Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ⬜ |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ⬜ |
@@ -85,3 +85,21 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Ouverture filtrée sur un projet (`taches?projet=…`) | ✅ | relu |
 | Raccourcis N, Ctrl+F, Échap | ✅ | essai Échap |
 | Erreur de lecture : message et « Réessayer » | ✅ | relu |
+
+## Détail — Clients (`Pages/Clients.razor`, `Components/Clients/*`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Liste : nom + moyen de contact (e-mail, portable, téléphone), code, type, nombre de projets (« Aucun projet » discret) | ✅ | essai atelier de test |
+| Filtres Tous / Professionnels / Particuliers / À compléter, recherche nom ou code | ✅ | essai |
+| Tri par colonne, gardé pendant la session ; pages de 50 | ✅ | essai tri |
+| États vide / aucun résultat (« Effacer les filtres ») / erreur de lecture (« Réessayer ») | ✅ | relu |
+| Nouveau client : professionnel ou particulier, suggestions entreprise et adresse (annuaires publics, après 3 caractères), code attribué affiché, contrôles | ✅ | `ClientFormTests` + essai (particulier) |
+| Compléter la fiche d'un client historique | ✅ | relu |
+| Fiche client : identité, portable, téléphone, e-mail, adresse, notes, projets avec statut et échéance | ✅ | essai |
+| Modifier la fiche (identité, contact principal, adresse, notes) | ✅ | essai |
+| Changer le code : aperçu des dossiers renommés, majuscules, contrôle, confirmation | ✅ | essai |
+| Menu ⋯ : Ouvrir le dossier, Modifier, Changer le code, Renommer, Déplacer, Corbeille (confirmée, Annuler a le focus) | 🔶 | « Ouvrir le dossier » ouvre l'Explorateur (l'actuel ouvre le dossier dans l'app, à reprendre avec la page Dossiers) ; Déplacer relu |
+| « Nouveau projet » depuis la fiche client | ⬜ | avec la page Projets |
+| Ouvrir un projet depuis la fiche | 🔶 | lien vers la page Projets (encore à reconstruire) |
+| Clients du serveur (mode atelier distant) | ⬜ | avec le lot Atelier distant |

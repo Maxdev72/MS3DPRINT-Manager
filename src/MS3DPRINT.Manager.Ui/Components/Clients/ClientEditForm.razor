@@ -1,0 +1,82 @@
+@using MS3DPRINT.Manager.Core.Clients
+
+@* The client sheet (EditClientWindow): identity, main contact, address and internal notes. *@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="@Heading" Description="@("Code client : " + Profile.ClientCode)">
+    <ChildContent>
+        <h3 class="form-section">Identité</h3>
+        @if (Profile.Kind == ClientKind.Professional)
+        {
+            <div class="form-row">
+                <label class="field"><span>Raison sociale</span><input @bind="v.CompanyName" autofocus /></label>
+                <label class="field"><span>SIRET</span><input @bind="v.Siret" /></label>
+            </div>
+        }
+        else
+        {
+            <div class="form-row">
+                <label class="field"><span>Prénom</span><input @bind="v.FirstName" autofocus /></label>
+                <label class="field"><span>Nom</span><input @bind="v.LastName" /></label>
+            </div>
+        }
+        <h3 class="form-section">Contact principal</h3>
+        <div class="form-row">
+            <label class="field"><span>Prénom du contact</span><input @bind="v.ContactFirstName" /></label>
+            <label class="field"><span>Nom du contact</span><input @bind="v.ContactLastName" /></label>
+        </div>
+        <label class="field"><span>Fonction</span><input @bind="v.ContactRole" /></label>
+        <div class="form-row">
+            <label class="field"><span>Portable</span><input type="tel" placeholder="ex. 06 12 34 56 78" @bind="v.ContactMobile" /></label>
+            <label class="field"><span>Téléphone fixe</span><input type="tel" @bind="v.ContactPhone" /></label>
+        </div>
+        <label class="field"><span>E-mail</span><input type="email" @bind="v.ContactEmail" /></label>
+        <h3 class="form-section">Adresse</h3>
+        <label class="field"><span class="sr-only">Adresse</span><textarea placeholder="Adresse" @bind="v.Address"></textarea></label>
+        <h3 class="form-section">Notes internes</h3>
+        <label class="field"><span class="sr-only">Notes internes</span><textarea placeholder="Notes internes" @bind="v.Notes"></textarea></label>
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="() => OnDone.InvokeAsync(v.Normalized())">Enregistrer</button>
+    </Footer>
+</Drawer>
+
+@code {
+    public sealed class Values
+    {
+        public string? Address { get; set; }
+        public string? Notes { get; set; }
+        public string? CompanyName { get; set; }
+        public string? Siret { get; set; }
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
+        public string? ContactFirstName { get; set; }
+        public string? ContactLastName { get; set; }
+        public string? ContactRole { get; set; }
+        public string? ContactPhone { get; set; }
+        public string? ContactEmail { get; set; }
+        public string? ContactMobile { get; set; }
+
+        private static string? N(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        public Values Normalized() => new()
+        {
+            Address = N(Address), Notes = N(Notes), CompanyName = N(CompanyName), Siret = N(Siret), FirstName = N(FirstName), LastName = N(LastName),
+            ContactFirstName = N(ContactFirstName), ContactLastName = N(ContactLastName), ContactRole = N(ContactRole),
+            ContactPhone = N(ContactPhone), ContactEmail = N(ContactEmail), ContactMobile = N(ContactMobile)
+        };
+    }
+
+    [Parameter, EditorRequired] public ClientProfile Profile { get; set; } = default!;
+    [Parameter] public EventCallback<Values?> OnDone { get; set; }
+
+    private Values v = new();
+
+    private string Heading => Profile.Kind == ClientKind.Professional ? Profile.CompanyName ?? Profile.FolderName : string.Join(" ", new[] { Profile.FirstName, Profile.LastName });
+
+    protected override void OnInitialized() => v = new Values
+    {
+        Address = Profile.Address, Notes = Profile.Notes, CompanyName = Profile.CompanyName, Siret = Profile.Siret, FirstName = Profile.FirstName, LastName = Profile.LastName,
+        ContactFirstName = Profile.PrimaryContact.FirstName, ContactLastName = Profile.PrimaryContact.LastName, ContactRole = Profile.PrimaryContact.Role,
+        ContactPhone = Profile.PrimaryContact.Phone, ContactEmail = Profile.PrimaryContact.Email, ContactMobile = Profile.PrimaryContact.Mobile
+    };
+}

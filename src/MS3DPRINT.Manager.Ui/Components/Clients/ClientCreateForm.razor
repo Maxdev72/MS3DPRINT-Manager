@@ -1,0 +1,198 @@
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Core.Naming
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Clients
+@implements IDisposable
+
+@*
+    New client, or the missing sheet of a historic client (CreateClientWindow): professional or individual, company and
+    address suggestions from the public directories (typed text only, after 3 characters), the code shown as it will be given.
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true"
+        Title="@(Existing is null ? "Nouveau client" : "Compléter la fiche client")"
+        Description="@(Existing is null ? "Un code client est attribué automatiquement à la création." : "Le dossier et les fichiers existants sont conservés.")">
+    <ChildContent>
+        <div class="field">
+            <span>Type de client</span>
+            <div class="segmented" role="radiogroup" aria-label="Type de client">
+                <button role="radio" aria-checked="@((!individual).ToString().ToLowerInvariant())" class="@(!individual ? "on" : "")" @onclick="() => SetKind(false)">Professionnel</button>
+                <button role="radio" aria-checked="@individual.ToString().ToLowerInvariant()" class="@(individual ? "on" : "")" @onclick="() => SetKind(true)">Particulier</button>
+            </div>
+        </div>
+        @if (!individual)
+        {
+            <label class="field"><span>Nom de l’entreprise</span>
+                <input placeholder="Tapez pour rechercher l’entreprise" @bind="name" @bind:event="oninput" @bind:after="NameChanged" autofocus />
+            </label>
+            @if (companies.Count > 0)
+            {
+                <div class="suggestions" role="listbox" aria-label="Entreprises trouvées">
+                    @foreach (var company in companies)
+                    {
+                        <button role="option" class="suggestion" @onclick="() => Apply(company)">
+                            <strong>@company.Name</strong>
+                            <span class="faint">@string.Join(" · ", new[] { company.Siret, company.Address }.Where(v => !string.IsNullOrWhiteSpace(v)))</span>
+                        </button>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            <div class="form-row">
+                <label class="field"><span>Prénom</span><input placeholder="Prénom" @bind="firstName" @bind:event="oninput" autofocus /></label>
+                <label class="field"><span>Nom</span><input placeholder="Nom" @bind="lastName" @bind:event="oninput" /></label>
+            </div>
+        }
+        <p class="faint code-preview">@CodePreview</p>
+        @if (!individual)
+        {
+            <label class="field"><span>SIRET (optionnel)</span><input placeholder="14 chiffres" @bind="siret" /></label>
+        }
+        <div class="form-row">
+            <label class="field"><span>E-mail</span><input type="email" placeholder="ex. contact@exemple.fr" @bind="email" /></label>
+            <label class="field"><span>Portable</span><input type="tel" placeholder="ex. 06 12 34 56 78" @bind="mobile" /></label>
+        </div>
+        <label class="field"><span>Adresse</span>
+            <input placeholder="Tapez pour rechercher l’adresse" @bind="address" @bind:event="oninput" @bind:after="AddressChanged" />
+        </label>
+        @if (addresses.Count > 0)
+        {
+            <div class="suggestions" role="listbox" aria-label="Adresses trouvées">
+                @foreach (var found in addresses)
+                {
+                    <button role="option" class="suggestion" @onclick="() => Apply(found)">@found.Label</button>
+                }
+            </div>
+        }
+        @if (lookupDown)
+        {
+            <p class="faint" role="status">Suggestions indisponibles (connexion ?). La saisie manuelle reste possible.</p>
+        }
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Submit">@(Existing is null ? "Créer le client" : "Enregistrer la fiche")</button>
+    </Footer>
+</Drawer>
+
+@code {
+    public sealed record Draft(bool Individual, string Name, string FirstName, string LastName, string? Siret, string? Email, string? Mobile, string? Address);
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private const int SuggestionDelayMs = 350;
+
+    /// <summary>A historic client without sheet: its name and code are kept.</summary>
+    [Parameter] public ClientSummary? Existing { get; set; }
+    [Parameter] public IReadOnlyList<string> UsedCodes { get; set; } = [];
+    [Parameter] public IClientLookup? Lookup { get; set; }
+    /// <summary>The filled sheet, or null when cancelled.</summary>
+    [Parameter] public EventCallback<Draft?> OnDone { get; set; }
+
+    private IClientLookup Directory => Lookup ??= new PublicClientLookup(Http);
+    private bool individual, lookupDown;
+    private string name = "", firstName = "", lastName = "", siret = "", email = "", mobile = "", address = "";
+    private string? error, knownName, knownAddress;
+    private IReadOnlyList<CompanySuggestion> companies = [];
+    private IReadOnlyList<AddressSuggestion> addresses = [];
+    private CancellationTokenSource? companySearch, addressSearch;
+
+    protected override void OnInitialized()
+    {
+        if (Existing is null) return;
+        name = Existing.Title();
+        knownName = name;
+    }
+
+    private string CodePreview
+    {
+        get
+        {
+            if (Existing is not null) return "Code client : " + Existing.ClientCode;
+            var code = ClientCodeSuggester.SuggestUnique(individual ? $"{firstName} {lastName}" : name, UsedCodes);
+            return code.Length == 0 ? "Code client : attribué dès que le nom est saisi" : "Code client attribué : " + code;
+        }
+    }
+
+    private void SetKind(bool value)
+    {
+        individual = value;
+        error = null;
+        companySearch?.Cancel(); addressSearch?.Cancel();
+        companies = []; addresses = [];
+    }
+
+    private async Task NameChanged()
+    {
+        companySearch?.Cancel();
+        if (individual || name.Trim() == knownName) { companies = []; return; }
+        var search = companySearch = new CancellationTokenSource();
+        companies = await Search(name.Trim(), search, Directory.SearchCompaniesAsync) ?? companies;
+    }
+
+    private async Task AddressChanged()
+    {
+        addressSearch?.Cancel();
+        if (address.Trim() == knownAddress) { addresses = []; return; }
+        var search = addressSearch = new CancellationTokenSource();
+        addresses = await Search(address.Trim(), search, Directory.SearchAddressesAsync) ?? addresses;
+    }
+
+    /// <returns>The suggestions, an empty list, or null when a newer search replaced this one.</returns>
+    private async Task<IReadOnlyList<T>?> Search<T>(string query, CancellationTokenSource cancellation, Func<string, CancellationToken, Task<IReadOnlyList<T>>> search)
+    {
+        if (query.Length < 3) return [];
+        try
+        {
+            await Task.Delay(SuggestionDelayMs, cancellation.Token);
+            var results = await search(query, cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            lookupDown = false;
+            return results;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return null; }
+        catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            lookupDown = true;
+            return [];
+        }
+    }
+
+    private void Apply(CompanySuggestion company)
+    {
+        companySearch?.Cancel(); addressSearch?.Cancel();
+        name = company.Name; knownName = company.Name.Trim();
+        siret = company.Siret ?? "";
+        if (!string.IsNullOrWhiteSpace(company.Address)) { address = company.Address; knownAddress = company.Address.Trim(); }
+        companies = []; addresses = [];
+        lookupDown = false;
+    }
+
+    private void Apply(AddressSuggestion found)
+    {
+        addressSearch?.Cancel();
+        address = found.Label; knownAddress = found.Label.Trim();
+        addresses = [];
+    }
+
+    private static string? Optional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private async Task Submit()
+    {
+        var ok = individual
+            ? NameNormalizer.Normalize(firstName).Length > 0 && NameNormalizer.Normalize(lastName).Length > 0
+            : NameNormalizer.Normalize(name).Length > 0;
+        if (!ok)
+        {
+            error = individual ? "Renseignez le prénom et le nom du client." : "Renseignez le nom de l’entreprise.";
+            return;
+        }
+        await OnDone.InvokeAsync(new Draft(individual, name.Trim(), firstName.Trim(), lastName.Trim(), individual ? null : Optional(siret), Optional(email), Optional(mobile), Optional(address)));
+    }
+
+    public void Dispose() { companySearch?.Cancel(); addressSearch?.Cancel(); }
+}

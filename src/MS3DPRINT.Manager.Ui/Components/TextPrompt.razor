@@ -1,0 +1,33 @@
+@* One name to type (TextPromptWindow): rename a client, a project, a collection… *@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="@Title" Description="@Detail">
+    <ChildContent>
+        <label class="field"><span>@Label</span><input @bind="value" @bind:event="oninput" autofocus /></label>
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">Enregistrer</button>
+    </Footer>
+</Drawer>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Detail { get; set; }
+    [Parameter] public string Label { get; set; } = "Nom";
+    [Parameter] public string Initial { get; set; } = "";
+    [Parameter] public EventCallback<string?> OnDone { get; set; }
+
+    private string value = "";
+    private string? error;
+
+    protected override void OnInitialized() => value = Initial;
+
+    private Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(value)) { error = "Le nom ne peut pas être vide."; return Task.CompletedTask; }
+        return OnDone.InvokeAsync(value.Trim());
+    }
+}

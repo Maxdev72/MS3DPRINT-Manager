@@ -1,0 +1,470 @@
+@page "/clients"
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Core.Naming
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Ui.Components.Clients
+@inject IJSRuntime JS
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@inject NavigationManager Nav
+
+@* Clients page and client sheet (MainWindow.Clients.cs). The sheet is ?fiche=<folder of the client>. *@
+<div class="page">
+    @if (Selected is { } sheet)
+    {
+        <header class="page-head">
+            <a class="lnk back-link" href="clients"><Icon Name="back" Size="14" /> Retour aux clients</a>
+            <div class="sheet-head">
+                <div>
+                    <h1>@sheet.Title()</h1>
+                    <span class="muted">@sheet.ProfileLabel · <span class="num">@sheet.ClientCode</span> · @Plural(sheet.ProjectCount, "projet", "projets")</span>
+                </div>
+                <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
+            </div>
+        </header>
+        <dl class="facts">
+            @foreach (var (label, value) in Facts(sheet))
+            {
+                <div><dt>@label</dt><dd class="@(value is null ? "faint" : "")">@(value ?? "—")</dd></div>
+            }
+        </dl>
+        @if (!string.IsNullOrWhiteSpace(sheet.Profile?.Notes))
+        {
+            <section>
+                <div class="section-head"><h2>Notes du client</h2></div>
+                <p class="notes-text">@sheet.Profile.Notes</p>
+            </section>
+        }
+        <div class="row-actions">
+            <button class="btn" @onclick="() => ChangeCode(sheet)"><Icon Name="edit" Size="15" />Changer le code</button>
+        </div>
+        <section>
+            <div class="section-head"><h2>Projets</h2></div>
+            @if (clientProjects is null)
+            {
+                <p class="faint list-empty">Lecture des projets…</p>
+            }
+            else if (clientProjects.Count == 0)
+            {
+                <p class="empty list-empty">Aucun projet pour ce client.</p>
+            }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Projet</th><th>Statut</th><th>Échéance</th></tr></thead>
+                    <tbody>
+                        @foreach (var project in clientProjects)
+                        {
+                            <tr>
+                                <td><a class="row-link" href="projets"><span class="faint num">@project.Reference</span> · <strong>@project.Title()</strong></a></td>
+                                <td><span class="badge @StatusClass(project)">@StatusLabel(project)</span></td>
+                                <td class="num">@(project.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    }
+    else
+    {
+        <header class="page-head list-head">
+            <div class="tasks-title">
+                <h1>Clients</h1>
+                <span class="faint">@Subtitle</span>
+            </div>
+            <button class="btn primary" @onclick="Create"><Icon Name="plus" Size="15" />Nouveau client</button>
+        </header>
+
+        @if (loadError is not null)
+        {
+            <div class="state">
+                <strong>Clients indisponibles</strong>
+                <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+                <p class="faint">@loadError</p>
+                <button class="btn" @onclick="LoadAsync">Réessayer</button>
+            </div>
+        }
+        else if (all is not null && all.Count == 0)
+        {
+            <div class="state">
+                <strong>Aucun client pour l’instant</strong>
+                <p class="muted">Ajoutez un client, particulier ou professionnel, pour y rattacher ses projets.</p>
+                <button class="btn primary" @onclick="Create">Nouveau client</button>
+            </div>
+        }
+        else if (all is not null)
+        {
+            <div class="filters">
+                <div class="segmented" role="group" aria-label="Type de client">
+                    @foreach (var (label, value) in Kinds)
+                    {
+                        <button aria-pressed="@((kind == value).ToString().ToLowerInvariant())" class="@(kind == value ? "on" : "")" @onclick="() => { kind = value; page = 0; }">@label</button>
+                    }
+                </div>
+                <label class="search-box">
+                    <Icon Name="search" Size="15" />
+                    <input type="search" placeholder="Rechercher un client ou un code" aria-label="Rechercher un client" @bind="search" @bind:event="oninput" @bind:after="() => page = 0" />
+                </label>
+            </div>
+            @if (Shown.Count == 0)
+            {
+                <div class="state">
+                    <strong>Aucun résultat</strong>
+                    <p class="muted">Essayez un autre nom ou réaffichez tous les clients.</p>
+                    <button class="btn" @onclick="ClearFilters">Effacer les filtres</button>
+                </div>
+            }
+            else
+            {
+                <table class="table">
+                    <thead>
+                        <tr>
+                            @for (var i = 0; i < Columns.Length; i++)
+                            {
+                                var column = i;
+                                <th aria-sort="@(sortColumn == column ? (ascending ? "ascending" : "descending") : "none")">
+                                    <button class="sort" @onclick="() => Sort(column)">@Columns[column]@(sortColumn == column ? (ascending ? " ↑" : " ↓") : "")</button>
+                                </th>
+                            }
+                            <th class="actions-col"><span class="sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var client in PageOf(Shown))
+                        {
+                            var how = Contact(client);
+                            <tr>
+                                <td>
+                                    <a class="row-link" href="@SheetUrl(client)">
+                                        <strong>@client.Title()</strong>
+                                        @if (how is not null)
+                                        {
+                                            <span class="faint">@how</span>
+                                        }
+                                    </a>
+                                </td>
+                                <td class="num accent">@(string.IsNullOrWhiteSpace(client.ClientCode) ? "—" : client.ClientCode)</td>
+                                <td><span class="badge @(client.IsProfileMissing ? "warn" : client.Kind == ClientKind.Individual ? "" : "info")">@client.ProfileLabel</span></td>
+                                <td class="@(client.ProjectCount == 0 ? "faint" : "")">@(client.ProjectCount switch { 0 => "Aucun projet", 1 => "1 projet", var n => $"{n} projets" })</td>
+                                <td class="actions-col">
+                                    <button id="@("client-more-" + client.GetHashCode())" class="ibtn small" aria-label="@("Actions : " + client.Title())" title="Actions"
+                                            @onclick="@(() => OpenMenu(client))"><Icon Name="more" Size="16" /></button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (Shown.Count > PageSize)
+                {
+                    <nav class="pager" aria-label="Pages">
+                        <button class="btn small" disabled="@(page == 0)" @onclick="() => page--">Précédent</button>
+                        <span class="faint num">@(page * PageSize + 1)–@Math.Min(Shown.Count, (page + 1) * PageSize) sur @Shown.Count</span>
+                        <button class="btn small" disabled="@((page + 1) * PageSize >= Shown.Count)" @onclick="() => page++">Suivant</button>
+                    </nav>
+                }
+            }
+        }
+    }
+
+    <div class="pop" popover="auto" @ref="menu">
+        @if (menuClient is { } c)
+        {
+            <div class="pop-list" role="menu">
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => Desktop.OpenFolder(c.ClientPath))"><Icon Name="folder" Size="14" />Ouvrir le dossier</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => Edit(c))"><Icon Name="edit" Size="14" />Modifier la fiche</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => ChangeCode(c))"><Icon Name="edit" Size="14" />Changer le code…</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => rename = c)"><Icon Name="edit" Size="14" />Renommer</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => move = c)"><Icon Name="arrow" Size="14" />Déplacer</button>
+                <hr />
+                <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => Trash(c))"><Icon Name="trash" Size="14" />Corbeille</button>
+            </div>
+        }
+    </div>
+</div>
+
+@if (creating is { } existing)
+{
+    <ClientCreateForm Existing="existing.Client" UsedCodes="usedCodes" OnDone="d => CreateDone(existing.Client, d)" />
+}
+@if (editing is { Profile: { } profile } edited)
+{
+    <ClientEditForm Profile="profile" OnDone="v => EditDone(edited, profile, v)" />
+}
+@if (coding is { } codeChange)
+{
+    <ClientCodeForm ClientName="@codeChange.Name" OldCode="@codeChange.Client.ClientCode" Suggestion="@codeChange.Suggestion" Plan="codeChange.Plan" OnDone="p => CodeDone(codeChange.Client, p)" />
+}
+@if (rename is { } renamed)
+{
+    <TextPrompt Title="Renommer le client" Detail="Le code client et les références existantes restent inchangés." Initial="@renamed.FolderName" OnDone="n => RenameDone(renamed, n)" />
+}
+@if (move is { } moved)
+{
+    <FolderPicker Root="@root" Start="@(Path.GetDirectoryName(moved.ClientPath) ?? root)" Excluded="@moved.ClientPath"
+                  Title="@("Déplacer le client « " + Path.GetFileName(moved.ClientPath) + " »")" OnDone="d => MoveDone(moved, d)" />
+}
+
+@code {
+    private const int PageSize = 50;
+    private static readonly string[] Columns = ["Client", "Code", "Type", "Projets"];
+    private static readonly (string, string)[] Kinds = [("Tous", ""), ("Professionnels", "Professionnel"), ("Particuliers", "Particulier"), ("À compléter", "Fiche à compléter")];
+    // Kept for the session, like the current version: coming back to the list finds the same order.
+    private static int sortColumn = -1;
+    private static bool ascending = true;
+
+    private sealed record Creating(ClientSummary? Client);
+    private sealed record Coding(ClientSummary Client, string Name, string Suggestion, Func<string, ClientCodeChangePlan> Plan);
+
+    [SupplyParameterFromQuery(Name = "fiche")] public string? SheetPath { get; set; }
+
+    private string root = "";
+    private IReadOnlyList<ClientSummary>? all;
+    private IReadOnlyList<ProjectSummary>? clientProjects;
+    private string? loadError, loadedSheet;
+    private string kind = "", search = "";
+    private int page;
+    private ElementReference menu;
+    private ClientSummary? menuClient, editing, rename, move;
+    private Creating? creating;
+    private Coding? coding;
+    private IReadOnlyList<string> usedCodes = [];
+
+    private ClientSummary? Selected => SheetPath is { Length: > 0 } path
+        ? all?.FirstOrDefault(c => string.Equals(c.ClientPath, path, StringComparison.OrdinalIgnoreCase)) : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (SheetPath == loadedSheet) return;
+        loadedSheet = SheetPath;
+        clientProjects = null;
+        if (Selected is not { } client) return;
+        try
+        {
+            clientProjects = await Task.Run(() => new WorkspaceProjectReader().Load(root)
+                .Where(project => string.Equals(project.ClientPath, client.ClientPath, StringComparison.OrdinalIgnoreCase)).ToArray());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            clientProjects = [];
+            Notifications.Notify("Impossible de lire les projets de ce client.", error: true, detail: exception.Message);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try { all = await Task.Run(() => new WorkspaceClientReader().Load(root)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            all = null;
+            loadError = exception.Message;
+        }
+        loadedSheet = null;
+        await OnParametersSetAsync();
+    }
+
+    // ───────────── List ─────────────
+
+    private IReadOnlyList<ClientSummary> Shown
+    {
+        get
+        {
+            var text = search.Trim();
+            var clients = (all ?? []).Where(c => kind.Length == 0 || c.ProfileLabel == kind)
+                .Where(c => text.Length == 0 || $"{c.DisplayName} {c.ClientCode}".Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToArray();
+            if (sortColumn < 0) return clients;
+            IOrderedEnumerable<ClientSummary> ordered = sortColumn switch
+            {
+                1 => clients.OrderBy(c => c.ClientCode, StringComparer.OrdinalIgnoreCase),
+                2 => clients.OrderBy(c => c.ProfileLabel, StringComparer.CurrentCultureIgnoreCase),
+                3 => clients.OrderBy(c => c.ProjectCount),
+                _ => clients.OrderBy(c => c.Title(), StringComparer.CurrentCultureIgnoreCase)
+            };
+            return (ascending ? ordered : ordered.Reverse()).ToArray();
+        }
+    }
+
+    private IEnumerable<ClientSummary> PageOf(IReadOnlyList<ClientSummary> clients)
+    {
+        page = Math.Clamp(page, 0, Math.Max(0, (clients.Count - 1) / PageSize));
+        return clients.Skip(page * PageSize).Take(PageSize);
+    }
+
+    private string Subtitle => all is null ? "Chargement des clients…"
+        : Shown.Count == all.Count ? all.Count switch { 0 => "Aucun client", 1 => "1 client", var n => $"{n} clients" }
+        : $"{Shown.Count} sur {all.Count} clients";
+
+    private void Sort(int column)
+    {
+        ascending = sortColumn != column || !ascending;
+        sortColumn = column;
+    }
+
+    private void ClearFilters() { kind = ""; search = ""; page = 0; }
+
+    /// <summary>How to reach them (e-mail, else mobile, else phone), so the list answers « who is it, how do I call them ».</summary>
+    private static string? Contact(ClientSummary client)
+    {
+        var contact = client.Profile?.PrimaryContact;
+        return new[] { contact?.Email, contact?.Mobile, contact?.Phone }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+    }
+
+    private static string SheetUrl(ClientSummary client) => "clients?fiche=" + Uri.EscapeDataString(client.ClientPath);
+
+    private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
+
+    private static IEnumerable<(string, string?)> Facts(ClientSummary client)
+    {
+        var contact = client.Profile?.PrimaryContact;
+        return [("Portable", contact?.Mobile), ("Téléphone", contact?.Phone), ("E-mail", contact?.Email), ("Adresse", client.Profile?.Address)];
+    }
+
+    private static string StatusLabel(ProjectSummary project) => project.Status switch
+    {
+        ProjectStatus.Completed => "Terminé", ProjectStatus.InProgress => "En cours", _ => "À faire"
+    };
+
+    private static string StatusClass(ProjectSummary project) => project.Status switch
+    {
+        ProjectStatus.Completed => "ok", ProjectStatus.InProgress => "info", _ => ""
+    };
+
+    private async Task OpenMenu(ClientSummary client)
+    {
+        menuClient = client;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", menu, "client-more-" + client.GetHashCode());
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", menu);
+        await action();
+    }
+
+    private Task Run(Action action) => Run(() => { action(); return Task.CompletedTask; });
+
+    // ───────────── Writing ─────────────
+
+    /// <summary>One write off the interface thread; the message on success, the error otherwise; then the list read again.</summary>
+    private async Task<bool> Write(Func<string> write)
+    {
+        try
+        {
+            var message = await Task.Run(write);
+            Notifications.Notify(message);
+            await LoadAsync();
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            Notifications.Notify(exception.Message, error: true);
+            return false;
+        }
+    }
+
+    private async Task Create()
+    {
+        try { usedCodes = await Task.Run(() => new WorkspaceClientCreator().UsedCodes(root)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { usedCodes = []; }
+        creating = new Creating(null);
+    }
+
+    private async Task CreateDone(ClientSummary? existing, ClientCreateForm.Draft? draft)
+    {
+        creating = null;
+        if (draft is null) return;
+        var d = draft;
+        if (existing is null)
+            await Write(() =>
+            {
+                var created = d.Individual
+                    ? new WorkspaceClientCreator().CreateIndividual(root, d.FirstName, d.LastName, null, d.Address, d.Email, d.Mobile)
+                    : new WorkspaceClientCreator().CreateProfessional(root, d.Name, null, d.Siret, d.Address, d.Email, d.Mobile);
+                return $"Client créé (code {created.ClientCode}).";
+            });
+        else
+            await Write(() =>
+            {
+                new WorkspaceClientCreator().CompleteExisting(root, existing.ClientPath, d.Individual ? ClientKind.Individual : ClientKind.Professional,
+                    d.Individual ? d.LastName : d.Name, existing.ClientCode, d.FirstName, d.LastName, d.Siret, d.Address, d.Email, d.Mobile);
+                return "Fiche client historique complétée.";
+            });
+    }
+
+    /// <summary>A historic client without sheet completes it first, as in the current version.</summary>
+    private void Edit(ClientSummary client)
+    {
+        if (client.Profile is null) creating = new Creating(client);
+        else editing = client;
+    }
+
+    private async Task EditDone(ClientSummary client, ClientProfile profile, ClientEditForm.Values? v)
+    {
+        editing = null;
+        if (v is null) return;
+        await Write(() =>
+        {
+            new WorkspaceProfileEditor().UpdateClient(root, profile, v.Address, v.Notes, v.ContactFirstName, v.ContactLastName, v.ContactRole,
+                v.ContactPhone, v.ContactEmail, v.CompanyName, v.Siret, v.FirstName, v.LastName, v.ContactMobile);
+            return "Fiche client enregistrée.";
+        });
+    }
+
+    private async Task ChangeCode(ClientSummary client)
+    {
+        if (client.Profile is not { } profile) { Notifications.Notify("Complétez d’abord la fiche de ce client historique.", error: true); return; }
+        IReadOnlyList<ClientSummary> clients;
+        try { clients = await Task.Run(() => new WorkspaceClientReader().Load(root)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { Notifications.Notify(exception.Message, error: true); return; }
+        var name = profile.Kind == ClientKind.Individual
+            ? string.Join(" ", new[] { profile.FirstName, profile.LastName }.Where(part => !string.IsNullOrWhiteSpace(part)))
+            : profile.CompanyName ?? profile.FolderName;
+        var others = clients.Where(other => !string.Equals(other.ClientPath, client.ClientPath, StringComparison.OrdinalIgnoreCase)).Select(other => other.ClientCode);
+        var changer = new ClientCodeChanger(root);
+        coding = new Coding(client, DisplayNames.Format(name), ClientCodeSuggester.SuggestUnique(name, others), code => changer.Plan(client, code, clients));
+    }
+
+    private async Task CodeDone(ClientSummary client, ClientCodeChangePlan? plan)
+    {
+        coding = null;
+        if (plan is null) return;
+        await Write(() => { new ClientCodeChanger(root).Apply(plan); return $"Code client changé : {plan.OldCode} → {plan.NewCode}."; });
+    }
+
+    private async Task RenameDone(ClientSummary client, string? name)
+    {
+        rename = null;
+        if (name is null) return;
+        if (await Write(() => { new EntityManagementService(root).RenameClient(client, name); return "Client renommé."; }) && Selected is null && SheetPath is not null)
+            Nav.NavigateTo("clients");
+    }
+
+    private async Task MoveDone(ClientSummary client, string? destination)
+    {
+        move = null;
+        if (string.IsNullOrWhiteSpace(destination)) return;
+        await Write(() => { new EntityManagementService(root).MoveClient(client, destination); return "Client déplacé."; });
+    }
+
+    private async Task Trash(ClientSummary client)
+    {
+        if (!await Dialogs.ConfirmTrash(client.Title(), "Ses projets et tous ses fichiers seront concernés.")) return;
+        if (await Write(() => { new EntityManagementService(root).TrashClient(client); return "Client envoyé dans la corbeille."; }) && SheetPath is not null)
+            Nav.NavigateTo("clients");
+    }
+}
