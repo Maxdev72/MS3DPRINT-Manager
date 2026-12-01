@@ -45,7 +45,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Recherche | `MainWindow.Search.cs`, `Settings.Search.cs` | — | ⬜ |
 | Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
 | Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
-| Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ⬜ |
+| Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ✅ sauf « Ouvrir » (Explorateur au lieu du dossier dans l'app, avec la page Dossiers) |
 | Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ⬜ |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ⬜ |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ⬜ |
@@ -103,3 +103,15 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | « Nouveau projet » depuis la fiche client | ⬜ | avec la page Projets |
 | Ouvrir un projet depuis la fiche | 🔶 | lien vers la page Projets (encore à reconstruire) |
 | Clients du serveur (mode atelier distant) | ⬜ | avec le lot Atelier distant |
+
+## Détail — Collections (`Pages/Collections.razor`, `Components/Collections/CollectionForms.razor`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Liste : nom + description, type (Modèle 3D / Produit / Fournisseur), date de modification, pages de 50 | ✅ | essai atelier de test |
+| Filtres Tout / Modèles 3D / Produits / Fournisseurs, état « Rien dans cette catégorie » | ✅ | essai |
+| Liste vide : un seul bouton « Nouvelle collection » | ✅ | relu |
+| Nouvelle collection : type, nom, aperçu du dossier normalisé, contrôles | ✅ | `CollectionFormTests` + essai |
+| Fiche : nom, description, contact, adresse, téléphone, e-mail, site web, notes | ✅ | essai |
+| Renommer, Déplacer, Corbeille (confirmée) | ✅ | essai corbeille ; renommer / déplacer relus |
+| Ouvrir (clic sur la ligne ou menu) | 🔶 | ouvre l'Explorateur ; l'actuel ouvre le dossier dans l'app |

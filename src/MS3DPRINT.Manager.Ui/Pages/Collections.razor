@@ -1,0 +1,239 @@
+@page "/collections"
+@using MS3DPRINT.Manager.Core.Collections
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Ui.Components.Collections
+@inject IJSRuntime JS
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+
+@* Collections page (MainWindow.Collections.cs): 3D models, products and suppliers kept in the workspace. *@
+<div class="page">
+    <header class="page-head list-head">
+        <div class="tasks-title">
+            <h1>Collections</h1>
+            <span class="faint">@Summary</span>
+        </div>
+        @if (all is { Count: > 0 })
+        {
+            <button class="btn primary" @onclick="() => editing = new Editing(null)"><Icon Name="plus" Size="15" />Nouvelle collection</button>
+        }
+    </header>
+
+    @if (loadError is not null)
+    {
+        <div class="state">
+            <strong>Collections indisponibles</strong>
+            <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+            <p class="faint">@loadError</p>
+            <button class="btn" @onclick="LoadAsync">Réessayer</button>
+        </div>
+    }
+    else if (all is { Count: 0 })
+    {
+        @* Empty: this state offers « Nouvelle collection »; one button is enough. *@
+        <div class="state">
+            <strong>Aucune collection</strong>
+            <p class="muted">Regroupez vos modèles 3D, vos produits et vos fournisseurs.</p>
+            <button class="btn primary" @onclick="() => editing = new Editing(null)">Nouvelle collection</button>
+        </div>
+    }
+    else if (all is not null)
+    {
+        <div class="filters">
+            <div class="segmented" role="group" aria-label="Catégorie">
+                @foreach (var (label, value) in Categories)
+                {
+                    <button aria-pressed="@((category == value).ToString().ToLowerInvariant())" class="@(category == value ? "on" : "")" @onclick="() => { category = value; page = 0; }">@label</button>
+                }
+            </div>
+        </div>
+        @if (Shown.Count == 0)
+        {
+            <div class="state">
+                <strong>Rien dans cette catégorie</strong>
+                <p class="muted">Vos autres collections restent disponibles dans les autres catégories.</p>
+                <button class="btn" @onclick="() => category = string.Empty">Voir toutes les collections</button>
+            </div>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Collection</th><th>Type</th><th>Modifiée le</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                    @foreach (var item in Shown.Skip(page * PageSize).Take(PageSize))
+                    {
+                        var kind = CategoryOf(item);
+                        var id = "collection-more-" + Math.Abs(item.Path.GetHashCode());
+                        <tr>
+                            <td>
+                                <button class="row-link plain" title="Ouvrir le dossier" @onclick="() => Desktop.OpenFolder(item.Path)">
+                                    <strong>@item.Name</strong>
+                                    @if (!string.IsNullOrWhiteSpace(item.Profile?.Description))
+                                    {
+                                        <span class="faint clip-line">@item.Profile.Description</span>
+                                    }
+                                </button>
+                            </td>
+                            <td><span class="badge @(kind == "06_FOURNISSEURS" ? "warn" : kind == "03_PRODUITS_MS3DPRINT" ? "ok" : "info")">@Label(kind)</span></td>
+                            <td class="num">@item.LastWriteTime.ToString("dd/MM/yyyy")</td>
+                            <td class="actions-col">
+                                <button id="@id" class="ibtn small" aria-label="@("Actions : " + item.Name)" title="Actions" @onclick="() => OpenMenu(item, id)"><Icon Name="more" Size="16" /></button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (Shown.Count > PageSize)
+            {
+                <nav class="pager" aria-label="Pages">
+                    <button class="btn small" disabled="@(page == 0)" @onclick="() => page--">Précédent</button>
+                    <span class="faint num">@(page * PageSize + 1)–@Math.Min(Shown.Count, (page + 1) * PageSize) sur @Shown.Count</span>
+                    <button class="btn small" disabled="@((page + 1) * PageSize >= Shown.Count)" @onclick="() => page++">Suivant</button>
+                </nav>
+            }
+        }
+    }
+
+    <div class="pop" popover="auto" @ref="menu">
+        @if (menuItem is { } m)
+        {
+            <div class="pop-list" role="menu">
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => Desktop.OpenFolder(m.Path))"><Icon Name="folder" Size="14" />Ouvrir</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => editing = new Editing(m))"><Icon Name="edit" Size="14" />Modifier</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => rename = m)"><Icon Name="edit" Size="14" />Renommer</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => move = m)"><Icon Name="arrow" Size="14" />Déplacer</button>
+                <hr />
+                <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => Trash(m))"><Icon Name="trash" Size="14" />Corbeille</button>
+            </div>
+        }
+    </div>
+</div>
+
+@if (editing is { } e)
+{
+    <CollectionForms Item="e.Item" OnDone="v => EditDone(e.Item, v)" />
+}
+@if (rename is { } renamed)
+{
+    <TextPrompt Title="Renommer la collection" Detail="Le dossier et sa fiche seront mis à jour ensemble." Initial="@renamed.Name" OnDone="n => RenameDone(renamed, n)" />
+}
+@if (move is { } moved)
+{
+    <FolderPicker Root="@root" Start="@(Path.GetDirectoryName(moved.Path) ?? root)" Excluded="@moved.Path"
+                  Title="@("Déplacer « " + Path.GetFileName(moved.Path) + " »")" OnDone="d => MoveDone(moved, d)" />
+}
+
+@code {
+    private const int PageSize = 50;
+    private static readonly (string, string)[] Categories = [("Tout", ""), ("Modèles 3D", "02_MODELES_3D"), ("Produits", "03_PRODUITS_MS3DPRINT"), ("Fournisseurs", "06_FOURNISSEURS")];
+    private sealed record Editing(CollectionItemSummary? Item);
+
+    private string root = "", category = "";
+    private string? loadError;
+    private int page;
+    private IReadOnlyList<CollectionItemSummary>? all;
+    private ElementReference menu;
+    private CollectionItemSummary? menuItem, rename, move;
+    private Editing? editing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try { all = await Task.Run(() => new WorkspaceInventoryReader().LoadAllCollections(root)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            all = null;
+            loadError = exception.Message;
+        }
+    }
+
+    private string CategoryOf(CollectionItemSummary item) =>
+        Path.GetRelativePath(root, item.Path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+
+    private static string Label(string category) => category switch
+    {
+        "02_MODELES_3D" => "Modèle 3D", "03_PRODUITS_MS3DPRINT" => "Produit", "06_FOURNISSEURS" => "Fournisseur", _ => "Collection"
+    };
+
+    private IReadOnlyList<CollectionItemSummary> Shown => (all ?? []).Where(item => category.Length == 0 || CategoryOf(item) == category).ToArray();
+
+    private string Summary => all is null ? "" : Shown.Count switch { 0 => "", 1 => "1 collection", var n => $"{n} collections" };
+
+    private async Task OpenMenu(CollectionItemSummary item, string id)
+    {
+        menuItem = item;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", menu, id);
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", menu);
+        await action();
+    }
+
+    private Task Run(Action action) => Run(() => { action(); return Task.CompletedTask; });
+
+    /// <summary>One write off the interface thread, the message, then the list read again.</summary>
+    private async Task Write(Func<string> write)
+    {
+        try
+        {
+            Notifications.Notify(await Task.Run(write));
+            await LoadAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            Notifications.Notify(exception.Message, error: true);
+        }
+    }
+
+    private async Task EditDone(CollectionItemSummary? item, CollectionForms.Values? v)
+    {
+        editing = null;
+        if (v is null) return;
+        if (item is null)
+            await Write(() =>
+            {
+                var created = new WorkspaceCollectionCreator().Create(root, v.Category, v.Name);
+                new WorkspaceCollectionEditor().Save(root, created, v.Category, created.Name, null, null);
+                return "Collection créée.";
+            });
+        else
+            await Write(() =>
+            {
+                new WorkspaceCollectionEditor().Save(root, item, CategoryOf(item), v.Name, v.Description, v.Notes, v.Contact, v.Address, v.Phone, v.Email, v.Website);
+                return "Fiche collection enregistrée.";
+            });
+    }
+
+    private async Task RenameDone(CollectionItemSummary item, string? name)
+    {
+        rename = null;
+        if (name is null) return;
+        await Write(() => { new EntityManagementService(root).RenameCollection(item, CategoryOf(item), name); return "Collection renommée."; });
+    }
+
+    private async Task MoveDone(CollectionItemSummary item, string? destination)
+    {
+        move = null;
+        if (string.IsNullOrWhiteSpace(destination)) return;
+        await Write(() => { new EntityManagementService(root).MoveCollection(item, CategoryOf(item), destination); return "Collection déplacée."; });
+    }
+
+    private async Task Trash(CollectionItemSummary item)
+    {
+        if (!await Dialogs.ConfirmTrash(item.Name, "La collection et son contenu pourront être restaurés depuis la corbeille.")) return;
+        await Write(() => { new EntityManagementService(root).TrashCollection(item); return "Collection envoyée dans la corbeille."; });
+    }
+}

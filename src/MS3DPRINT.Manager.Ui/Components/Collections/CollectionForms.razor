@@ -1,0 +1,92 @@
+@using MS3DPRINT.Manager.Core.Collections
+@using MS3DPRINT.Manager.Core.Naming
+
+@*
+    New collection (CreateCollectionWindow) when Item is null, else its sheet (EditCollectionWindow): name, description,
+    contact and coordinates, notes.
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true"
+        Title="@(Item is null ? "Nouvelle collection" : "Fiche collection")"
+        Description="@(Item is null ? "Le nom saisi reste affiché dans Collections. Le nom du dossier est normalisé ci-dessous." : Item.Name)">
+    <ChildContent>
+        @if (Item is null)
+        {
+            <label class="field"><span>Type</span>
+                <select @bind="v.Category">
+                    <option value="02_MODELES_3D">Modèle 3D</option>
+                    <option value="03_PRODUITS_MS3DPRINT">Produit</option>
+                    <option value="06_FOURNISSEURS">Fournisseur</option>
+                </select>
+            </label>
+        }
+        <label class="field"><span>Nom</span><input placeholder="ex. Pots décoratifs" @bind="v.Name" @bind:event="oninput" autofocus /></label>
+        @if (Item is null)
+        {
+            <p class="faint code-preview">@(NameNormalizer.Normalize(v.Name) is { Length: > 0 } folder ? "Dossier : " + folder : "Dossier : saisissez un nom contenant une lettre ou un chiffre.")</p>
+        }
+        else
+        {
+            <label class="field"><span>Description</span><textarea @bind="v.Description"></textarea></label>
+            <h3 class="form-section">Contact et coordonnées</h3>
+            <label class="field"><span>Contact</span><input @bind="v.Contact" /></label>
+            <label class="field"><span>Adresse</span><textarea @bind="v.Address"></textarea></label>
+            <div class="form-row">
+                <label class="field"><span>Téléphone</span><input type="tel" @bind="v.Phone" /></label>
+                <label class="field"><span>E-mail</span><input type="email" @bind="v.Email" /></label>
+            </div>
+            <label class="field"><span>Site web</span><input type="url" @bind="v.Website" /></label>
+            <h3 class="form-section">Notes</h3>
+            <label class="field"><span class="sr-only">Notes</span><textarea @bind="v.Notes"></textarea></label>
+        }
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">@(Item is null ? "Créer" : "Enregistrer")</button>
+    </Footer>
+</Drawer>
+
+@code {
+    public sealed class Values
+    {
+        public string Category { get; set; } = "02_MODELES_3D";
+        public string Name { get; set; } = "";
+        public string? Description { get; set; }
+        public string? Contact { get; set; }
+        public string? Address { get; set; }
+        public string? Phone { get; set; }
+        public string? Email { get; set; }
+        public string? Website { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    /// <summary>The collection whose sheet is edited; null to create one.</summary>
+    [Parameter] public CollectionItemSummary? Item { get; set; }
+    [Parameter] public EventCallback<Values?> OnDone { get; set; }
+
+    private Values v = new();
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        if (Item is not { } item) return;
+        var p = item.Profile;
+        v = new Values { Name = p?.Name ?? item.Name, Description = p?.Description, Contact = p?.Contact, Address = p?.Address, Phone = p?.Phone, Email = p?.Email, Website = p?.Website, Notes = p?.Notes };
+    }
+
+    private static string? N(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(v.Name)) { error = Item is null ? "Donnez un nom à la collection." : "Le nom de la collection est obligatoire."; return Task.CompletedTask; }
+        if (Item is null && NameNormalizer.Normalize(v.Name).Length == 0) { error = "Le nom doit contenir au moins une lettre ou un chiffre."; return Task.CompletedTask; }
+        return OnDone.InvokeAsync(new Values
+        {
+            Category = v.Category, Name = v.Name.Trim(), Description = N(v.Description), Contact = N(v.Contact), Address = N(v.Address),
+            Phone = N(v.Phone), Email = N(v.Email), Website = N(v.Website), Notes = N(v.Notes)
+        });
+    }
+}
