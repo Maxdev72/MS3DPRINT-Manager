@@ -42,6 +42,8 @@ internal sealed class MainWindow : Window
             e.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0B, 0x0B, 0x0D);
             ServeLocalResources(e.WebView.CoreWebView2);
             e.WebView.CoreWebView2.WebMessageReceived += (_, message) => OnMessage(message);
+            // An element shown full screen (Surveillance): the window fills the screen while it lasts.
+            e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
         };
         Content = view;
 
@@ -59,6 +61,9 @@ internal sealed class MainWindow : Window
         services.AddSingleton<IDesktop, WpfDesktop>();
         services.AddSingleton<UiPreferences>();
         services.AddSingleton<Notifications>();
+        // The printers' live links and cameras are shared by every window.
+        services.AddSingleton<MS3DPRINT.Manager.Desktop.Printers.PrinterMonitor>();
+        services.AddSingleton<MS3DPRINT.Manager.Desktop.Printers.CameraHub>();
         // One per window: each window asks its own questions.
         services.AddScoped<Dialogs>();
         services.AddScoped<FileOpener>();
@@ -118,6 +123,25 @@ internal sealed class MainWindow : Window
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or COMException)
         { ErrorLog.Write(exception); }
+    }
+
+    private WindowState _beforeFullScreen;
+
+    private void FillScreen(bool full)
+    {
+        if (full)
+        {
+            _beforeFullScreen = WindowState;
+            WindowStyle = WindowStyle.None;
+            // Normal first: a window already maximised does not cover the taskbar otherwise.
+            WindowState = WindowState.Normal;
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            WindowState = _beforeFullScreen;
+        }
     }
 
     private static void UseDarkTitleBar(IntPtr window)

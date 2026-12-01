@@ -3,10 +3,13 @@ using MS3DPRINT.Manager.Core.Storage;
 
 namespace MS3DPRINT.Manager.Ui.Platform;
 
+/// <summary>Détaillées or Compactes, and the width of a card (the number of columns follows the window).</summary>
+public sealed record SurveillanceView(bool Compact = false, int CardWidth = 420);
+
 /// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
 public sealed class UiPreferences
 {
-    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true);
+    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null);
 
     private readonly string _path;
     private Saved _saved;
@@ -34,6 +37,13 @@ public sealed class UiPreferences
     {
         get => (_saved.ProjectSort, _saved.ProjectSortAscending);
         set { _saved = _saved with { ProjectSort = value.Column, ProjectSortAscending = value.Ascending }; Save(); }
+    }
+
+    /// <summary>How the Surveillance cards are shown, followed by every window.</summary>
+    public SurveillanceView Surveillance
+    {
+        get => _saved.Surveillance ?? new();
+        set { _saved = _saved with { Surveillance = value }; Save(); Changed?.Invoke(); }
     }
 
     private void Save()

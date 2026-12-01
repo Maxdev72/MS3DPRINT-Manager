@@ -1,0 +1,119 @@
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop.Printers
+@inject PrinterMonitor Monitor
+@inject UiPreferences Preferences
+@inject IDesktop Desktop
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@implements IDisposable
+
+@*
+    The Surveillance cards and their counters (MainWindow.Monitoring*.cs), on the page or in their own window: Détaillées /
+    Compactes, card size (columns follow the width), full screen, a separate window to leave on a workshop screen.
+*@
+<div class="board" @ref="board">
+    @if (Monitor.ReadError is { } readError)
+    {
+        <div class="state">
+            <strong>Parc indisponible</strong>
+            <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+            <p class="faint">@readError</p>
+            <button class="btn" @onclick="Refresh">Réessayer</button>
+        </div>
+    }
+    else if (Monitor.Printers.Count == 0)
+    {
+        <div class="state">
+            <strong>Aucune imprimante surveillée</strong>
+            <p class="muted">Dans Imprimantes, modifiez une Bambu Lab et renseignez son adresse IP, son numéro de série et son code d’accès.</p>
+            <a class="btn" href="imprimantes">Ouvrir les imprimantes</a>
+        </div>
+    }
+    else
+    {
+        <div class="board-bar">
+            <div class="segmented" role="group" aria-label="Affichage des cartes">
+                <button aria-pressed="@((!Compact).ToString().ToLowerInvariant())" class="@(!Compact ? "on" : "")" title="Cartes détaillées : caméra, avancement, températures et AMS" @onclick="() => SetCompact(false)"><Icon Name="grid" Size="14" />Détaillées</button>
+                <button aria-pressed="@Compact.ToString().ToLowerInvariant()" class="@(Compact ? "on" : "")" title="Cartes compactes : caméra, état, avancement et fin prévue, sans températures ni AMS" @onclick="() => SetCompact(true)"><Icon Name="cube" Size="14" />Compactes</button>
+            </div>
+            <label class="size-slider" title="Petites cartes : plus d’imprimantes par ligne ; grandes cartes : écran éloigné ou télévision">
+                <span class="faint">Taille</span>
+                <input type="range" min="280" max="900" step="20" aria-label="Taille des cartes" value="@CardWidth" @oninput="SetWidth" />
+            </label>
+            <button class="btn small" title="Afficher la surveillance sur tout l’écran (F11 ; Échap pour quitter)" @onclick="FullScreen"><Icon Name="expand" Size="14" />Plein écran</button>
+            @if (!Separate)
+            {
+                <button class="btn small" title="Ouvrir la surveillance dans sa propre fenêtre" @onclick="OpenWindow"><Icon Name="camera" Size="14" />Fenêtre de surveillance</button>
+            }
+        </div>
+
+        <div class="stages">
+            @Stage("Imprimantes", "printer", Monitor.Printers.Count.ToString(), "Suivies en direct", "", false)
+            @Stage("En impression", "play", Printing.ToString(), Printing == 0 ? "Aucune impression en cours" : "Avancement sur chaque carte", "info", Printing > 0)
+            @Stage("Hors ligne", "alert", Offline.ToString(), Offline > 0 ? "Injoignables ou en connexion" : "Toutes répondent", "warn", Offline > 0)
+            @Stage("Prochaine fin", "clock", NextEnd.Value, NextEnd.Note, "ok", NextEnd.Value != "—")
+        </div>
+
+        <div class="cards" style="grid-template-columns:repeat(auto-fill, minmax(min(100%, @(CardWidth)px), 1fr))">
+            @foreach (var watched in Monitor.Printers)
+            {
+                <PrinterCard @key="watched.Printer.Id" W="watched" Compact="Compact" OnFullScreen="w => full = w" />
+            }
+        </div>
+    }
+</div>
+
+@if (full is { } shown)
+{
+    <CameraFullScreen W="shown" OnClose="() => full = null" />
+}
+
+@code {
+    /// <summary>In the separate window: no « Fenêtre de surveillance » button.</summary>
+    [Parameter] public bool Separate { get; set; }
+
+    private ElementReference board;
+    private WatchedPrinter? full;
+
+    private bool Compact => Preferences.Surveillance.Compact;
+    private int CardWidth => Preferences.Surveillance.CardWidth;
+    private int Printing => Monitor.Printers.Count(p => p.Status?.IsPrinting == true);
+    private int Offline => Monitor.Printers.Count(p => p.Status is null);
+
+    private (string Value, string Note) NextEnd =>
+        Monitor.Printers.Where(p => p.Status is { IsPrinting: true, RemainingMinutes: > 0 }).MinBy(p => p.Status!.RemainingMinutes) is { } next
+            ? (DateTime.Now.AddMinutes(next.Status!.RemainingMinutes!.Value).ToString("HH:mm"), $"{PrinterCard.FinishDay(DateTime.Now.AddMinutes(next.Status.RemainingMinutes.Value))} · {next.Printer.Name}")
+            : ("—", "Aucune fin prévue");
+
+    private static RenderFragment Stage(string title, string icon, string value, string note, string tone, bool active) => __builder =>
+    {
+        <div class="stage @(active ? tone : "")">
+            <span class="stage-title"><span class="stage-icon"><Icon Name="@icon" Size="15" /></span>@title</span>
+            <strong>@value</strong>
+            <span class="faint">@note</span>
+        </div>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Monitor.Changed += OnChanged;
+        if (Monitor.Printers.Count == 0) await Refresh();
+    }
+
+    private Task Refresh() => Monitor.RefreshAsync(new WorkspaceLocation().Resolve());
+
+    private void OnChanged(WatchedPrinter? _) => InvokeAsync(StateHasChanged);
+
+    private void SetCompact(bool compact) => Preferences.Surveillance = Preferences.Surveillance with { Compact = compact };
+
+    private void SetWidth(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value as string, out var width)) Preferences.Surveillance = Preferences.Surveillance with { CardWidth = Math.Clamp(width, 280, 900) };
+    }
+
+    private Task FullScreen() => JS.InvokeVoidAsync("ms3d.fullscreen", board).AsTask();
+
+    private void OpenWindow() => Desktop.OpenWindow("fenetre/surveillance", "Surveillance · MS3DPRINT Manager");
+
+    public void Dispose() => Monitor.Changed -= OnChanged;
+}

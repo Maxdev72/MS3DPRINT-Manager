@@ -13,7 +13,7 @@ Légende : ✅ fait et vérifié · 🔶 partiel · ⬜ à faire
 |---|---|---|---|---|
 | Démarrage : Velopack, une seule instance, attente après « Redémarrer » | `Windows.App/Program.cs` | `Windows.Blazor/Program.cs` | ✅ | lancement manuel |
 | Deuxième lancement : ramène la fenêtre ouverte au premier plan | `Program.FocusRunningInstance` | idem | ✅ | relu |
-| Lien `ms3dprint://surveillance` (notification restée dans Windows) | `WindowsToast`, `Program` | `Program`, `WpfDesktop.ShowPage` | 🔶 | ouvre la route `surveillance`, page encore à reconstruire |
+| Lien `ms3dprint://surveillance` (notification restée dans Windows) | `WindowsToast`, `Program` | `Program`, `WpfDesktop.ShowPage` | ✅ | ouvre la page Surveillance |
 | Migration des anciens réglages, OCR, lecture PDF, protection DPAPI | `Program` | idem | ✅ | relu |
 | Réduire les animations (réglage Windows) | `ClientAreaAnimationsEnabled` | `prefers-reduced-motion` dans `app.css` | ✅ | WebView2 suit le réglage Windows |
 | Mises à jour : 10 s après démarrage, toutes les 5 min, au retour sur la fenêtre (≥ 3 min), téléchargement avant la question, « Plus tard » → bouton dans la barre de gauche | `MainWindow.Updates.cs`, `ConfirmUpdateWindow` | `UpdateWatcher.razor`, `Dialogs.ConfirmUpdate` | 🔶 | test bUnit du dialogue ; manque le bouton « Rechercher une mise à jour » des Paramètres et la vérification « opération en cours » |
@@ -49,7 +49,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ✅ sauf « Préparer une estimation » / « Enregistrer un encaissement » (avec Estimations et Recettes) et le mode serveur |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ✅ (`FilamentPickerWindow` avec Estimations) |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ✅ |
-| Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ⬜ (caméras prêtes) |
+| Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ✅ (détail ci-dessous) |
 | Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | ⬜ |
 | Recettes | `MainWindow.Revenues*.cs`, `JournalPointing.cs` | `RevenueEntryWindow`, `RevenueBatchWindow`, `InvoicePaymentWindow`, `InvoiceTrackingWindow`, `InvoicePreviewUi`, `JournalPointingControls`, `ThresholdsWindow` | ⬜ |
 | Achats | `MainWindow.Purchases*.cs` | `PurchaseEntryWindow`, `ExpensePlanWindow`, `ExpensePaymentWindow` | ⬜ |
@@ -172,3 +172,21 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Imprimantes : ajouter / modifier (amortissement prix / années / heures ou taux manuel, maintenance, puissance), aperçu du coût horaire | ✅ | `InventoryFormTests` ; enregistrement relu (les connexions sont dans les réglages du PC, pas dans l'atelier de test) |
 | Imprimantes : suivi en direct Bambu Lab (IP, numéro de série, code d'accès) gardé sur ce PC, contrôles | ✅ | test |
 | Imprimantes : corbeille confirmée | ✅ | relu |
+
+## Détail — Surveillance (`Pages/Surveillance*.razor`, `Components/Printers/*`, `Services/Printers/PrinterMonitor.cs`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Liens d'état démarrés avec l'application, partagés par toutes les fenêtres ; lecture seule, aucune commande envoyée | ✅ | essai A1, H2D, H2S |
+| Annonces : impression terminée, en échec, en pause, nouvelle alerte (dans l'app, pas de notification Windows) ; rien au premier état ni au retour en ligne | ✅ | relu |
+| Compteurs : Imprimantes, En impression, Hors ligne, Prochaine fin | ✅ | essai |
+| Carte v1.0.51 : liseré et halo d'état, en-tête (pastille, nom, alertes, état), caméra bord à bord 16:9 « En direct », trait fin d'accent avec point, coche verte à la fin, Fin prévue / Restant / Couche | ✅ | `PrinterCardTests` + captures |
+| Même taille dans tous les états : terminée / hors ligne = panneau à la place des faits, températures et AMS estompés | ✅ | test + mesure (764 px détaillées, 516 px compactes) |
+| Températures (deux buses H2D, enceinte « non mesurée » A1/P1, jauge de chauffe), AMS (couleurs des bobines) | ✅ | essai |
+| Alertes : liste détaillée (gravité, depuis, texte Bambu, code HMS) | ✅ | essai |
+| Détaillées / Compactes, taille des cartes (colonnes selon la largeur), choix gardés et suivis par toutes les fenêtres | ✅ | essai |
+| Caméra en plein écran (bouton ou double-clic ; Échap, clic) ; une seule connexion caméra par imprimante, partagée | ✅ | relu |
+| Plein écran de la surveillance (bouton, F11, Échap) | 🔶 | code en place, à essayer |
+| Fenêtre de surveillance séparée | ✅ | essai |
+| Caméras seulement quand une carte est à l'écran | ✅ | les caméras s'arrêtent en quittant la page |
+| Placement de la fenêtre séparée gardé | ⬜ | avec le placement des fenêtres |

@@ -1,0 +1,28 @@
+@using MS3DPRINT.Manager.Desktop.Printers
+@inject CameraHub Cameras
+@inject IJSRuntime JS
+@implements IDisposable
+
+@* One camera on the whole screen; Échap, a click or a double-click closes it (PrinterLiveCard.OpenFullScreen). *@
+<dialog @ref="element" class="camera-full" aria-label="@("Caméra de " + W.Printer.Name)" @oncancel="() => OnClose.InvokeAsync()" @oncancel:preventDefault
+        @onclick="() => OnClose.InvokeAsync()">
+    <img data-camera="@feed.Url" src="@feed.Url" alt="@("Caméra de " + W.Printer.Name)" />
+    <span class="camera-caption">@W.Printer.Name · Échap pour fermer</span>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public WatchedPrinter W { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference element;
+    private CameraFeed feed = default!;
+
+    protected override void OnInitialized() => feed = Cameras.Acquire(W.Printer, W.Connection);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await JS.InvokeVoidAsync("ms3d.modal", element);
+    }
+
+    public void Dispose() => Cameras.Release(W.Printer.Id);
+}

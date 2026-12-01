@@ -50,6 +50,12 @@ internal static class Program
         app.DispatcherUnhandledException += (_, e) => ErrorLog.Write(e.Exception);
         var services = MainWindow.BuildServices();
         var desktop = (WpfDesktop)services.GetRequiredService<IDesktop>();
+        // The status links start with the application: the end of a print or an alert is announced from any page.
+        var monitor = services.GetRequiredService<Desktop.Printers.PrinterMonitor>();
+        var notifications = services.GetRequiredService<Notifications>();
+        monitor.Announced += (title, body, error) => notifications.Notify(title + " : " + body, error);
+        _ = monitor.RefreshAsync(new WorkspaceLocation().Resolve());
+        app.Exit += (_, _) => monitor.Dispose();
         new Thread(() => { while (wake.WaitOne()) desktop.ShowPage("surveillance"); }) { IsBackground = true, Name = "Surveillance link" }.Start();
         app.Run(new MainWindow(services, showSurveillance ? "/surveillance" : "/"));
     }

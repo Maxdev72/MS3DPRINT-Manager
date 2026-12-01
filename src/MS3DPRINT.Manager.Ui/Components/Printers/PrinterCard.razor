@@ -1,0 +1,210 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Printers
+@using MS3DPRINT.Manager.Desktop.Printers
+@inject CameraHub Cameras
+@inject IJSRuntime JS
+@implements IDisposable
+
+@*
+    Live card of a Bambu Lab printer (PrinterLiveCard, design validated in v1.0.51): state strip and halo, header, camera
+    edge to edge, thin progress line with a dot (a green check once done), three facts — or one panel when done or offline —
+    then temperatures and AMS (not in compact mode). Every card keeps the same size whatever its state. Read only.
+*@
+<article class="pcard @Tone" aria-label="@("Imprimante " + W.Printer.Name)">
+    <div class="pcard-halo"></div>
+    <div class="pcard-body">
+        <div class="pcard-strip"></div>
+        <header class="pcard-head">
+            <span class="pcard-chip"><Icon Name="printer" Size="18" /></span>
+            <strong class="pcard-name">@W.Printer.Name</strong>
+            @if (Alerts.Count > 0)
+            {
+                <button id="@("alerts-" + key)" class="pbadge danger" title="Lire les alertes de l’imprimante" aria-label="@($"{AlertsText} : lire le détail")" @onclick="ShowAlerts"><Icon Name="alert" Size="12" />@AlertsText</button>
+            }
+            <span class="pbadge @Tone">@if (Tone == "info") { <Icon Name="play" Size="12" /> }@Badge</span>
+        </header>
+
+        <div class="pcard-camera" @ondblclick="() => OnFullScreen.InvokeAsync(W)">
+            @if (feed is not null)
+            {
+                <img data-camera="@feed.Url" src="@feed.Url" alt="@("Caméra de " + W.Printer.Name)" />
+            }
+            @if (feed?.Note is { } note || feed is null)
+            {
+                <div class="pcard-waiting"><Icon Name="camera" Size="28" /><span>@(feed?.Note ?? "Caméra en pause")</span></div>
+            }
+            else
+            {
+                <span class="pcard-live"><i></i>En direct</span>
+            }
+            <button class="pcard-full" title="Plein écran (double-clic sur l’image)" aria-label="@("Caméra de " + W.Printer.Name + " en plein écran")" @onclick="() => OnFullScreen.InvokeAsync(W)"><Icon Name="expand" Size="16" /></button>
+        </div>
+
+        <section class="pcard-section">
+            <div class="pcard-job @(Printing ? "" : "muted")"><Icon Name="cube" Size="16" /><span>@JobText</span></div>
+            <div class="pcard-progress" style="@(Offline ? "opacity:0" : null)">
+                <div class="pcard-track">
+                    <div class="pcard-fill @(Finished ? "done" : "")" style="width:@(Fraction.ToString("0.###", CultureInfo.InvariantCulture))%"></div>
+                    @if (Finished)
+                    {
+                        <span class="pcard-check" style="left:100%"><Icon Name="ok" Size="12" /></span>
+                    }
+                    else if (Fraction > 0)
+                    {
+                        <span class="pcard-dot" style="left:@(Fraction.ToString("0.###", CultureInfo.InvariantCulture))%"></span>
+                    }
+                </div>
+                <span class="pcard-percent">@(Percent?.ToString() ?? "—")@if (Percent is not null) { <small> %</small> }</span>
+            </div>
+        </section>
+
+        <div class="pcard-facts">
+            <div class="pcard-row" style="@(StatePanel ? "opacity:0;pointer-events:none" : null)">
+                @Tile("Fin prévue", "clock", FinishValue, FinishNote, null, null)
+                @Tile("Restant", "hourglass", RemainingValue, null, null, null)
+                @Tile("Couche", "layers", LayerValue, null, LayerSuffix, null)
+            </div>
+            @if (StatePanel)
+            {
+                <div class="pcard-state">
+                    <Icon Name="@(Offline ? "alert" : "ok")" Size="28" />
+                    <div><strong>@(Offline ? "Hors ligne" : "Impression terminée")</strong>
+                        @if (StateNote is { } stateNote)
+                        {
+                            <span class="faint">@stateNote</span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (!Compact)
+        {
+            <section class="pcard-section pcard-details" style="@(StatePanel ? "opacity:.35" : null)">
+                <h4><Icon Name="thermo" Size="14" />Températures</h4>
+                <div class="pcard-row">
+                    @Tile(S?.HasTwoNozzles == true ? "Buses D · G" : "Buse", "nozzle", NozzleValue, Target(S?.NozzleTarget), S?.HasTwoNozzles == true ? " °C" : null, Gauge(S?.Nozzle, S?.NozzleTarget))
+                    @Tile("Plateau", "heat", Degrees(S?.Bed), Target(S?.BedTarget), null, Gauge(S?.Bed, S?.BedTarget))
+                    @Tile("Enceinte", "cube", BambuLink.HasJpegCamera(W.Printer.Model) ? "—" : Degrees(S?.Chamber), BambuLink.HasJpegCamera(W.Printer.Model) ? "non mesurée" : null, null, null)
+                </div>
+                <h4><Icon Name="spool" Size="14" />AMS</h4>
+                <div class="pcard-trays">
+                    @foreach (var tray in Trays)
+                    {
+                        <span class="pcard-tray" aria-label="@($"{tray.Type} #{tray.ColorHex}")"><i style="background:#@Hex(tray.ColorHex)"></i><small>@tray.Type</small></span>
+                    }
+                    @if (Trays.Count == 0)
+                    {
+                        <small class="faint">@(S is null ? "—" : "Aucune bobine détectée")</small>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+
+    @if (alertsOpen)
+    {
+        <div class="pcard-alerts" role="dialog" aria-label="Alertes de l’imprimante">
+            <header><strong>@AlertsText</strong><button class="ibtn small" aria-label="Fermer" @onclick="() => alertsOpen = false"><Icon Name="close" Size="14" /></button></header>
+            @foreach (var alert in Alerts.OrderByDescending(a => a.Since))
+            {
+                <div class="pcard-alert">
+                    <span class="overline">@(alert.Severity.ToUpperInvariant() + (alert.Since is { } since ? " · depuis le " + since.ToString("d MMMM à HH:mm", French) : ""))</span>
+                    <span>@BambuHmsCatalog.Describe(alert, BambuHmsTexts.Current)</span>
+                    <span class="faint">@alert.DisplayCode</span>
+                </div>
+            }
+        </div>
+    }
+</article>
+
+@code {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+
+    [Parameter, EditorRequired] public WatchedPrinter W { get; set; } = default!;
+    [Parameter] public bool Compact { get; set; }
+    /// <summary>The camera runs only while someone can see it.</summary>
+    [Parameter] public bool CameraOn { get; set; } = true;
+    [Parameter] public EventCallback<WatchedPrinter> OnFullScreen { get; set; }
+    /// <summary>Preview without a printer (tests, captures): no camera connection.</summary>
+    [Parameter] public bool Preview { get; set; }
+
+    private CameraFeed? feed;
+    private Timer? noteTimer;
+    private bool alertsOpen;
+    private string key = Guid.NewGuid().ToString("N")[..8];
+
+    private BambuStatus? S => W.Status;
+    private bool Offline => W.Offline is not null;
+    private bool Printing => S?.IsPrinting == true;
+    private bool Finished => S?.State == "FINISH";
+    private bool StatePanel => Finished || Offline;
+    private int? Percent => Printing ? S!.Percent ?? 0 : Finished ? 100 : null;
+    private double Fraction => Percent ?? 0;
+    private IReadOnlyList<BambuAlert> Alerts => S?.Alerts ?? [];
+    private string AlertsText => $"{Alerts.Count} alerte{(Alerts.Count > 1 ? "s" : "")}";
+    private IReadOnlyList<BambuTray> Trays => S?.Trays ?? [];
+
+    private string Badge => Offline ? "Hors ligne" : S?.StateLabel ?? "Connexion…";
+    private string Tone => Offline ? "" : S?.State switch { "RUNNING" or "PREPARE" or "SLICING" => "info", "PAUSE" => "warn", "FAILED" => "danger", "FINISH" => "ok", _ => "" };
+
+    private string JobText => W.Offline ?? ((Printing || Finished) && S?.JobName is { } job ? job : "Aucune impression en cours");
+    private int Minutes => Printing ? S!.RemainingMinutes ?? 0 : 0;
+    private string FinishValue => Minutes > 0 ? DateTime.Now.AddMinutes(Minutes).ToString("HH:mm", French) : Finished ? "Terminée" : "—";
+    private string? FinishNote => Minutes > 0 ? FinishDay(DateTime.Now.AddMinutes(Minutes)) : null;
+    private string RemainingValue => Minutes > 0 ? (Minutes >= 60 ? $"{Minutes / 60} h {Minutes % 60:00}" : $"{Minutes} min") : "—";
+    private string LayerValue => (Printing || Finished) && S!.Layer is { } layer && S.TotalLayers is > 0 ? layer.ToString(CultureInfo.CurrentCulture) : "—";
+    private string? LayerSuffix => LayerValue == "—" ? null : $" / {S!.TotalLayers}";
+    private string NozzleValue => S?.HasTwoNozzles == true ? $"{Whole(S.Nozzle)} · {Whole(S.SecondNozzle)}" : Degrees(S?.Nozzle);
+    private string? StateNote => Offline ? "Nouvel essai automatique" : W.FinishedAt is { } at ? "à " + at.ToString("HH:mm", French) + " · " + FinishDay(at) : null;
+
+    /// <summary>"aujourd’hui", "demain" or "ven. 28 nov." (PrinterLiveCard.FinishDay).</summary>
+    public static string FinishDay(DateTime end, DateTime? now = null)
+    {
+        var today = (now ?? DateTime.Now).Date;
+        return end.Date == today ? "aujourd’hui" : end.Date == today.AddDays(1) ? "demain" : end.ToString("ddd d MMM", French);
+    }
+
+    private static string Whole(double? value) => value is { } v ? v.ToString("0", CultureInfo.CurrentCulture) : "—";
+    private static string Degrees(double? value) => value is { } v ? v.ToString("0", CultureInfo.CurrentCulture) + " °C" : "—";
+    private static string? Target(double? value) => value is > 0 ? "cible " + Degrees(value) : null;
+    private static double? Gauge(double? current, double? target) => current is { } c && target is > 0 ? Math.Clamp(c / target.Value, 0, 1) : null;
+    // Only hexadecimal digits reach the style attribute.
+    private static string Hex(string value) => value.Length is 6 or 8 && value.All(Uri.IsHexDigit) ? value : "808080";
+
+    private static RenderFragment Tile(string label, string icon, string value, string? note, string? suffix, double? gauge) => __builder =>
+    {
+        <div class="ptile" aria-label="@($"{label} : {value}{suffix} {note}".Trim())">
+            <span class="ptile-label"><span class="ptile-icon"><Icon Name="@icon" Size="14" /></span>@label</span>
+            <span class="ptile-value">@value@if (suffix is not null) { <small>@suffix</small> }</span>
+            <span class="ptile-note">@(note ?? " ")</span>
+            @if (gauge is { } g)
+            {
+                <i class="ptile-gauge" style="width:@((g * 100).ToString("0.#", CultureInfo.InvariantCulture))%"></i>
+            }
+        </div>
+    };
+
+    protected override void OnParametersSet()
+    {
+        if (Preview) return;
+        if (CameraOn && feed is null)
+        {
+            feed = Cameras.Acquire(W.Printer, W.Connection);
+            // The camera note (connecting, unreachable) changes without a state change: looked at every second.
+            noteTimer = new Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
+        }
+        else if (!CameraOn && feed is not null) StopCamera();
+    }
+
+    private void StopCamera()
+    {
+        noteTimer?.Dispose(); noteTimer = null;
+        feed = null;
+        Cameras.Release(W.Printer.Id);
+    }
+
+    private void ShowAlerts() => alertsOpen = !alertsOpen;
+
+    public void Dispose() { if (feed is not null) StopCamera(); }
+}

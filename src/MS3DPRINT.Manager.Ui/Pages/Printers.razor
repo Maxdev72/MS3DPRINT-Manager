@@ -7,6 +7,7 @@
 @inject IJSRuntime JS
 @inject Dialogs Dialogs
 @inject Notifications Notifications
+@inject PrinterMonitor Monitor
 
 @* Printers page (MainWindow.Printers.cs): the machines, their hourly cost and power. *@
 <div class="page">
@@ -150,6 +151,8 @@
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
         { Notifications.Notify(exception.Message, error: true); }
         await LoadAsync();
+        // Surveillance follows the printer list and its connections.
+        await Monitor.RefreshAsync(root);
     }
 
     private async Task Save(PrinterProfile? original, PrinterForm.Result? result)

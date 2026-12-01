@@ -11,7 +11,7 @@
 <div class="page">
     <header class="page-head">
         <span class="faint">Essai technique</span>
-        <h1>Visionneuse 3D et fichiers</h1>
+        <h1>Visionneuse 3D</h1>
     </header>
 
     <div class="viewer" data-drop="modele">
@@ -37,9 +37,6 @@
         </div>
     }
 
-    <div>
-        <button class="btn" @onclick="OpenCameras"><Icon Name="camera" Size="15" /> Caméras dans une fenêtre séparée</button>
-    </div>
 </div>
 
 @code {
@@ -100,8 +97,6 @@
         path = null;
         await viewer!.InvokeVoidAsync("clear", canvas);
     }
-
-    private void OpenCameras() => Desktop.OpenWindow("fenetre/cameras", "Surveillance · MS3DPRINT Manager");
 
     public async ValueTask DisposeAsync()
     {
