@@ -4,6 +4,11 @@
 @using MS3DPRINT.Manager.Core.Tasks
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Core.Files
+@inject FileOpener Opener
+@inject IDesktop Desktop
+@inject Notifications Notifications
+@implements IDisposable
 
 <div class="page">
     <header class="page-head">
@@ -61,6 +66,30 @@
                         </div>
                     </a>
                 }
+
+                <div class="section-head recent-head"><h2>Fichiers récents</h2></div>
+                @if (recentError is not null)
+                {
+                    <p class="empty list-empty">Récents indisponibles. Les fichiers restent accessibles depuis vos projets et dossiers.</p>
+                }
+                else if (recent.Count == 0)
+                {
+                    <p class="empty list-empty">Vos fichiers ouverts apparaîtront ici pour les retrouver rapidement.</p>
+                }
+                @foreach (var item in recent.Take(recentShown))
+                {
+                    <div class="li recent" title="@item.Entry.RelativePath">
+                        <button class="row-link plain li-text" disabled="@(!item.Safe)" aria-label="@("Réouvrir " + Path.GetFileName(item.Path))" @onclick="() => Opener.Open(item.Path)">
+                            <span class="li-title">@Path.GetFileName(item.Path)</span>
+                            <span class="li-sub">@(item.Available ? item.Entry.OpenedAt.ToLocalTime().ToString("dd/MM à HH:mm") : "Indisponible · déplacé ou supprimé")</span>
+                        </button>
+                        <button class="ibtn small" disabled="@(!item.Safe)" title="Voir le dossier du fichier" aria-label="@("Voir le dossier de " + Path.GetFileName(item.Path))" @onclick="() => ShowFolder(item.Path)"><Icon Name="folder" Size="15" /></button>
+                    </div>
+                }
+                @if (recent.Count > recentShown)
+                {
+                    <button class="btn small" @onclick="() => recentShown = recent.Count">Afficher les @recent.Count fichiers récents</button>
+                }
             </section>
         </div>
     }
@@ -72,7 +101,9 @@
     private WorkspaceDashboard? dashboard;
     private IReadOnlyList<WorkTask> dueTasks = [];
     private int dueTaskCount, lateTasks;
-    private string? error;
+    private string? error, recentError;
+    private IReadOnlyList<(RecentFile Entry, string Path, bool Available, bool Safe)> recent = [];
+    private int recentShown = 4;
 
     protected override async Task OnInitializedAsync()
     {
@@ -86,12 +117,45 @@
                 .OrderBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).Take(5).ToArray();
             dueTaskCount = dashboard.Tasks.Count(t => !t.IsCompleted && t.DueDate <= today);
             lateTasks = dashboard.Tasks.Count(t => !t.IsCompleted && t.DueDate < today);
+            await LoadRecentAsync();
+            Opener.RecentChanged += OnRecentChanged;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
             error = "Impossible de lire l’espace de travail.";
         }
     }
+
+    private void OnRecentChanged() => _ = InvokeAsync(async () => { await LoadRecentAsync(); StateHasChanged(); });
+
+    private async Task LoadRecentAsync()
+    {
+        var root = new WorkspaceLocation().Resolve();
+        try
+        {
+            recent = await Task.Run(() =>
+            {
+                var store = new RecentFileStore(root);
+                return store.Load().Select(entry =>
+                {
+                    try { var path = store.Resolve(entry); return (entry, path, File.Exists(path), true); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return (entry, Path.Combine(root, entry.RelativePath), false, false); }
+                }).ToArray();
+            });
+            recentError = null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+        { recentError = exception.Message; }
+    }
+
+    // shortcut: opens the Explorer; the current version opens the folder inside the application (Dossiers page, to rebuild).
+    private void ShowFolder(string path)
+    {
+        if (Path.GetDirectoryName(path) is { } parent && Directory.Exists(parent)) Desktop.OpenFolder(parent);
+        else Notifications.Notify("Le dossier de ce fichier est indisponible.", error: true);
+    }
+
+    public void Dispose() => Opener.RecentChanged -= OnRecentChanged;
 
     private string Summary
     {

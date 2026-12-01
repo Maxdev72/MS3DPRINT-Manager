@@ -36,6 +36,7 @@ public sealed class FileBrowserTests : BunitContext, IDisposable
         Services.AddSingleton<IDesktop>(_desktop);
         Services.AddScoped<Dialogs>();
         Services.AddSingleton<Notifications>();
+        Services.AddScoped<FileOpener>();
     }
 
     void IDisposable.Dispose()

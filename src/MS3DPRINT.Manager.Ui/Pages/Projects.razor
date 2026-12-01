@@ -108,7 +108,9 @@
                 </section>
             }
 
-            @if (linkedEstimates.Count > 0)
+            <ProjectClassification Root="@root" Project="sheet" />
+        <ProjectBalanceSection Root="@root" Reference="@sheet.Reference" />
+        @if (linkedEstimates.Count > 0)
             {
                 <details class="section-fold">
                     <summary>Estimations liées (@linkedEstimates.Count) <span class="faint">Retrouver les prix enregistrés pour ce projet</span></summary>

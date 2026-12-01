@@ -46,7 +46,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
 | Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
 | Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ✅ sauf « Ouvrir » (Explorateur au lieu du dossier dans l'app, avec la page Dossiers) |
-| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | 🔶 étapes 1 et 2 faites (liste, calendrier, fiche, fichiers) ; classification, solde, fichiers récents à venir |
+| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ✅ sauf « Préparer une estimation » / « Enregistrer un encaissement » (avec Estimations et Recettes) et le mode serveur |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ⬜ |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ⬜ |
 | Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ⬜ (caméras prêtes) |
@@ -137,7 +137,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Fiche projet : tâches ouvertes (8 premières) et « Gérer les tâches du projet » | ✅ | relu |
 | Fiche projet : estimations liées | 🔶 | liste affichée ; ouverture dans Estimations avec cette page |
 | Fiche projet : « Préparer une estimation », « Enregistrer un encaissement » | ⬜ | avec Estimations et Recettes |
-| Fiche projet : classification, solde du projet | ⬜ | étape suivante |
+| Fiche projet : fichiers à classer (toutes les 10 s, Classer / Ignorer), bilan du projet (estimé, encaissé, reste, achats) | ✅ | bilan vérifié ; classement relu |
 | Fiche projet : fichiers | ✅ | voir le détail des fichiers ci-dessous |
 | Projets du serveur (atelier distant) | ⬜ | avec le lot Atelier distant |
 
@@ -158,5 +158,5 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Import : progression, « Arrêter après ce fichier », bilan dans le centre de notifications | ✅ | test |
 | Import : suppression des originaux seulement sur demande, après vérification de la copie (« Conserver les sources » a le focus) | ✅ | test |
 | Glisser des fichiers (ou la sélection) vers l'Explorateur | 🔶 | à essayer à la souris |
-| Fichiers récemment ouverts | ⬜ | `MainWindow.Files.Recent.cs`, avec l'Accueil |
+| Fichiers récemment ouverts (Accueil : 4 puis « Afficher les n », réouvrir, voir le dossier) | 🔶 | essai ; « voir le dossier » ouvre l'Explorateur |
 | Miniatures des modèles 3D, grand aperçu au survol | ⬜ | avec la visionneuse |

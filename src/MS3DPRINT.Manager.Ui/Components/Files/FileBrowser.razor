@@ -7,7 +7,7 @@
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
 @inject Notifications Notifications
-@inject NavigationManager Nav
+@inject FileOpener Opener
 @implements IDisposable
 
 @*
@@ -148,7 +148,7 @@
             <div class="pop-list" role="menu">
                 @if (!m.IsDirectory)
                 {
-                    <button class="pop-item" role="menuitem" @onclick="() => Run(() => OpenWith(m.FullPath))"><Icon Name="file" Size="14" /><span>Ouvrir avec…</span></button>
+                    <button class="pop-item" role="menuitem" @onclick="() => Run(() => { Opener.OpenWith(m.FullPath); })"><Icon Name="file" Size="14" /><span>Ouvrir avec…</span></button>
                     <button class="pop-item" role="menuitem" @onclick="() => Run(() => Mail([m.FullPath]))"><Icon Name="arrow" Size="14" /><span>Joindre à un e-mail</span></button>
                 }
                 <button class="pop-item" role="menuitem" @onclick="() => Run(() => renaming = m.FullPath)"><Icon Name="edit" Size="14" /><span>Renommer</span></button>
@@ -183,10 +183,6 @@
 {
     <ImportForms Sources="sources" OnSources="DeleteSources" />
 }
-@if (preview is { } shown)
-{
-    <FilePreview Path="@shown" OnClose="() => preview = null" OnOpenOutside="OpenOutside" />
-}
 
 @code {
     private const int PageSize = 50;
@@ -216,7 +212,7 @@
     private readonly string zone = "files-" + Guid.NewGuid().ToString("N")[..8];
     private List<ProjectFileEntry>? entries;
     private readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
-    private string? anchor, readError, renaming, preview, loadedDirectory;
+    private string? anchor, readError, renaming, loadedDirectory;
     private string query = "";
     private FileFamily family = FileFamily.All;
     private int page;
@@ -345,37 +341,7 @@
 
     // ───────────── Opening ─────────────
 
-    private async Task Open(string path)
-    {
-        if (!File.Exists(path)) { Notifications.Notify("Ce fichier n’est plus disponible.", error: true); return; }
-        if (PreviewFileSupport.GetKind(path) != PreviewFileKind.None) { preview = path; return; }
-        if (ThreeDFileSupport.IsPreviewable(path)) { Nav.NavigateTo("essai-3d?fichier=" + Uri.EscapeDataString(path)); return; }
-        await Task.CompletedTask;
-        OpenOutside(path);
-    }
-
-    private void OpenOutside(string path)
-    {
-        if (ExecutableFileGuard.IsExecutable(path))
-        {
-            Notifications.Notify("Ce fichier est un programme ou un script : le logiciel ne le lance pas. Ouvrez son dossier dans l’Explorateur si vous êtes sûr de sa provenance.", error: true);
-            return;
-        }
-        if (Desktop.OpenFile(path)) return;
-        // Windows has no application for this type of file: a slicer for a 3D model, else the « Ouvrir avec » window.
-        if (SlicerLauncher.TryOpen(path) is { } slicer) { Notifications.Notify($"Ouvert dans {slicer}."); return; }
-        OpenWith(path);
-    }
-
-    private void OpenWith(string path)
-    {
-        if (ExecutableFileGuard.IsExecutable(path))
-        {
-            Notifications.Notify("Ce fichier est un programme ou un script : le logiciel ne le lance pas. Ouvrez son dossier dans l’Explorateur si vous êtes sûr de sa provenance.", error: true);
-            return;
-        }
-        if (Desktop.OpenWith(path) is { } error) Notifications.Notify("Impossible d’ouvrir ce fichier avec une autre application : " + error, error: true);
-    }
+    private Task Open(string path) => Opener.Open(path);
 
     private void Mail(IReadOnlyList<string> paths)
     {

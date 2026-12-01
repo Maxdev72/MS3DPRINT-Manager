@@ -1,0 +1,14 @@
+@inject FileOpener Opener
+@implements IDisposable
+
+@* The window's file preview, opened by FileOpener from any page. *@
+@if (Opener.Preview is { } path)
+{
+    <FilePreview @key="path" Path="@path" OnClose="Opener.ClosePreview" OnOpenOutside="p => Opener.OpenOutside(p)" />
+}
+
+@code {
+    protected override void OnInitialized() => Opener.Changed += OnChanged;
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Opener.Changed -= OnChanged;
+}

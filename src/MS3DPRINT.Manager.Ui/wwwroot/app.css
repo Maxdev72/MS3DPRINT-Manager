@@ -367,3 +367,11 @@ tr:hover .quiet-row, .quiet-row:focus-visible { opacity: 1; }
 .preview-body { flex: 1; border: 0; width: 100%; min-height: 0; }
 .preview-body.image { display: grid; place-items: center; overflow: auto; background: var(--bg); }
 .preview-body.image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+.classify, .balance { display: flex; flex-direction: column; gap: 10px; }
+.classify-item { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.balance .facts { grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.recent-head { margin-top: 32px; }
+.li.recent { padding: 8px 4px; }
+.li.recent:hover { padding-left: 4px; }

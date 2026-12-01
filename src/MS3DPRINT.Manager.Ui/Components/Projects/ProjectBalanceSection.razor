@@ -1,0 +1,51 @@
+@using MS3DPRINT.Manager.Core.Estimates
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Purchases
+@using MS3DPRINT.Manager.Core.Revenues
+
+@* One compact line of figures for the project (BuildProjectBalanceSection), shown only when there is something to say. *@
+@if (balance is { HasData: true } b)
+{
+    <section class="balance" title="Calcul d’après les recettes et achats rattachés à la référence du projet. Les cotisations, l’électricité et l’usure des machines ne sont pas déduites.">
+        <div class="section-head"><h2>Bilan du projet</h2></div>
+        <dl class="facts">
+            <div><dt>Estimé (dernier devis)</dt><dd class="num">@(b.Quoted is { } q ? RevenueExporter.Money(q) : "Pas de devis")</dd></div>
+            <div><dt>Encaissé (@b.RevenueLines)</dt><dd class="num">@RevenueExporter.Money(b.Collected)</dd></div>
+            @if (b.RemainingToCollect is { } left)
+            {
+                <div><dt>Reste à encaisser</dt><dd class="num">@RevenueExporter.Money(left)</dd></div>
+            }
+            @if (b.PurchaseLines > 0)
+            {
+                <div><dt>Achats liés (@b.PurchaseLines)</dt><dd class="num">@RevenueExporter.Money(b.Purchases)</dd></div>
+            }
+            @if (b.RevenueLines > 0 || b.PurchaseLines > 0)
+            {
+                <div><dt>Encaissé − achats</dt><dd class="num">@RevenueExporter.Money(b.NetOfPurchases)</dd></div>
+            }
+        </dl>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Root { get; set; } = "";
+    [Parameter, EditorRequired] public string Reference { get; set; } = "";
+
+    private MS3DPRINT.Manager.Core.Projects.ProjectBalance? balance;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            var root = Root; var reference = Reference;
+            balance = await Task.Run(() =>
+            {
+                var revenues = new RevenueJournal(root); var purchases = new PurchaseJournal(root);
+                return ProjectBalanceCalculator.Compute(reference, new EstimateStore(root).LoadReadable(),
+                    revenues.Years().SelectMany(y => revenues.Load(y).Lines), purchases.Years().SelectMany(y => purchases.Load(y).Lines));
+            });
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+        { balance = null; }
+    }
+}

@@ -1,0 +1,86 @@
+@using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Templates
+@using MS3DPRINT.Manager.Core.Workspace
+@inject Notifications Notifications
+@implements IDisposable
+
+@*
+    Files that a slicer saved inside the project and that can be filed in the right folder, with the user's confirmation
+    (MainWindow.Projects.Classification.cs): looked for every 10 seconds while the sheet is open.
+*@
+@if (proposals.Count > 0)
+{
+    <section class="classify">
+        <div class="section-head"><h2>Fichiers à classer (@proposals.Count)</h2></div>
+        <p class="muted">Projets enregistrés par un logiciel externe, à ranger dans ce projet.</p>
+        @foreach (var proposal in proposals)
+        {
+            <div class="classify-item">
+                <strong>@Path.GetFileName(proposal.FilePath)</strong>
+                <span class="muted">@proposal.Reason</span>
+                <span class="faint">Proposé : @proposal.Destination.RelativeDirectory.Replace('\\', '/')/@proposal.Destination.FileName</span>
+                <div class="row-actions">
+                    <button class="btn primary small" @onclick="() => Accept(proposal)">Classer</button>
+                    <button class="btn small" @onclick="() => Ignore(proposal)">Ignorer</button>
+                </div>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
+
+    [Parameter, EditorRequired] public string Root { get; set; } = "";
+    [Parameter, EditorRequired] public ProjectSummary Project { get; set; } = default!;
+
+    private IReadOnlyList<ClassificationProposal> proposals = [];
+    private Timer? timer;
+    private int scanning;
+
+    protected override void OnInitialized() => timer = new Timer(_ => InvokeAsync(RefreshAsync), null, TimeSpan.Zero, Interval);
+
+    private async Task RefreshAsync()
+    {
+        if (Interlocked.Exchange(ref scanning, 1) == 1) return;
+        try
+        {
+            var root = Root; var project = Project;
+            proposals = await Task.Run(() =>
+            {
+                var template = new ProjectTemplateStore(new WorkspaceMetadataPaths(root)).Load();
+                var ignored = new IgnoredClassificationStore(root).Load();
+                return ExternalFileClassifier.Scan(project.ProjectPath, project.FolderName, template)
+                    .Where(p => !ignored.Contains(Path.GetRelativePath(root, p.FilePath).Replace('\\', '/'))).ToArray();
+            });
+            StateHasChanged();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+        { proposals = []; }
+        finally { Volatile.Write(ref scanning, 0); }
+    }
+
+    private async Task Accept(ClassificationProposal proposal)
+    {
+        try
+        {
+            await Task.Run(() => new ProjectFileTransferService().Move(proposal.FilePath, Project.ProjectPath, proposal.Destination));
+            Notifications.Notify($"« {Path.GetFileName(proposal.FilePath)} » classé dans {proposal.Destination.RelativeDirectory.Replace('\\', '/')}.");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or ProjectFileTransferException or FolderConflictException)
+        { Notifications.Notify("Classement impossible : " + exception.Message, error: true); }
+        await RefreshAsync();
+    }
+
+    private async Task Ignore(ClassificationProposal proposal)
+    {
+        try { await Task.Run(() => new IgnoredClassificationStore(Root).Add(Path.GetRelativePath(Root, proposal.FilePath))); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        { Notifications.Notify(exception.Message, error: true); }
+        await RefreshAsync();
+    }
+
+    public void Dispose() => timer?.Dispose();
+}

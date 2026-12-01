@@ -61,6 +61,7 @@ internal sealed class MainWindow : Window
         services.AddSingleton<Notifications>();
         // One per window: each window asks its own questions.
         services.AddScoped<Dialogs>();
+        services.AddScoped<FileOpener>();
         var provider = services.BuildServiceProvider();
         ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
         return provider;
