@@ -1,0 +1,32 @@
+@page "/dossiers"
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Ui.Components.Files
+@inject NavigationManager Nav
+
+@* A folder of the workspace opened in the app (MainWindow.Folders.cs): the same file browser as a project, limited to the workspace. *@
+<div class="page wide">
+    @if (Folder is null)
+    {
+        <div class="state"><strong>Dossier introuvable</strong><p class="muted">Ce dossier n’est pas dans l’espace de travail, ou il a été déplacé.</p><a class="btn" href="documents">Documents</a></div>
+    }
+    else
+    {
+        <header class="page-head">
+            <a class="back-link" href="documents"><Icon Name="back" Size="14" />Documents</a>
+            <h1>@Path.GetFileName(Folder)</h1>
+        </header>
+        <FileBrowser Root="@root" BrowseRoot="@root" Directory="@Folder" OnOpenFolder="path => Nav.NavigateTo(Url(path))" />
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "chemin")] public string? PathQuery { get; set; }
+
+    private readonly string root = new WorkspaceLocation().Resolve();
+
+    /// <summary>Only a folder inside the workspace is shown: a link from elsewhere cannot open the rest of the disk.</summary>
+    private string? Folder => PathQuery is { Length: > 0 } path && Directory.Exists(path) && WorkspaceEntityPaths.IsInside(root, path) ? path : null;
+
+    public static string Url(string path) => "dossiers?chemin=" + Uri.EscapeDataString(path);
+}

@@ -6,6 +6,7 @@
 @using MS3DPRINT.Manager.Ui.Components.Collections
 @inject IJSRuntime JS
 @inject IDesktop Desktop
+@inject NavigationManager Nav
 @inject Dialogs Dialogs
 @inject Notifications Notifications
 
@@ -69,7 +70,7 @@
                         var id = "collection-more-" + Math.Abs(item.Path.GetHashCode());
                         <tr>
                             <td>
-                                <button class="row-link plain" title="Ouvrir le dossier" @onclick="() => Desktop.OpenFolder(item.Path)">
+                                <button class="row-link plain" title="Ouvrir le dossier" @onclick="() => Nav.NavigateTo(Folders.Url(item.Path))">
                                     <strong>@item.Name</strong>
                                     @if (!string.IsNullOrWhiteSpace(item.Profile?.Description))
                                     {
@@ -101,7 +102,7 @@
         @if (menuItem is { } m)
         {
             <div class="pop-list" role="menu">
-                <button class="pop-item" role="menuitem" @onclick="() => Run(() => Desktop.OpenFolder(m.Path))"><Icon Name="folder" Size="14" />Ouvrir</button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => Nav.NavigateTo(Folders.Url(m.Path)))"><Icon Name="folder" Size="14" />Ouvrir</button>
                 <button class="pop-item" role="menuitem" @onclick="() => Run(() => editing = new Editing(m))"><Icon Name="edit" Size="14" />Modifier</button>
                 <button class="pop-item" role="menuitem" @onclick="() => Run(() => rename = m)"><Icon Name="edit" Size="14" />Renommer</button>
                 <button class="pop-item" role="menuitem" @onclick="() => Run(() => move = m)"><Icon Name="arrow" Size="14" />Déplacer</button>

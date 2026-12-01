@@ -1,0 +1,69 @@
+@page "/documents"
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Templates
+
+@* Documents (MainWindow.Documents.cs): the company folders of the workspace (administrative, accounting, commercial…), opened in the app. *@
+<div class="page">
+    <header class="page-head list-head">
+        <div class="tasks-title"><h1>Documents</h1><span class="faint">Les dossiers de l’entreprise, rangés dans l’espace de travail.</span></div>
+    </header>
+    @if (error is not null)
+    {
+        <div class="state"><strong>Documents indisponibles</strong><p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p><p class="faint">@error</p><button class="btn" @onclick="LoadAsync">Réessayer</button></div>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Dossier</th><th>Contenu</th><th>Modifié le</th></tr></thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    <tr>
+                        <td><a class="row-link" href="@($"dossiers?chemin={Uri.EscapeDataString(row.Path)}")"><strong>@row.Label</strong><span class="faint clip-line">@row.Hint</span></a></td>
+                        <td>@(row.Count == 0 ? "Vide" : row.Count == 1 ? "1 élément" : $"{row.Count} éléments")</td>
+                        <td class="num">@row.Date.ToString("dd/MM/yyyy")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private sealed record Row(string Label, string Hint, string Path, int Count, DateTime Date);
+
+    // Folder name in FolderTemplates.Main, label, what to put in it, starter subfolders.
+    private static readonly (string Folder, string Label, string Hint, string[] Sub)[] Folders =
+    [
+        ("07_ADMINISTRATIF", "Administratif", "Statuts, immatriculation, assurances, banque, courriers", ["01_STATUTS_IMMATRICULATION", "02_ASSURANCES", "03_BANQUE", "04_IMPOTS_URSSAF", "05_CONTRATS_ABONNEMENTS", "06_COURRIERS"]),
+        ("08_COMPTABILITE", "Comptabilité", "Factures, déclarations, impôts, cotisations", ["01_FACTURES_VENTES", "02_FACTURES_ACHATS", "03_DECLARATIONS_TVA_CA", "04_RELEVES_BANCAIRES", "05_BILANS_JUSTIFICATIFS"]),
+        ("09_COMMERCIAL", "Commercial", "Prospection, tarifs, contrats, conditions de vente", ["01_PROSPECTION", "02_DEVIS_TARIFS", "03_CONTRATS_CGV", "04_SALONS_EVENEMENTS"]),
+        ("04_COMMUNICATION", "Communication", "Logo, réseaux sociaux, supports de présentation", ["01_LOGO_CHARTE", "02_RESEAUX_SOCIAUX", "03_SITE_WEB", "04_SUPPORTS_IMPRIMES"]),
+        ("10_RESSOURCES_MS3DPRINT", "Ressources", "Modèles de documents, tutoriels, références", ["01_MODELES_DOCUMENTS", "02_TUTORIELS", "03_REFERENCES"]),
+        ("99_ARCHIVES", "Archives", "Documents clos à garder", [])
+    ];
+
+    private IReadOnlyList<Row> rows = [];
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        var root = new WorkspaceLocation().Resolve();
+        try
+        {
+            rows = await Task.Run(() => Folders.Where(f => FolderTemplates.Main.Contains(f.Folder)).Select(f =>
+            {
+                var path = Path.Combine(root, f.Folder);
+                // Starter subfolders only in an empty folder, so ones the user deletes do not come back.
+                var fresh = !Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any();
+                Directory.CreateDirectory(path);
+                if (fresh) foreach (var sub in f.Sub) Directory.CreateDirectory(Path.Combine(path, sub));
+                return new Row(f.Label, f.Hint, path, Directory.EnumerateFileSystemEntries(path).Count(), Directory.GetLastWriteTime(path));
+            }).ToArray());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { error = e.Message; }
+    }
+}
