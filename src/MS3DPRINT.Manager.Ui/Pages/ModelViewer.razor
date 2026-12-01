@@ -1,0 +1,451 @@
+@page "/visionneuse"
+@page "/essai-3d"
+@using System.Globalization
+@using System.Numerics
+@using MS3DPRINT.Estimator
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Viewer
+@inject IJSRuntime JS
+@inject IDesktop Desktop
+@inject Notifications Notifications
+@inject NavigationManager Nav
+@implements IAsyncDisposable
+
+@*
+    3D viewer (ModelViewerView): the model drawn by three.js, read by the same C# loaders. Infos (size, unit, volume, weight
+    and time estimated by the estimator engine), display, measures, cutting plane, orientation, feasibility and walls.
+*@
+<div class="page wide viewer-page">
+    <header class="page-head list-head">
+        <div class="tasks-title">
+            <h1>Visionneuse 3D</h1>
+            @if (path is not null)
+            {
+                <span class="file-chip" draggable="true" data-drag-paths="@System.Text.Json.JsonSerializer.Serialize(new[] { path })" title="Glissez vers l’Explorateur pour copier le fichier"><Icon Name="file" Size="15" /> @Path.GetFileName(path)</span>
+            }
+        </div>
+        <div class="row-actions wrap">
+            <button class="btn" @onclick="Pick"><Icon Name="file" Size="15" />Ouvrir un fichier</button>
+            @if (mesh is not null)
+            {
+                <button class="btn" @onclick="OpenSlicer">Ouvrir dans le trancheur</button>
+                <a class="btn" href="@($"rendu?modele={Uri.EscapeDataString(path!)}")"><Icon Name="cube" Size="15" />Rendu produit</a>
+                <button class="btn primary" disabled="@(mass is null)" @onclick="CreateEstimate"><Icon Name="calc" Size="15" />Créer une estimation</button>
+            }
+        </div>
+    </header>
+
+    <div class="viewer-layout">
+        <div class="viewer big" data-drop="modele">
+            <canvas @ref="canvas" aria-label="Aperçu 3D du modèle"></canvas>
+            @if (path is null || error is not null)
+            {
+                <div class="viewer-empty">
+                    <span>@(error ?? "Déposez ici un fichier STL, OBJ ou 3MF")</span>
+                    <button class="btn" @onclick="Pick">Choisir un fichier…</button>
+                </div>
+            }
+            @if (measuring)
+            {
+                <span class="viewer-hint">Cliquez deux points de la pièce pour mesurer leur distance.</span>
+            }
+        </div>
+
+        <aside class="viewer-panel">
+            <div class="segmented render-tabs" role="tablist">
+                @for (var i = 0; i < Tabs.Length; i++)
+                {
+                    var index = i;
+                    <button role="tab" aria-selected="@((tab == index).ToString().ToLowerInvariant())" class="@(tab == index ? "on" : "")" @onclick="() => tab = index">@Tabs[i]</button>
+                }
+            </div>
+            <div class="render-tab">
+                @if (mesh is null)
+                {
+                    <p class="faint">Ouvrez un modèle pour voir ses dimensions, estimer son poids et sa durée, mesurer et vérifier ses parois.</p>
+                }
+                else
+                {
+                    @switch (tab)
+                    {
+                        case 0:
+                            <label class="field"><span>Unité du fichier</span>
+                                <select value="@unit.Key" @onchange="ChangeUnit">
+                                    @foreach (var u in ModelUnits.All) { <option value="@u.Key">@u.Label</option> }
+                                </select>
+                            </label>
+                            @Line("Dimensions", ModelUnits.FormatSize(mesh.Size, unit.MmPerUnit, "mm"))
+                            @if (ModelUnits.Warning(mesh.Size, unit.MmPerUnit) is { } warning) { <p class="warn">@warning</p> }
+                            @Line("Triangles", mesh.TriangleCount.ToString("N0", French))
+                            @if (measures is { } m)
+                            {
+                                @Line("Volume", (m.Volume * Cube / 1000).ToString("0.##", French) + " cm³")
+                                @Line("Surface", (m.SurfaceArea * unit.MmPerUnit * unit.MmPerUnit / 100).ToString("0.##", French) + " cm²")
+                                @Line("Maillage", m.IsClosed == true ? "Fermé" : m.IsClosed == false ? "Ouvert : à réparer avant impression" : "Non vérifié")
+                            }
+                            else { <p class="faint">Calcul du volume…</p> }
+                            <h3 class="settings-group">Estimation rapide</h3>
+                            <label class="field"><span>Matière</span>
+                                <select value="@material" @onchange="e => { material = int.Parse((string)e.Value!); Assess(); }">
+                                    @for (var i = 0; i < MeshVolume.Presets.Count; i++) { <option value="@i">@MeshVolume.Presets[i].Label</option> }
+                                </select>
+                            </label>
+                            <div class="form-row">
+                                <label class="field"><span>Remplissage (%)</span><input inputmode="decimal" value="@infill" @onchange="e => { infill = e.Value as string ?? infill; Assess(); }" /></label>
+                                <label class="field"><span>Parois (mm)</span><input inputmode="decimal" value="@walls" @onchange="e => { walls = e.Value as string ?? walls; Assess(); }" /></label>
+                            </div>
+                            <div class="form-row">
+                                <label class="field"><span>Couche</span>
+                                    <select value="@layer" @onchange="e => { layer = (string)e.Value!; Assess(); }">
+                                        @foreach (var h in new[] { "0.12", "0.16", "0.20", "0.24", "0.28" }) { <option value="@h">@h.Replace('.', ',') mm</option> }
+                                    </select>
+                                </label>
+                                <label class="field"><span>Imprimante</span>
+                                    <select value="@speed" @onchange="e => { speed = int.Parse((string)e.Value!); Assess(); }">
+                                        @for (var i = 0; i < ModelAssessment.SpeedClasses.Count; i++) { <option value="@i">@ModelAssessment.SpeedClasses[i].Label</option> }
+                                    </select>
+                                </label>
+                            </div>
+                            <label class="check"><input type="checkbox" checked="@supports" @onchange="e => { supports = e.Value is true; Assess(); }" /> Avec supports</label>
+                            @if (assessError is not null) { <p class="field-error">@assessError</p> }
+                            @if (quick is { } q)
+                            {
+                                @Line("Durée estimée", Duration(q.TimeSeconds / 3600), true)
+                                @Line("Poids estimé", q.WeightGrams.ToString("0.#", French) + " g", true)
+                                @Line("Filament", (q.FilamentLengthMm / 1000).ToString("0.##", French) + " m")
+                                @if (q.SupportVolumeMm3 > 0) { @Line("Supports", (q.SupportVolumeMm3 / 1000).ToString("0.##", French) + " cm³ de matière") }
+                                <p class="faint">Estimation du logiciel, sans trancheur : vérifiez dans Bambu Studio ou OrcaSlicer avant de vous engager.</p>
+                            }
+                            else if (mass is { } g) { @Line("Poids estimé", g.ToString("0.#", French) + " g", true) }
+                            @if (feasibility is { } summary) { @Line("Faisabilité", ModelAssessment.Summarize(summary)) }
+                            break;
+                        case 1:
+                            <div class="field"><span>Couleur</span>
+                                <div class="swatches">
+                                    @foreach (var c in Colors)
+                                    {
+                                        <button class="swatch-btn @(color == c ? "on" : "")" style="background:@c" aria-label="@("Couleur " + c)" @onclick="() => { color = c; _ = Look(); }"></button>
+                                    }
+                                </div>
+                            </div>
+                            <label class="check"><input type="checkbox" checked="@wireframe" @onchange="e => { wireframe = e.Value is true; _ = Look(); }" /> Fil de fer</label>
+                            <label class="check"><input type="checkbox" checked="@grid" @onchange="e => { grid = e.Value is true; _ = Look(); }" /> Grille au sol</label>
+                            <button class="btn small" @onclick="Frame">Recadrer la vue</button>
+                            <h3 class="settings-group">Orientation</h3>
+                            <p class="faint num">@Angles</p>
+                            @foreach (var (axis, label) in new[] { (0, "X"), (1, "Y"), (2, "Z") })
+                            {
+                                <div class="axis-row">
+                                    <span>Autour de @label</span>
+                                    <button class="btn small" @onclick="() => Rotate(axis, -90)">−90°</button>
+                                    <button class="btn small" @onclick="() => Rotate(axis, 90)">+90°</button>
+                                </div>
+                            }
+                            <button class="btn small" disabled="@orientation.IsIdentity" @onclick="ResetOrientation">Orientation du fichier</button>
+                            break;
+                        case 2:
+                            <h3 class="settings-group">Mesures</h3>
+                            <label class="check"><input type="checkbox" checked="@measuring" @onchange="ToggleMeasure" /> Mesurer en cliquant sur la pièce</label>
+                            @for (var i = 0; i + 1 < picks.Count; i += 2)
+                            {
+                                var d = Vector3.Distance(picks[i], picks[i + 1]) * unit.MmPerUnit;
+                                @Line($"Mesure {i / 2 + 1}", d.ToString("0.##", French) + " mm", true)
+                            }
+                            @if (picks.Count % 2 == 1) { <p class="faint">Cliquez le second point.</p> }
+                            <button class="btn small" disabled="@(picks.Count == 0)" @onclick="ClearMeasures">Effacer les mesures</button>
+                            <h3 class="settings-group">Plan de coupe</h3>
+                            <div class="segmented">
+                                @foreach (var (axis, label) in new[] { (-1, "Aucun"), (0, "X"), (1, "Y"), (2, "Z") })
+                                {
+                                    <button class="@(cutAxis == axis ? "on" : "")" @onclick="() => { cutAxis = axis; _ = Cut(); }">@label</button>
+                                }
+                            </div>
+                            @if (cutAxis >= 0)
+                            {
+                                <label class="field"><span>Position <span class="faint num">@cutText</span></span>
+                                    <input type="range" min="0" max="1" step="0.01" value="@cutShare.ToString(CultureInfo.InvariantCulture)" @oninput="e => { cutShare = double.Parse((string)e.Value!, CultureInfo.InvariantCulture); _ = Cut(); }" />
+                                </label>
+                                <label class="check"><input type="checkbox" checked="@cutFlip" @onchange="e => { cutFlip = e.Value is true; _ = Cut(); }" /> Voir l’autre côté</label>
+                            }
+                            break;
+                        default:
+                            <h3 class="settings-group">Faisabilité</h3>
+                            <p class="faint">Vérifie l’étanchéité du maillage, les parois trop fines, les surplombs et la base posée sur le plateau. Calculé par le logiciel, sans découpeur.</p>
+                            @if (feasibility is { } report)
+                            {
+                                <strong class="@(report.Verdict == FeasibilityVerdict.NotPrintable ? "warn" : "")">@ModelAssessment.Describe(report.Verdict)</strong>
+                                @foreach (var issue in report.Issues)
+                                {
+                                    <p class="@(issue.Severity == FeasibilitySeverity.Info ? "faint" : "muted")">@issue.Message</p>
+                                }
+                            }
+                            else { <p class="faint">Analyse en cours…</p> }
+                            <h3 class="settings-group">Parois : mesure détaillée</h3>
+                            <label class="field"><span>Épaisseur minimale (mm)</span><input inputmode="decimal" @bind="wallThreshold" /></label>
+                            <div class="row-actions">
+                                <button class="btn small" disabled="@(wallCancel is not null)" @onclick="AnalyzeWalls">Analyser les parois</button>
+                                <button class="btn small" disabled="@(wallCancel is null)" @onclick="() => wallCancel?.Cancel()">Annuler</button>
+                            </div>
+                            @if (wallSummary is not null) { <strong>@wallSummary</strong> }
+                            @if (wallDetail is not null) { <p class="faint">@wallDetail</p> }
+                            break;
+                    }
+                }
+            </div>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private static readonly string[] Tabs = ["Infos", "Affichage", "Outils", "Analyse"];
+    private static readonly string[] Colors = ["#B8C2FF", "#DE4343", "#F2B134", "#3FB37F", "#2F6FD6", "#EDEDED", "#3A3A40"];
+
+    [CascadingParameter(Name = "Dark")] public bool Dark { get; set; }
+    [SupplyParameterFromQuery(Name = "fichier")] public string? File { get; set; }
+
+    private ElementReference canvas;
+    private IJSObjectReference? viewer;
+    private DotNetObjectReference<ModelViewer>? self;
+    private string? path, error, packet, assessError, wallSummary, wallDetail, cutText;
+    private MeshModel? loaded, mesh;
+    private MeshMeasures? measures;
+    private ModelUnit unit = ModelUnits.Default;
+    private readonly ModelOrientation orientation = new();
+    private int tab, material, speed, cutAxis = -1, version;
+    private string infill = "15", walls = "0,8", layer = "0.20", wallThreshold = "0,8", color = Colors[0];
+    private bool supports = true, wireframe, grid = true, measuring, cutFlip;
+    private double cutShare = 0.5;
+    private double? mass;
+    private EstimateResult? quick;
+    private FeasibilityReport? feasibility;
+    private CancellationTokenSource? assessCancel, wallCancel;
+    private readonly List<Vector3> picks = [];
+
+    private double Cube => unit.MmPerUnit * unit.MmPerUnit * unit.MmPerUnit;
+
+    private string Angles
+    {
+        get
+        {
+            var a = orientation.EulerDegrees;
+            return $"X {ModelOrientation.FormatAngle(a.X)}° · Y {ModelOrientation.FormatAngle(a.Y)}° · Z {ModelOrientation.FormatAngle(a.Z)}°";
+        }
+    }
+
+    private static string Duration(double hours)
+    {
+        var total = TimeSpan.FromHours(hours);
+        return total.TotalHours >= 1 ? $"{(int)total.TotalHours} h {total.Minutes:00} min" : $"{Math.Max(1, total.Minutes)} min";
+    }
+
+    private static RenderFragment Line(string label, string value, bool strong = false) => __builder =>
+    {
+        <div class="value-row"><span>@label</span>@if (strong) { <strong>@value</strong> } else { <span>@value</span> }</div>
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        Desktop.FilesDropped += OnDropped;
+        self = DotNetObjectReference.Create(this);
+        viewer = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/MS3DPRINT.Manager.Ui/viewer.js");
+        await viewer.InvokeVoidAsync("open", canvas, Dark);
+        if (File is { Length: > 0 }) await Show(File);
+    }
+
+    private void OnDropped(string zone, IReadOnlyList<string> paths)
+    {
+        if (zone == "modele") _ = InvokeAsync(() => Show(paths[0]));
+    }
+
+    private async Task Pick()
+    {
+        if (await Desktop.PickFile("Choisir un modèle 3D", "Modèles 3D|*.stl;*.obj;*.3mf|Tous les fichiers|*.*") is { } chosen) await Show(chosen);
+    }
+
+    private async Task Show(string file)
+    {
+        path = file; error = null;
+        var current = ++version;
+        StateHasChanged();
+        try
+        {
+            loaded = await Task.Run(() => MeshLoader.Load(file));
+            if (current != version) return;
+            var saved = ModelUnitStore.Default.Get(file);
+            unit = ModelUnits.ByKey(saved) ?? ModelUnits.Default;
+            orientation.Reset();
+            picks.Clear(); cutAxis = -1; measuring = false; wallSummary = wallDetail = null;
+            await Send();
+            await viewer!.InvokeVoidAsync("measure", canvas, null);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or JSException)
+        {
+            error = exception.Message; mesh = null;
+            Notifications.Notify("Impossible d’afficher " + Path.GetFileName(file), error: true, detail: exception.Message);
+        }
+        StateHasChanged();
+    }
+
+    /// <summary>The model turned as chosen, drawn again; volume and estimates follow.</summary>
+    private async Task Send()
+    {
+        if (loaded is null) return;
+        mesh = orientation.IsIdentity ? loaded : new MeshModel(loaded.Positions.Select(p => Vector3.Transform(p, orientation.Rotation)).ToArray(), loaded.Indices);
+        if (packet is not null) WebResources.Remove(packet);
+        packet = WebResources.Add(new WebResource(MeshPacket.Write(mesh), "application/octet-stream"));
+        await viewer!.InvokeAsync<int>("show", canvas, packet);
+        await Look();
+        picks.Clear(); cutAxis = -1;
+        measures = null;
+        var shown = mesh;
+        _ = Task.Run(() => MeshVolume.Compute(shown)).ContinueWith(t => InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(shown, mesh) || !t.IsCompletedSuccessfully) return;
+            measures = t.Result;
+            Assess();
+            StateHasChanged();
+        }));
+        Assess();
+    }
+
+    private async Task Look() { if (viewer is not null) await viewer.InvokeVoidAsync("look", canvas, color, wireframe, grid); }
+    private async Task Frame() { if (viewer is not null) await viewer.InvokeVoidAsync("frame", canvas); }
+
+    private async Task Rotate(int axis, double degrees) { orientation.RotateAxis(axis, degrees); await Send(); }
+    private async Task ResetOrientation() { orientation.Reset(); await Send(); }
+
+    private void ChangeUnit(ChangeEventArgs e)
+    {
+        unit = ModelUnits.ByKey(e.Value as string) ?? ModelUnits.Default;
+        if (path is not null) ModelUnitStore.Default.Set(path, unit.Key);
+        Assess();
+    }
+
+    // ───── Estimate and feasibility, a moment after the last change ─────
+
+    private static bool TryNumber(string text, out double value) =>
+        double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value >= 0;
+
+    private void Assess()
+    {
+        assessCancel?.Cancel();
+        if (mesh is not { } shown) return;
+        var cancel = assessCancel = new CancellationTokenSource();
+        var choice = MeshVolume.Presets[material];
+        mass = null; assessError = null;
+        if (!TryNumber(infill, out var fill) || fill > 100 || !TryNumber(walls, out var wallMm) || wallMm <= 0)
+        {
+            assessError = "Saisissez un remplissage (0 à 100 %) et une épaisseur de parois valides.";
+            quick = null;
+            return;
+        }
+        if (measures is { } m) mass = MeshVolume.EstimateMass(m.Volume * Cube / 1000, m.SurfaceArea * unit.MmPerUnit * unit.MmPerUnit / 100, choice.Density, fill, wallMm);
+        var settings = new EstimateSettings
+        {
+            LayerHeightMm = double.Parse(layer, CultureInfo.InvariantCulture), InfillPercent = fill, WallCount = Math.Min(20, ModelAssessment.WallLoopsFrom(wallMm)),
+            DensityGcm3 = choice.Density, Supports = supports ? SupportMode.Auto : SupportMode.None, MaterialMaxFlowMm3S = choice.MaxFlowMm3S ?? MeshVolume.MaxFlowFor(choice.MaterialName)
+        };
+        var machine = new MachineProfile { HeadSpeedFactor = ModelAssessment.SpeedClasses[speed].Factor };
+        var scale = unit.MmPerUnit;
+        var layerMm = settings.LayerHeightMm;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(250, cancel.Token);
+            var print = ModelAssessment.ToPrintMesh(shown, scale);
+            return (PrintEstimator.Estimate(print, settings, machine, cancel.Token), FeasibilityAnalyzer.Analyze(print, new FeasibilitySettings { LayerHeightMm = layerMm }, null, cancel.Token));
+        }, cancel.Token).ContinueWith(t => InvokeAsync(() =>
+        {
+            if (cancel.IsCancellationRequested || !ReferenceEquals(shown, mesh)) return;
+            if (t.IsCompletedSuccessfully) { (quick, feasibility) = t.Result; mass = quick.WeightGrams; }
+            else if (t.Exception?.InnerException is ArgumentException a) { quick = null; assessError = "Analyse indisponible : " + a.Message; }
+            StateHasChanged();
+        }));
+    }
+
+    // ───── Measures and cut ─────
+
+    private async Task ToggleMeasure(ChangeEventArgs e)
+    {
+        measuring = e.Value is true;
+        await viewer!.InvokeVoidAsync("measure", canvas, measuring ? self : null);
+    }
+
+    [JSInvokable]
+    public Task Picked(double x, double y, double z) => InvokeAsync(() =>
+    {
+        picks.Add(new Vector3((float)x, (float)y, (float)z));
+        StateHasChanged();
+    });
+
+    private async Task ClearMeasures()
+    {
+        picks.Clear();
+        await viewer!.InvokeVoidAsync("clearMeasures", canvas);
+    }
+
+    private async Task Cut()
+    {
+        var at = await viewer!.InvokeAsync<double?>("clip", canvas, cutAxis, cutShare, cutFlip);
+        cutText = at is { } v ? (v * unit.MmPerUnit).ToString("0.#", French) + " mm depuis le bord" : null;
+        StateHasChanged();
+    }
+
+    // ───── Walls ─────
+
+    private async Task AnalyzeWalls()
+    {
+        if (mesh is not { } shown || !TryNumber(wallThreshold, out var threshold) || threshold <= 0) { wallSummary = "Saisissez une épaisseur minimale en millimètres."; return; }
+        using var cancel = wallCancel = new CancellationTokenSource();
+        var scale = unit.MmPerUnit;
+        wallSummary = null; wallDetail = "Analyse en cours… La navigation reste disponible.";
+        await viewer!.InvokeVoidAsync("markers", canvas, Array.Empty<float>());
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                if (shown.TriangleCount > 2_000_000) throw new ArgumentException("Analyse limitée à 2 millions de triangles.");
+                var triangles = new List<WallTriangle>(shown.TriangleCount);
+                for (var i = 0; i + 2 < shown.Indices.Length; i += 3)
+                    triangles.Add(new(shown.Positions[shown.Indices[i]], shown.Positions[shown.Indices[i + 1]], shown.Positions[shown.Indices[i + 2]]));
+                return WallThicknessAnalyzer.Analyze(triangles, scale, threshold, cancel.Token);
+            }, cancel.Token);
+            if (!ReferenceEquals(shown, mesh)) return;
+            await viewer!.InvokeVoidAsync("markers", canvas, result.ThinSamples.SelectMany(s => new[] { s.Position.X, s.Position.Y, s.Position.Z }).ToArray());
+            var topology = result.BoundaryEdges != 0 || result.NonManifoldEdges != 0 || result.InconsistentEdges != 0 || result.InvalidTriangles != 0;
+            wallSummary = topology ? "Maillage à corriger avant mesure des parois" : result.ThinSamples.Count == 0 ? "Aucune zone fine détectée" : $"{result.ThinSamples.Count} zones potentiellement fines (points orange)";
+            wallDetail = $"Seuil {threshold:G} mm, {result.SampleCount:N0} faces sondées sur {result.TriangleCount:N0}. Arêtes ouvertes : {result.BoundaryEdges:N0} ; non-manifold : {result.NonManifoldEdges:N0} ; orientations incohérentes : {result.InconsistentEdges:N0}. "
+                + (result.BudgetExhausted ? "Budget atteint : analyse partielle. " : "")
+                + "Sondage non exhaustif : l’absence d’alerte ne garantit pas l’imprimabilité ; vérifiez dans le trancheur.";
+        }
+        catch (OperationCanceledException) { wallDetail = "Analyse annulée."; }
+        catch (ArgumentException exception) { wallDetail = "Analyse indisponible : " + exception.Message; }
+        finally { wallCancel = null; }
+    }
+
+    // ───── Actions ─────
+
+    private void OpenSlicer()
+    {
+        if (path is not null && SlicerLauncher.TryOpen(path) is { } problem) Notifications.Notify(problem, error: true);
+    }
+
+    private void CreateEstimate()
+    {
+        if (path is null || mass is not { } grams) return;
+        var hours = quick is { } q ? (q.TimeSeconds / 3600).ToString("0.###", CultureInfo.InvariantCulture) : "";
+        Nav.NavigateTo($"estimations?modele={Uri.EscapeDataString(path)}&poids={grams.ToString("0.#", CultureInfo.InvariantCulture)}&heures={hours}");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Desktop.FilesDropped -= OnDropped;
+        assessCancel?.Cancel(); wallCancel?.Cancel();
+        if (packet is not null) WebResources.Remove(packet);
+        self?.Dispose();
+        if (viewer is null) return;
+        try { await viewer.InvokeVoidAsync("close", canvas); await viewer.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

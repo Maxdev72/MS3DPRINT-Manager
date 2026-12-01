@@ -350,6 +350,10 @@
     [SupplyParameterFromQuery(Name = "projet")] public string? ProjectQuery { get; set; }
     /// <summary>A saved estimate opened from a project sheet.</summary>
     [SupplyParameterFromQuery(Name = "devis")] public string? EstimateQuery { get; set; }
+    /// <summary>« Créer une estimation » from the 3D viewer: the model's name, its estimated weight (g) and time (h).</summary>
+    [SupplyParameterFromQuery(Name = "modele")] public string? ModelQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "poids")] public string? WeightQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "heures")] public string? HoursQuery { get; set; }
     private Guid draftId = Guid.NewGuid();
     private Timer? draftTimer;
 
@@ -374,7 +378,7 @@
             form.Reset(workshop, filaments.FirstOrDefault());
             // A draft left by the last session (here or in the current version) comes back as it was typed;
             // coming from a project sheet starts a new estimate instead and leaves that draft in place.
-            if (ProjectQuery is not null || EstimateQuery is not null) Recalculate();
+            if (ProjectQuery is not null || EstimateQuery is not null || ModelQuery is not null) Recalculate();
             else if (await Task.Run(() => new EstimateDraftStore(root).LoadReadable().FirstOrDefault()) is { } draft)
             {
                 var editingExists = draft.Editing is { } editing && (await Task.Run(() => new EstimateStore(root).LoadReadable())).Any(q => q.Id == editing.Id);
@@ -397,6 +401,20 @@
             draftStatus = $"Préparation pour {project.Reference} · {project.ClientTitle()}";
         }
         else if (EstimateQuery is { } id && history.Estimates.FirstOrDefault(q => q.Id.ToString() == id) is { } linked) Open(linked);
+        else if (ModelQuery is { Length: > 0 } modelPath)
+        {
+            form.Name = Path.GetFileNameWithoutExtension(modelPath);
+            if (decimal.TryParse(WeightQuery, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var grams) && grams > 0) form.Weight = EstimateForm.Exact(grams);
+            if (decimal.TryParse(HoursQuery, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours > 0)
+            {
+                var minutes = (int)Math.Round(hours * 60);
+                form.DurationHours = (minutes / 60).ToString(); form.DurationMinutes = (minutes % 60).ToString();
+                form.WriteDuration();
+            }
+            form.PrintDataEntered = true;
+            draftStatus = "Préparé depuis la visionneuse 3D : poids et durée estimés par le logiciel, à vérifier dans le trancheur.";
+            Changed();
+        }
         Desktop.FilesDropped += OnDropped;
     }
 

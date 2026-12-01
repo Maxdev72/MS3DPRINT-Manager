@@ -23,7 +23,7 @@ public sealed class FileOpener(IDesktop desktop, Notifications notifications, Na
     {
         if (!File.Exists(path)) { notifications.Notify("Ce fichier n’est plus disponible.", error: true); return; }
         if (PreviewFileSupport.GetKind(path) != PreviewFileKind.None) { Show(path); await Remember(path); return; }
-        if (ThreeDFileSupport.IsPreviewable(path)) { navigation.NavigateTo("essai-3d?fichier=" + Uri.EscapeDataString(path)); return; }
+        if (ThreeDFileSupport.IsPreviewable(path)) { navigation.NavigateTo("visionneuse?fichier=" + Uri.EscapeDataString(path)); return; }
         if (OpenOutside(path)) await Remember(path);
     }
 
