@@ -1,0 +1,87 @@
+# Parité Blazor — liste de contrôle
+
+Garde-fou du passage à la v1.5.0 : chaque fonction de la version actuelle (Avalonia) doit exister dans la
+nouvelle interface (Blazor, `src/MS3DPRINT.Manager.Ui`) avant la publication. Une page n'est terminée que
+lorsque toutes ses lignes sont cochées. Le détail fonction par fonction d'une page est écrit au moment où
+elle est reconstruite, en relisant ses fichiers sources ligne à ligne.
+
+Légende : ✅ fait et vérifié · 🔶 partiel · ⬜ à faire
+
+## Socle (lots 0 à 2)
+
+| Fonction | Source actuelle | Blazor | État | Vérification |
+|---|---|---|---|---|
+| Démarrage : Velopack, une seule instance, attente après « Redémarrer » | `Windows.App/Program.cs` | `Windows.Blazor/Program.cs` | ✅ | lancement manuel |
+| Deuxième lancement : ramène la fenêtre ouverte au premier plan | `Program.FocusRunningInstance` | idem | ✅ | relu |
+| Lien `ms3dprint://surveillance` (notification restée dans Windows) | `WindowsToast`, `Program` | `Program`, `WpfDesktop.ShowPage` | 🔶 | ouvre la route `surveillance`, page encore à reconstruire |
+| Migration des anciens réglages, OCR, lecture PDF, protection DPAPI | `Program` | idem | ✅ | relu |
+| Réduire les animations (réglage Windows) | `ClientAreaAnimationsEnabled` | `prefers-reduced-motion` dans `app.css` | ✅ | WebView2 suit le réglage Windows |
+| Mises à jour : 10 s après démarrage, toutes les 5 min, au retour sur la fenêtre (≥ 3 min), téléchargement avant la question, « Plus tard » → bouton dans la barre de gauche | `MainWindow.Updates.cs`, `ConfirmUpdateWindow` | `UpdateWatcher.razor`, `Dialogs.ConfirmUpdate` | 🔶 | test bUnit du dialogue ; manque le bouton « Rechercher une mise à jour » des Paramètres et la vérification « opération en cours » |
+| Thème clair / sombre gardé entre les sessions, suivi par toutes les fenêtres | `MainWindow.Presentation.cs` | `UiPreferences`, `Shell.razor` | ✅ | test bUnit + essai 2 fenêtres |
+| Confirmation corbeille / retrait : Annuler a le focus, Entrée ne valide pas, Échap annule | `ConfirmTrashWindow`, `ConfirmRemovalWindow`, `DialogWindow` | `Dialogs`, `DialogHost.razor`, `ui.js` | ✅ | tests bUnit + essai réel |
+| Messages temporaires : 2 au plus, 4,5 s (8 s erreur), pause au survol / focus, pas de doublon, « Détails », action | `MainWindow.Notify` | `Toasts.razor` | ✅ | tests bUnit + essai réel |
+| Centre de notifications : 200 dernières, filtres Toutes / Erreurs / Non lues, tout marquer lu, effacer (confirmé), copier les détails | `NotificationCenterWindow` | `NotificationCenter.razor` | ✅ | test bUnit + essai réel |
+| Panneau latéral modal (focus gardé, Échap, retour du focus) | `MainWindow.SidePanel.cs` | `Drawer.razor` | ✅ | essai réel |
+| Caméras en direct A1/P1 (JPEG) et X1/H2/X2 (RTSP), relance après 15 s sans image | `Printers/VlcCamera.cs`, `PrinterLiveCard` | `CameraFeed`, `camera.js` | ✅ | essai sur A1, H2D, H2S |
+| Visionneuse 3D : STL, OBJ, 3MF avec les lecteurs C# | `Viewer/*` | `MeshPacket`, `viewer.js` (three.js) | 🔶 | affichage vérifié ; mesures, coupe, orientation, plateau, analyse à reprendre au lot 3.7 |
+| Fichiers déposés depuis l'Explorateur (vrais chemins) | `FileBrowserView.Drop.cs` | `drop.js`, `IDesktop.FilesDropped` | 🔶 | code en place, à essayer à la souris |
+| Glisser des fichiers vers l'Explorateur | `FileBrowserView.DragOut.cs` | `drop.js`, `MainWindow.OnMessage` | 🔶 | code en place, à essayer à la souris |
+| Page dans sa propre fenêtre (Surveillance) | `MainWindow.Monitoring.Window.cs` | `IDesktop.OpenWindow`, routes `fenetre/…` | ✅ | essai réel |
+| Placement des fenêtres gardé | `WindowPlacementStore` | — | ⬜ | |
+| Fermer : réduire ou quitter (zone de notification) | `ConfirmCloseWindow`, `MainWindow.axaml.cs` | — | ⬜ | |
+| Recherche globale Ctrl K | `MainWindow.Search.cs` | champ affiché, inactif | ⬜ | |
+| Historique de navigation (précédent / suivant) | `MainWindow.Navigation.History.cs` | — | ⬜ | |
+| Écran de démarrage, atelier indisponible, assistant de première installation | `SplashWindow`, `WorkspaceUnavailableWindow`, `WorkspaceSetupWindow`, `UseWorkspaceWindow` | — | ⬜ | |
+| Tableaux triables à tri mémorisé, menus « ⋯ », pagination | `ListToolbar`, `PagedRows`, `MainWindow.Controls.cs` | — | ⬜ | |
+| Champ date, autocomplétion client sans accents | `DateBox`, `ClientPickerWindow` | — | ⬜ | |
+
+## Pages (lot 3)
+
+Pour chaque page : fichiers sources à relire et fenêtres associées. Le détail est ajouté à la reconstruction.
+
+| Page | Sources actuelles | Fenêtres associées | État |
+|---|---|---|---|
+| Accueil | `MainWindow.Dashboard.cs` | — | 🔶 lecture seule faite ; actions rapides à vérifier |
+| Recherche | `MainWindow.Search.cs`, `Settings.Search.cs` | — | ⬜ |
+| Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
+| Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | ⬜ |
+| Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ⬜ |
+| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ⬜ |
+| Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ⬜ |
+| Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ⬜ |
+| Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ⬜ (caméras prêtes) |
+| Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | ⬜ |
+| Recettes | `MainWindow.Revenues*.cs`, `JournalPointing.cs` | `RevenueEntryWindow`, `RevenueBatchWindow`, `InvoicePaymentWindow`, `InvoiceTrackingWindow`, `InvoicePreviewUi`, `JournalPointingControls`, `ThresholdsWindow` | ⬜ |
+| Achats | `MainWindow.Purchases*.cs` | `PurchaseEntryWindow`, `ExpensePlanWindow`, `ExpensePaymentWindow` | ⬜ |
+| Documents | `MainWindow.Documents.cs`, `DocumentReadingUi` | — | ⬜ |
+| Modèles 3D | `MainWindow.ModelSearch.cs`, `ModelSearch/*` | `DownloadDialog` | ⬜ |
+| Visionneuse 3D | `MainWindow.Viewer.cs`, `Viewer/*` | — | 🔶 affichage |
+| Rendu produit | `MainWindow.Render.cs`, `Rendering/*` | `RenderResultWindow` | ⬜ |
+| Paramètres | `MainWindow.Settings*.cs`, `Presentation.cs`, `Brand.cs` | `RestoreBackupWindow`, `BrandResourcesWindow`, `ChangelogWindow`, `ConfirmRestartWindow`, `ConfirmHistoryWindow` | ⬜ |
+| Corbeille | `MainWindow.Trash.cs` | — | ⬜ |
+| Atelier distant / serveur, migration | `MainWindow.Remote*.cs`, `Migration.cs`, `Remote/*` | — | ⬜ |
+| Mobile (boîtes de réception) | `MainWindow.Mobile.cs` | `MobileInboxWindow`, `MobileRevenueInboxWindow` | ⬜ |
+
+## Détail — Tâches (`Pages/Tasks.razor`, `Services/Tasks/TaskSheet.cs`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Ligne d'ajout : aujourd'hui par défaut, projet du filtre, Entrée ajoute, Échap vide, 500 caractères max, messages d'erreur | ✅ | `TaskSheetTests` + essai atelier de test |
+| Choix de date : Aujourd'hui, Demain, Dans une semaine, Sans date, autre jour | ✅ | essai |
+| Choix du projet : recherche sans accents, derniers utilisés d'abord, tâches restantes, « aucun », Entrée prend le premier | ✅ | `TaskProjectPicker` déplacé tel quel, essai |
+| Filtre « Afficher les tâches de… », retour à toutes (bouton, Échap) | ✅ | essai |
+| Recherche (Ctrl+F) ; pendant une recherche, projets dépliés et pas de déplacement | ✅ | essai |
+| Blocs par projet : nom, client · référence, « n à faire », En retard / Prochaine, repli, clic = ce projet seul | ✅ | essai |
+| Projet archivé sans tâche restante retiré de la feuille | ✅ | relu |
+| « Archiver le projet » quand tout est fait (Terminé + dossier aux archives) | ✅ | relu, non essayé (déplacerait un dossier) |
+| Case à cocher, message « terminée » avec Annuler | ✅ | essai |
+| Texte modifiable sur place (Entrée, Échap, sortie du champ) | ✅ | relu |
+| Notes dépliables, enregistrées en quittant le champ | ✅ | relu |
+| Important (drapeau) | ✅ | relu |
+| Menu ⋯ : Notes, Rattacher / Changer de projet…, Supprimer… (confirmation, Annuler a le focus) | ✅ | essai |
+| Déplacement à la poignée et ↑ ↓ au clavier | 🔶 | clavier relu ; glisser à essayer à la souris |
+| « Terminées » repliée par défaut, compteur | ✅ | essai |
+| Ouverture depuis l'Accueil : la tâche est mise en évidence | ✅ | lien `taches?tache=…` |
+| Ouverture filtrée sur un projet (`taches?projet=…`) | ✅ | relu |
+| Raccourcis N, Ctrl+F, Échap | ✅ | essai Échap |
+| Erreur de lecture : message et « Réessayer » | ✅ | relu |

@@ -13,3 +13,31 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     dialog.querySelector("[data-primary]")?.click();
 });
+
+// Popovers (menus, date and project pickers): one per page, placed under the button that opened it (CSS anchor), closed
+// by a click outside or Échap (popover="auto").
+window.ms3d.popover = (el, anchorId) => {
+    const anchor = document.getElementById(anchorId);
+    if (!el || !anchor) return;
+    document.querySelectorAll("[data-anchor]").forEach(a => { a.style.anchorName = ""; delete a.dataset.anchor; });
+    anchor.style.anchorName = "--pop";
+    anchor.dataset.anchor = "";
+    if (!el.matches(":popover-open")) el.showPopover();
+    (el.querySelector("[autofocus]") ?? el.querySelector("input, button"))?.focus();
+};
+window.ms3d.hidePopover = el => { if (el?.matches(":popover-open")) el.hidePopover(); };
+window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+window.ms3d.focus = selector => document.querySelector(selector)?.focus();
+window.ms3d.select = el => { el?.focus(); el?.select?.(); };
+
+// Page shortcuts, outside text fields: N → [data-key="n"], Ctrl+F → [data-key="ctrl+f"], Échap → [data-key="escape"].
+document.addEventListener("keydown", e => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t?.isContentEditable) return;
+    if (document.querySelector("dialog[open]") || document.querySelector(":popover-open")) return;
+    const key = (e.ctrlKey ? "ctrl+" : "") + e.key.toLowerCase();
+    const target = document.querySelector(`[data-key="${key}"]`);
+    if (!target) return;
+    e.preventDefault();
+    if (key === "escape") target.click(); else target.focus();
+});

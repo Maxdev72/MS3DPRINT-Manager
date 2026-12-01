@@ -1,0 +1,34 @@
+@* Today, tomorrow, next week, no date, or any day of the calendar (as MainWindow.DateFlyout). *@
+<div class="pop-list">
+    @foreach (var (label, value) in Quick)
+    {
+        <button class="pop-item @(Current == value ? "on" : "")" @onclick="() => OnPick.InvokeAsync(value)">
+            <span>@label</span>
+            @if (Current == value)
+            {
+                <Icon Name="ok" Size="14" />
+            }
+        </button>
+    }
+    <label class="field pop-date">
+        <span>Autre jour</span>
+        <input type="date" value="@Current?.ToString("yyyy-MM-dd")" @onchange="Picked" />
+    </label>
+</div>
+
+@code {
+    [Parameter] public DateOnly? Current { get; set; }
+    [Parameter] public EventCallback<DateOnly?> OnPick { get; set; }
+
+    private static IEnumerable<(string, DateOnly?)> Quick
+    {
+        get
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            return [("Aujourd’hui", today), ("Demain", today.AddDays(1)), ("Dans une semaine", today.AddDays(7)), ("Sans date", null)];
+        }
+    }
+
+    private Task Picked(ChangeEventArgs e) =>
+        DateOnly.TryParseExact(e.Value as string, "yyyy-MM-dd", out var day) && day != Current ? OnPick.InvokeAsync(day) : Task.CompletedTask;
+}

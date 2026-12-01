@@ -1,0 +1,66 @@
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Tasks
+@using MS3DPRINT.Manager.Desktop
+
+@*
+    A project's heading on the Tâches page, the strongest line: its name, the client and reference under it, how many tasks
+    are left and whether one is late or when the next is due. The chevron folds it; the name shows that project alone.
+*@
+<div class="task-project @(Block.Late ? "late" : "")">
+    <button class="ibtn small" aria-expanded="@((!Folded).ToString().ToLowerInvariant())" aria-label="@((Folded ? "Déplier " : "Replier ") + Label)" @onclick="OnFold">
+        <Icon Name="@(Folded ? "chevron-right" : "chevron")" Size="16" />
+    </button>
+    @if (Project is null)
+    {
+        <div class="task-project-name"><strong>Sans projet</strong></div>
+    }
+    else
+    {
+        <button class="task-project-name" title="Afficher seulement ce projet" aria-label="@("Projet " + Project.ClientTitle() + " · " + Project.Title())" @onclick="OnShow">
+            <strong>@Project.Title()</strong><span class="faint">@Project.ClientTitle() · @Project.Reference</span>
+        </button>
+    }
+    <div class="task-facts">
+        <span class="task-chip">@(Block.Open switch { 0 => "Tout est fait", 1 => "1 à faire", _ => $"{Block.Open} à faire" })</span>
+        @if (Block.Late)
+        {
+            <span class="task-chip warn">En retard</span>
+        }
+        else if (Block.Next is { } next)
+        {
+            <span class="task-chip">Prochaine : @Due(next)</span>
+        }
+        @if (Block.Open == 0 && Project is { IsArchived: false })
+        {
+            @* Everything ticked: the project can be closed from here, like from its sheet (Terminé, folder to the archives). *@
+            <button class="btn primary small" disabled="@archiving" title="Passer le projet en Terminé et ranger son dossier dans les archives du client"
+                    aria-label="@("Archiver le projet " + Project.Title())" @onclick="Archive"><Icon Name="ok" Size="14" />Archiver le projet</button>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TaskProjectBlock Block { get; set; } = default!;
+    [Parameter] public ProjectSummary? Project { get; set; }
+    [Parameter] public bool Folded { get; set; }
+    [Parameter] public DateOnly Today { get; set; }
+    [Parameter] public EventCallback OnFold { get; set; }
+    [Parameter] public EventCallback OnShow { get; set; }
+    [Parameter] public EventCallback<ProjectSummary> OnArchive { get; set; }
+
+    private bool archiving;
+    private string Label => Project?.Title() ?? "Sans projet";
+
+    private string Due(DateOnly due) => (due.DayNumber - Today.DayNumber) switch
+    {
+        0 => "Aujourd’hui", 1 => "Demain", -1 => "Hier",
+        (> 1 and < 7) or (< -1 and > -7) => System.Globalization.CultureInfo.GetCultureInfo("fr-FR").DateTimeFormat.GetAbbreviatedDayName(due.DayOfWeek) + " " + due.ToString("dd/MM"),
+        _ => due.ToString("dd/MM/yyyy")
+    };
+
+    private async Task Archive()
+    {
+        archiving = true;
+        try { await OnArchive.InvokeAsync(Project!); } finally { archiving = false; }
+    }
+}

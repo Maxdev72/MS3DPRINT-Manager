@@ -1,0 +1,69 @@
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Tasks
+@using MS3DPRINT.Manager.Desktop
+
+@*
+    The project picker of the Tâches page (as MainWindow.ProjectPicker): what the choice does, a search box, every active
+    project (recently used first) with its client, reference and tasks left, then the « none » choice. Entrée takes the first.
+*@
+<div class="pop-project">
+    <strong class="pop-title">@Purpose</strong>
+    <input class="pop-search" type="search" placeholder="Chercher un projet, un client, une référence…" aria-label="Chercher un projet"
+           @bind="query" @bind:event="oninput" @onkeydown="Key" autofocus />
+    <span class="faint pop-count">@Heading</span>
+    <div class="pop-scroll">
+        @foreach (var project in Found)
+        {
+            var id = project.Profile!.Id;
+            var label = $"{project.Title()} · {project.ClientTitle()} · {project.Reference}";
+            <button class="pop-item two-lines @(id == Current ? "on" : "")" title="@label" aria-label="@("Projet : " + label)" @onclick="() => OnPick.InvokeAsync(id)">
+                <span class="pop-texts"><span class="pop-name">@project.Title()</span><span class="faint">@project.ClientTitle() · @project.Reference</span></span>
+                @if (Open.GetValueOrDefault(id) is var open and > 0)
+                {
+                    <span class="faint nowrap">@(open == 1 ? "1 à faire" : $"{open} à faire")</span>
+                }
+                @if (id == Current)
+                {
+                    <Icon Name="ok" Size="14" />
+                }
+            </button>
+        }
+        <button class="pop-item @(Current is null ? "on" : "")" @onclick="() => OnPick.InvokeAsync(null)"><span>@None</span></button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Purpose { get; set; } = "";
+    [Parameter, EditorRequired] public string None { get; set; } = "";
+    [Parameter] public Guid? Current { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<ProjectSummary> Projects { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<WorkTask> Tasks { get; set; } = [];
+    [Parameter] public EventCallback<Guid?> OnPick { get; set; }
+    /// <summary>Changes at each opening: the search box starts empty again.</summary>
+    [Parameter] public int Opening { get; set; }
+
+    private string query = "";
+    private int opened = -1;
+
+    protected override void OnParametersSet()
+    {
+        if (opened == Opening) return;
+        opened = Opening;
+        query = "";
+    }
+
+    private IReadOnlyList<ProjectSummary> Found => TaskProjectPicker.Rank(Projects, Tasks, query, Current);
+
+    private Dictionary<Guid, int> Open => Tasks.Where(t => !t.IsDeleted && !t.IsCompleted && t.ProjectId is not null)
+        .GroupBy(t => t.ProjectId!.Value).ToDictionary(g => g.Key, g => g.Count());
+
+    private string Heading => Found.Count switch
+    {
+        0 => string.IsNullOrWhiteSpace(query) ? "Aucun projet en cours" : "Aucun projet trouvé",
+        1 => "1 projet",
+        var n => $"{n} projets" + (string.IsNullOrWhiteSpace(query) ? " · les derniers utilisés d’abord" : "")
+    };
+
+    private Task Key(KeyboardEventArgs e) =>
+        e.Key == "Enter" ? OnPick.InvokeAsync(Found.Count > 0 ? Found[0].Profile!.Id : null) : Task.CompletedTask;
+}

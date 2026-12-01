@@ -54,7 +54,7 @@
                 @foreach (var task in dueTasks)
                 {
                     var late = task.DueDate < today;
-                    <a class="li" href="taches">
+                    <a class="li" href="@($"taches?tache={task.Id}")">
                         <div class="li-text">
                             <span class="li-title">@task.Title</span>
                             <span class="@(late ? "warn" : "li-sub")">@(late ? $"En retard · {task.DueDate:dd/MM}" : "Aujourd’hui")</span>

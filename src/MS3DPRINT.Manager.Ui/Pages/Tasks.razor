@@ -1,0 +1,431 @@
+@page "/taches"
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Tasks
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Tasks
+@inject IJSRuntime JS
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+
+@*
+    « Tâches », a single sheet like the paper one (MainWindow.Tasks.cs): a line to add a task (today by default), then the
+    tasks by project; each line edits in place: tick, title, notes, flag, date, menu. N adds, Ctrl+F searches, Échap
+    leaves a project.
+*@
+<div class="page tasks">
+    <header class="page-head tasks-head">
+        <div class="tasks-title">
+            @if (filter is not null)
+            {
+                <button class="ibtn" data-key="escape" aria-label="Toutes les tâches" title="Toutes les tâches · Échap" @onclick="ShowAll"><Icon Name="back" /></button>
+            }
+            <h1>@(Project(filter)?.Title() ?? "Tâches")</h1>
+            <span class="faint">@Summary</span>
+        </div>
+        <div class="tasks-tools">
+            <button id="task-filter" class="btn" title="@(Project(filter) is { } p ? p.Title() + " · changer de projet" : "Afficher les tâches d’un seul projet")"
+                    @onclick="@(() => OpenPop(Pop.Filter, "task-filter"))">
+                <span class="clip">@(Project(filter)?.Title() ?? "Tous les projets")</span><Icon Name="chevron" Size="14" />
+            </button>
+            <label class="search-box">
+                <Icon Name="search" Size="15" />
+                <input type="search" placeholder="Rechercher" aria-label="Rechercher une tâche" data-key="ctrl+f" @bind="search" @bind:event="oninput" />
+            </label>
+        </div>
+    </header>
+
+    @if (loadError is not null)
+    {
+        <div class="state">
+            <strong>Tâches indisponibles</strong>
+            <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+            <p class="faint">@loadError</p>
+            <button class="btn" @onclick="LoadAsync">Réessayer</button>
+        </div>
+    }
+    else if (sheet is not null)
+    {
+        <div class="task-add">
+            <input class="task-add-input" placeholder="Nouvelle tâche · Entrée pour ajouter" aria-label="Nouvelle tâche" maxlength="500" data-key="n"
+                   @bind="newTitle" @bind:event="oninput" @onkeydown="AddKey" aria-describedby="task-add-error" />
+            <button id="new-date" class="chip" title="Date de la nouvelle tâche" @onclick="@(() => OpenPop(Pop.NewDate, "new-date"))">
+                <Icon Name="calendar" Size="14" />@(newDate is { } d ? DueLabel(d) : "Sans date")
+            </button>
+            <button id="new-project" class="chip" title="@(Project(newProject) is { } np ? np.Title() + " · " + np.ClientTitle() : "Rattacher la nouvelle tâche à un projet")"
+                    @onclick="@(() => OpenPop(Pop.NewProject, "new-project"))">
+                <Icon Name="folder" Size="14" /><span class="clip">@(Project(newProject) is { } pr ? Short(pr.Title(), 28) : "Projet")</span>
+            </button>
+        </div>
+        @if (addError is not null)
+        {
+            <p id="task-add-error" class="field-error" role="alert">@addError</p>
+        }
+
+        <div class="task-sheet" role="list">
+            @if (blocks.Count == 0 && done.Count == 0)
+            {
+                <div class="state">
+                    <strong>@(Searching ? "Aucune tâche trouvée" : "Rien à faire")</strong>
+                    <p class="muted">@(Searching ? "Essayez un autre mot, ou videz la recherche." : "Tapez une tâche dans la ligne ci-dessus, puis Entrée.")</p>
+                </div>
+            }
+            @foreach (var block in blocks)
+            {
+                var key = block.ProjectId?.ToString() ?? "Sans projet";
+                var folded = collapsed.Contains(key) && !Searching;
+                @if (filter is null)
+                {
+                    <ProjectHeading Block="block" Project="Project(block.ProjectId)" Folded="folded" Today="today"
+                                    OnFold="() => Fold(key)" OnShow="() => ShowProject(block.ProjectId)" OnArchive="ArchiveAsync" />
+                }
+                @if (!folded)
+                {
+                    @foreach (var task in block.Tasks)
+                    {
+                        @Row(task, Searching ? null : block.Tasks)
+                    }
+                }
+            }
+            @if (done.Count > 0)
+            {
+                var folded = collapsed.Contains("Terminées") && !Searching;
+                <button class="task-group" aria-expanded="@((!folded).ToString().ToLowerInvariant())" @onclick="@(() => Fold("Terminées"))">
+                    <Icon Name="@(folded ? "chevron-right" : "chevron")" Size="14" /><strong>Terminées</strong><span class="task-chip">@done.Count</span>
+                </button>
+                @if (!folded)
+                {
+                    @foreach (var task in done)
+                    {
+                        @Row(task, null)
+                    }
+                }
+            }
+        </div>
+    }
+
+    <div class="pop" popover="auto" @ref="pop">
+        @switch (popKind)
+        {
+            case Pop.NewDate:
+                <DateChoices Current="newDate" OnPick="d => { newDate = d; return ClosePop(); }" />
+                break;
+            case Pop.TaskDate when Find(popTask) is { } t:
+                <DateChoices Current="t.DueDate" OnPick="d => Change(t.Id, x => x with { DueDate = d })" />
+                break;
+            case Pop.NewProject:
+                <ProjectChoices Purpose="Projet de la nouvelle tâche" None="Aucun projet" Current="newProject" Projects="sheet!.Projects" Tasks="sheet.Tasks" Opening="opening"
+                                OnPick="id => { newProject = id; return ClosePop(); }" />
+                break;
+            case Pop.Filter:
+                <ProjectChoices Purpose="Afficher les tâches de…" None="Tous les projets" Current="filter" Projects="sheet!.Projects" Tasks="sheet.Tasks" Opening="opening"
+                                OnPick="id => { ShowProject(id); return ClosePop(); }" />
+                break;
+            case Pop.TaskProject when Find(popTask) is { } t:
+                <ProjectChoices Purpose="@("Rattacher « " + Short(t.Title, 40) + " » à")" None="Aucun projet" Current="t.ProjectId" Projects="sheet!.Projects" Tasks="sheet.Tasks" Opening="opening"
+                                OnPick="id => Attach(t.Id, id)" />
+                break;
+            case Pop.TaskMenu when Find(popTask) is { } t:
+                <div class="pop-list" role="menu">
+                    <button class="pop-item" role="menuitem" @onclick="() => { openNotes.Add(t.Id); return ClosePop(); }"><Icon Name="edit" Size="14" />@(string.IsNullOrWhiteSpace(t.Notes) ? "Ajouter une note" : "Notes")</button>
+                    <button class="pop-item" role="menuitem" @onclick="@(() => OpenPop(Pop.TaskProject, "more-" + t.Id, t.Id))"><Icon Name="folder" Size="14" />@(t.ProjectId is null ? "Rattacher à un projet…" : "Changer de projet…")</button>
+                    <hr />
+                    <button class="pop-item danger" role="menuitem" @onclick="() => RemoveAsync(t)"><Icon Name="trash" Size="14" />Supprimer…</button>
+                </div>
+                break;
+        }
+    </div>
+</div>
+
+@code {
+    private enum Pop { None, NewDate, NewProject, Filter, TaskDate, TaskProject, TaskMenu }
+
+    /// <summary>Opened on one project (dashboard « prochaine tâche », project sheet).</summary>
+    [SupplyParameterFromQuery(Name = "projet")] public Guid? ProjectQuery { get; set; }
+    /// <summary>A task shown highlighted once (opened from the dashboard).</summary>
+    [SupplyParameterFromQuery(Name = "tache")] public Guid? TaskQuery { get; set; }
+
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private TaskSheet? sheet;
+    private string? loadError, addError;
+    private Guid? filter, newProject, editing, highlight, dragging;
+    private DateOnly? newDate;
+    private DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+    private string newTitle = "", search = "", editText = "";
+    private readonly HashSet<Guid> openNotes = [];
+    private readonly HashSet<string> collapsed = ["Terminées"];
+    private IReadOnlyList<TaskProjectBlock> blocks = [];
+    private IReadOnlyList<WorkTask> done = [];
+    private ElementReference pop;
+    private Pop popKind;
+    private Guid? popTask;
+    private int opening;
+    private string? focusAfterRender;
+
+    private bool Searching => !string.IsNullOrWhiteSpace(search);
+
+    protected override async Task OnInitializedAsync()
+    {
+        filter = newProject = ProjectQuery;
+        highlight = TaskQuery;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            var loading = new TaskSheet(new WorkspaceLocation().Resolve());
+            await loading.LoadAsync();
+            sheet = loading;
+            newDate = today;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            loadError = exception.Message;
+        }
+    }
+
+    protected override void OnParametersSet() => Arrange();
+
+    // Recomputed before each render: what the sheet shows for the filter and the search.
+    protected override bool ShouldRender() { Arrange(); return true; }
+
+    private void Arrange()
+    {
+        if (sheet is null) return;
+        today = DateOnly.FromDateTime(DateTime.Today);
+        if (filter is { } f && Project(f) is null) filter = null;
+        var (projects, ticked) = TaskViews.ByProject(sheet.Tasks, today, filter, search);
+        // An archived project with nothing left leaves the sheet; its tasks ticked before today stay under « Terminées ».
+        blocks = projects.Where(b => b.Open > 0 || Project(b.ProjectId) is not { IsArchived: true }).ToArray();
+        done = ticked;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (highlight is { } id && sheet is not null)
+        {
+            highlight = null;
+            await JS.InvokeVoidAsync("ms3d.reveal", "task-" + id);
+        }
+        if (focusAfterRender is { } selector)
+        {
+            focusAfterRender = null;
+            await JS.InvokeVoidAsync("ms3d.focus", selector);
+        }
+    }
+
+    private ProjectSummary? Project(Guid? id) => sheet?.Project(id);
+    private WorkTask? Find(Guid? id) => sheet?.Tasks.FirstOrDefault(t => t.Id == id);
+
+    private string Summary
+    {
+        get
+        {
+            if (sheet is null) return "";
+            var open = sheet.Tasks.Count(t => !t.IsDeleted && !t.IsCompleted && (filter is null || t.ProjectId == filter));
+            // Ticked tasks stay on the sheet for the day: with nothing left, it says so rather than « Rien à faire ».
+            var ticked = sheet.Tasks.Any(t => !t.IsDeleted && t.IsCompleted && (filter is null || t.ProjectId == filter));
+            return open switch { 0 => ticked ? "Tout est fait" : "Rien à faire", 1 => "1 tâche", _ => $"{open} tâches" };
+        }
+    }
+
+    private string DueLabel(DateOnly due) => (due.DayNumber - today.DayNumber) switch
+    {
+        0 => "Aujourd’hui", 1 => "Demain", -1 => "Hier",
+        (> 1 and < 7) or (< -1 and > -7) => French.DateTimeFormat.GetAbbreviatedDayName(due.DayOfWeek) + " " + due.ToString("dd/MM"),
+        _ => due.ToString("dd/MM/yyyy")
+    };
+
+    private static string Short(string text, int max) => text.Length > max ? text[..(max - 1)] + "…" : text;
+
+    // ───────────── Filter and folding ─────────────
+
+    private void ShowProject(Guid? id) { filter = id; newProject = id; }
+    private void ShowAll() => ShowProject(null);
+    private void Fold(string key) { if (!collapsed.Add(key)) collapsed.Remove(key); }
+
+    private async Task ArchiveAsync(ProjectSummary project)
+    {
+        var (message, error) = await sheet!.ArchiveProjectAsync(project);
+        Notifications.Notify(message, error);
+        if (!error && filter == project.Profile!.Id) ShowAll();
+    }
+
+    // ───────────── Popovers ─────────────
+
+    private async Task OpenPop(Pop kind, string anchorId, Guid? task = null)
+    {
+        popKind = kind;
+        popTask = task;
+        opening++;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", pop, anchorId);
+    }
+
+    private async Task ClosePop()
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", pop);
+        popKind = Pop.None;
+    }
+
+    // ───────────── Adding: one line, today by default, the project of the filter ─────────────
+
+    private async Task AddKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") { newTitle = ""; addError = null; return; }
+        if (e.Key != "Enter" || sheet is null) return;
+        addError = await sheet.AddAsync(newTitle, newDate, newProject);
+        if (addError is not null) return;
+        highlight = sheet.LastAdded;
+        newTitle = "";
+        newDate = today;
+    }
+
+    // ───────────── Writing ─────────────
+
+    private async Task Save(Task<string?> write)
+    {
+        if (await write is { } error) Notifications.Notify(error, error: true);
+    }
+
+    private async Task Change(Guid id, Func<WorkTask, WorkTask> change)
+    {
+        await ClosePop();
+        await Save(sheet!.ChangeAsync(id, change));
+    }
+
+    private async Task Attach(Guid id, Guid? project)
+    {
+        await ClosePop();
+        await Save(sheet!.AttachAsync(id, project));
+    }
+
+    private async Task Tick(WorkTask task, bool completed)
+    {
+        if (completed == task.IsCompleted) return;
+        await Save(sheet!.ChangeAsync(task.Id, t => t with { CompletedAt = completed ? DateTimeOffset.UtcNow : null }));
+        if (completed)
+            Notifications.Notify($"« {task.Title} » terminée.", action: ("Annuler", () => _ = InvokeAsync(async () =>
+            {
+                await Save(sheet!.ChangeAsync(task.Id, t => t with { CompletedAt = null }));
+                StateHasChanged();
+            })));
+    }
+
+    private async Task RemoveAsync(WorkTask task)
+    {
+        await ClosePop();
+        if (!await Dialogs.ConfirmRemoval(task.Title, "Cette tâche et ses notes seront retirées. Le projet lié n’est pas concerné.")) return;
+        await Save(sheet!.RemoveAsync(task.Id));
+    }
+
+    private void StartEdit(WorkTask task)
+    {
+        editing = task.Id;
+        editText = task.Title;
+        focusAfterRender = "#edit-" + task.Id;
+    }
+
+    private async Task EndEdit(WorkTask task, bool keep)
+    {
+        if (editing != task.Id) return;
+        editing = null;
+        var value = editText.Trim();
+        if (keep && value.Length > 0 && value != task.Title) await Save(sheet!.ChangeAsync(task.Id, t => t with { Title = value }));
+    }
+
+    private Task EditKey(WorkTask task, KeyboardEventArgs e) => e.Key switch
+    {
+        "Enter" => EndEdit(task, true),
+        "Escape" => EndEdit(task, false),
+        _ => Task.CompletedTask
+    };
+
+    private async Task SaveNotes(WorkTask task, string? text)
+    {
+        var value = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        if (value != task.Notes) await Save(sheet!.ChangeAsync(task.Id, t => t with { Notes = value }));
+    }
+
+    private void ToggleNotes(Guid id)
+    {
+        if (!openNotes.Remove(id)) openNotes.Add(id);
+    }
+
+    // ───────────── Reordering: drag the grip, or ↑ ↓ with the grip focused ─────────────
+
+    private async Task Drop(IReadOnlyList<WorkTask> siblings, WorkTask onto)
+    {
+        if (dragging is not { } id || id == onto.Id) { dragging = null; return; }
+        dragging = null;
+        var target = siblings.ToList().FindIndex(t => t.Id == onto.Id);
+        if (target >= 0) await Save(sheet!.MoveAsync(siblings, id, target));
+    }
+
+    private async Task GripKey(IReadOnlyList<WorkTask> siblings, WorkTask task, KeyboardEventArgs e)
+    {
+        var step = e.Key switch { "ArrowUp" => -1, "ArrowDown" => 1, _ => 0 };
+        if (step == 0 || e.CtrlKey || e.AltKey || e.ShiftKey) return;
+        var from = siblings.ToList().FindIndex(t => t.Id == task.Id);
+        await Save(sheet!.MoveAsync(siblings, task.Id, from + step));
+        // The grip of the same task keeps the focus, so ↑ ↓ can be pressed again.
+        focusAfterRender = "#grip-" + task.Id;
+    }
+
+    /// <param name="siblings">The tasks of its project as shown, to reorder among them; null: no grip.</param>
+    private RenderFragment Row(WorkTask task, IReadOnlyList<WorkTask>? siblings) => __builder =>
+    {
+        var late = !task.IsCompleted && task.DueDate < today;
+        var flagged = task.Priority != ProjectPriority.None;
+        var notesOpen = openNotes.Contains(task.Id);
+        <div id="@("task-" + task.Id)" role="listitem" class="task-row @(task.Id == highlight ? "highlight" : "") @(task.Id == dragging ? "dragging" : "")"
+             @ondragover:preventDefault="siblings is not null" @ondrop="() => siblings is null ? Task.CompletedTask : Drop(siblings, task)">
+            @if (siblings is not null)
+            {
+                <button id="@("grip-" + task.Id)" class="grip" draggable="true" aria-label="@("Déplacer : " + task.Title)" title="Glisser pour déplacer · ↑ ↓ au clavier"
+                        @ondragstart="() => dragging = task.Id" @ondragend="() => dragging = null" @onkeydown="e => GripKey(siblings, task, e)"
+><Icon Name="grip" Size="16" /></button>
+            }
+            else
+            {
+                <span class="grip-slot"></span>
+            }
+            <input type="checkbox" class="task-check" checked="@task.IsCompleted" aria-label="@((task.IsCompleted ? "Rouvrir : " : "Terminer : ") + task.Title)"
+                   @onchange="e => Tick(task, e.Value is true)" />
+            @if (editing == task.Id)
+            {
+                <input id="@("edit-" + task.Id)" class="task-edit" maxlength="500" aria-label="Texte de la tâche" @bind="editText" @bind:event="oninput"
+                       @onkeydown="e => EditKey(task, e)" @onblur="() => EndEdit(task, true)" />
+            }
+            else
+            {
+                <button class="task-title @(task.IsCompleted ? "done" : "")" aria-label="@("Modifier : " + task.Title)" title="Cliquer pour modifier le texte" @onclick="() => StartEdit(task)">@task.Title</button>
+            }
+            @if (!string.IsNullOrWhiteSpace(task.Notes) || notesOpen)
+            {
+                <button class="ibtn small" aria-label="@((notesOpen ? "Masquer les notes : " : "Afficher les notes : ") + task.Title)" title="@(notesOpen ? "Masquer les notes" : "Afficher les notes")"
+                        @onclick="() => ToggleNotes(task.Id)"><Icon Name="@(notesOpen ? "chevron-up" : "chevron")" Size="14" /></button>
+            }
+            <button class="ibtn small @(flagged ? "flagged" : "quiet")" aria-label="@((flagged ? "Retirer Important : " : "Important : ") + task.Title)"
+                    title="@(flagged ? "Important · cliquer pour retirer" : "Marquer comme important")"
+                    @onclick="() => Save(sheet!.ChangeAsync(task.Id, t => t with { Priority = t.Priority == ProjectPriority.None ? ProjectPriority.High : ProjectPriority.None }))"><Icon Name="flag" Size="16" /></button>
+            <button id="@("date-" + task.Id)" class="task-date @(late ? "warn" : "") @(task.DueDate is null ? "quiet" : "")" aria-label="@("Date : " + task.Title)"
+                    title="@(task.DueDate is { } d ? d.ToString("dddd d MMMM", French) + " · changer la date" : "Choisir une date")"
+                    @onclick="@(() => OpenPop(Pop.TaskDate, "date-" + task.Id, task.Id))">@(task.DueDate is { } due ? DueLabel(due) : "Date")</button>
+            <button id="@("more-" + task.Id)" class="ibtn small quiet" aria-label="@("Actions : " + task.Title)" title="Notes, projet, supprimer"
+                    @onclick="@(() => OpenPop(Pop.TaskMenu, "more-" + task.Id, task.Id))"><Icon Name="more" Size="16" /></button>
+        </div>
+        @if (notesOpen)
+        {
+            <div class="task-notes">
+                <textarea aria-label="@("Notes : " + task.Title)" maxlength="10000" placeholder="Détails, mesures, matière…" autofocus="@string.IsNullOrWhiteSpace(task.Notes)"
+                          value="@task.Notes" @onchange="e => SaveNotes(task, e.Value as string)"></textarea>
+            </div>
+        }
+    };
+}
