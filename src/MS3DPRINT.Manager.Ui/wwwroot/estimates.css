@@ -1,0 +1,32 @@
+/* Estimations: form on the left, price rail on the right (sticky). */
+.estimate-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 40px; align-items: start; max-width: 1320px; margin: 0 auto; }
+@media (max-width: 1100px) { .estimate-layout { grid-template-columns: minmax(0, 1fr); } }
+.estimate-form { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.estimate-form .zone { display: flex; align-items: center; gap: 8px; margin: 18px 0 0; font-size: 16px; font-weight: 600; }
+.estimate-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; }
+.sub-block { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); }
+.field.shrink { flex: 0 0 auto; }
+.pre { white-space: pre-line; margin: 0; }
+.price-rail { display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 16px; border: 1px solid var(--line); background: var(--raised); }
+.price-total { display: flex; flex-direction: column; gap: 6px; }
+.price-final { font-size: 36px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.price-result { display: flex; flex-direction: column; gap: 4px; }
+.price-result strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.price-line { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.price-line.small { font-size: 12.5px; }
+.price-line.strong { font-weight: 600; }
+.price-line .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+.price-status { margin: 0; padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); font-size: 13px; }
+.price-status.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); }
+.cost-breakdown { display: flex; flex-direction: column; gap: 8px; }
+.cost-strip { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--line); }
+.cost-strip i { height: 100%; transition: width .3s; }
+.recap { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.recap h4 { margin: 10px 0 2px; font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.recap p { margin: 4px 0; font-size: 12.5px; }
+.save-btn { height: 44px; justify-content: center; }
+.history { display: flex; flex-direction: column; gap: 8px; }
+.history .search-box input { width: 100%; }
+.history-row { display: flex; align-items: center; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.history-row .row-link { flex: 1; min-width: 0; }
+.history-row strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

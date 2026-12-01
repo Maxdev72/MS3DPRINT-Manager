@@ -50,7 +50,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ✅ (`FilamentPickerWindow` avec Estimations) |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ✅ |
 | Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ✅ (détail ci-dessous) |
-| Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | ⬜ |
+| Estimations | `MainWindow.Estimates*.cs` | `WorkshopEstimateWindow`, `QuantityPricingWindow`, `EstimateFieldHelp` | 🔶 étape 1 faite (détail ci-dessous) |
 | Recettes | `MainWindow.Revenues*.cs`, `JournalPointing.cs` | `RevenueEntryWindow`, `RevenueBatchWindow`, `InvoicePaymentWindow`, `InvoiceTrackingWindow`, `InvoicePreviewUi`, `JournalPointingControls`, `ThresholdsWindow` | ⬜ |
 | Achats | `MainWindow.Purchases*.cs` | `PurchaseEntryWindow`, `ExpensePlanWindow`, `ExpensePaymentWindow` | ⬜ |
 | Documents | `MainWindow.Documents.cs`, `DocumentReadingUi` | — | ⬜ |
@@ -190,3 +190,24 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Fenêtre de surveillance séparée | ✅ | essai |
 | Caméras seulement quand une carte est à l'écran | ✅ | les caméras s'arrêtent en quittant la page |
 | Placement de la fenêtre séparée gardé | ⬜ | avec le placement des fenêtres |
+
+## Détail — Estimations, étape 1 (`Pages/Estimates.razor`, `Components/Estimates/EstimatePrice.razor`, `Services/Estimates/EstimateForm.cs`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Calcul identique à l'actuel (même code déplacé dans `EstimateForm`) | ✅ | les 13 devis V2 de l'atelier de test recalculés au centime près (`EstimateFormTests`) |
+| Nom, projet associé, type (impression, modélisation seule, les deux), fabrication sous-traitée (fournisseur, achat, transport) | ✅ | essai |
+| Filament (+ nouveau filament), imprimante ou moyenne du parc, quantité, forfait, poids et durée par pièce ou par plateau / commande, pièces par plateau | ✅ | essai |
+| Durée en heures + minutes (contrôle), électricité calculée avec la puissance, prix du filament, maintenance, puissance | ✅ | tests + essai |
+| Supports et purges, répartition sur plusieurs machines (retrait confirmé) | ✅ | relu |
+| Interventions et frais, prestations supplémentaires (retrait confirmé) | ✅ | relu |
+| Remise, prix commercial, catégorie de recettes et répartition, résumé des charges et des réglages de l'atelier | ✅ | essai |
+| Prix en direct : total, prix unitaire, production, résultat, marge réelle, plancher / conseillé, répartition du coût, détail complet ; récapitulatif du moteur historique | ✅ | essai |
+| Devis du moteur historique : prix conservé, « Convertir ce devis en V2 » | ✅ | relu |
+| Brouillon gardé pendant la saisie (même format que l'actuel), repris au retour | ✅ | brouillon de l'app actuelle repris |
+| Enregistrer (nouveau, mise à jour, copie), le calculateur repart à zéro ; conflit de version signalé | ✅ | essai |
+| Devis enregistrés : recherche, 20 puis « Afficher plus », ouvrir, dupliquer (« — copie »), corbeille confirmée, fichiers illisibles signalés | ✅ | essai |
+| Import du fichier du trancheur (poids et durée) | ⬜ | étape 2 |
+| Tarifs par quantité | ⬜ | étape 2 |
+| Aide des champs, « Réglages de l'atelier », « Créer un projet » depuis le devis, plusieurs brouillons dans la liste | ⬜ | étape 2 |
+| « Préparer une estimation » depuis la fiche projet, ouverture d'une estimation liée | ⬜ | étape 2 |

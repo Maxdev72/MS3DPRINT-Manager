@@ -1,0 +1,615 @@
+@page "/estimations"
+@using MS3DPRINT.Manager.Core.Estimates
+@using MS3DPRINT.Manager.Core.Filaments
+@using MS3DPRINT.Manager.Core.Printers
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Desktop.Estimates
+@using MS3DPRINT.Manager.Ui.Components.Estimates
+@using MS3DPRINT.Manager.Ui.Components.Inventory
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@implements IDisposable
+
+@*
+    Estimations (MainWindow.Estimates*.cs): the form on the left, the price computed as you type on the right, the saved
+    estimates below it. The whole calculation is EstimateForm, shared with the current version. A draft is kept while typing.
+*@
+<div class="page wide estimates">
+    <div class="estimate-layout">
+        <section class="estimate-form">
+            <header class="list-head">
+                <div class="tasks-title"><h1>@(form.Loaded is null || form.IsDuplicate ? "Préparer votre devis" : "Modifier le devis")</h1></div>
+                <button class="btn" @onclick="New"><Icon Name="plus" Size="15" />Nouveau devis</button>
+            </header>
+            @if (draftStatus is not null)
+            {
+                <p class="faint">@draftStatus</p>
+            }
+            @if (loadError is not null)
+            {
+                <p class="field-error" role="alert">@loadError</p>
+            }
+            @if (form.Loaded is not null && !form.IsV2)
+            {
+                <div class="state compact">
+                    <p class="muted">Ce devis a été enregistré avec le moteur historique. Son prix est conservé. La conversion en V2 recalculera le prix avant l’enregistrement.</p>
+                    <button class="btn small" @onclick="ConvertToV2">Convertir ce devis en V2</button>
+                </div>
+            }
+
+            <div class="form-row">
+                <label class="field"><span>Nom du devis</span><input @bind="form.Name" @bind:after="Changed" /></label>
+                <label class="field"><span>Projet associé</span>
+                    <select value="@(form.Project?.ProjectPath ?? "")" @onchange="ChooseProject">
+                        <option value="">Aucun projet</option>
+                        @foreach (var p in projects)
+                        {
+                            <option value="@p.ProjectPath">@p.Title() · @p.Reference · @p.ClientTitle()</option>
+                        }
+                    </select>
+                </label>
+            </div>
+            <div class="field">
+                <span>Type de prestation</span>
+                <div class="segmented">
+                    @foreach (var (label, value) in new[] { ("Impression", 0), ("Modélisation seule", 1), ("Impression + modélisation", 2) })
+                    {
+                        <button class="@(form.Scope == value ? "on" : "")" @onclick="() => { form.Scope = value; Changed(); }">@label</button>
+                    }
+                </div>
+            </div>
+            @if (form.IsV2 && form.Scope != 1)
+            {
+                <label class="check"><input type="checkbox" checked="@form.Outsourced" @onchange="e => { form.Outsourced = e.Value is true; Changed(); }" /> Fabrication confiée à un fournisseur</label>
+            }
+            @if (form.IsOutsourced)
+            {
+                <div class="sub-block">
+                    <p class="muted">Reportez le devis fournisseur pour toute la commande. Il remplace vos coûts d’impression internes, sans ajouter leurs aléas. Si le transport est déjà inclus dans l’achat, laissez-le à 0.</p>
+                    <div class="form-row">
+                        <label class="field"><span>Fournisseur (facultatif)</span><input @bind="form.Supplier" @bind:after="Changed" /></label>
+                        @Num("Quantité", "pièces", () => form.Quantity, v => form.Quantity = v)
+                    </div>
+                    <div class="form-row">
+                        @Num("Coût d’achat total", "€", () => form.Purchase, v => form.Purchase = v)
+                        @Num("Transport fournisseur", "€", () => form.Transport, v => form.Transport = v)
+                    </div>
+                    <p class="faint">Votre préparation, vos finitions et la livraison au client se renseignent dans « Interventions et frais ». Ne comptez chaque dépense qu’une fois.</p>
+                </div>
+            }
+
+            @if (form.InternalPrinting)
+            {
+                <h2 class="zone"><Icon Name="printer" Size="16" />Impression</h2>
+                <div class="form-row">
+                    <label class="field"><span>Filament</span>
+                        <select value="@(form.Filament?.Id.ToString() ?? "")" @onchange="ChooseFilament">
+                            @if (form.Filament is null) { <option value="">Aucun filament : ajoutez-en un</option> }
+                            @foreach (var f in filaments)
+                            {
+                                <option value="@f.Id">@f.Brand @f.Name · @f.Material · @f.PricePerKg.ToString("0.00") €/kg</option>
+                            }
+                        </select>
+                    </label>
+                    <div class="field shrink"><span>&nbsp;</span><button class="btn" @onclick="() => addingFilament = true"><Icon Name="plus" Size="14" />Nouveau filament</button></div>
+                </div>
+                @if (form.IsV2)
+                {
+                    <label class="field"><span>Imprimante utilisée</span>
+                        <select disabled="@(!form.ReferenceRateUsed)" value="@(form.Printer?.Id.ToString() ?? "")" @onchange="ChoosePrinter">
+                            <option value="">Moyenne pondérée du parc</option>
+                            @foreach (var p in PrinterChoices)
+                            {
+                                <option value="@p.Id">@p.Name@(p.IsActive ? "" : " (inactive)")</option>
+                            }
+                        </select>
+                    </label>
+                }
+                <div class="form-row">
+                    @Num("Quantité de pièces", null, () => form.Quantity, v => form.Quantity = v)
+                    @Num("Forfait minimum par pièce", "€", () => form.Fee, v => form.Fee = v)
+                </div>
+                <label class="field"><span>Poids et durée saisis</span>
+                    <select value="@form.DataMode" @onchange="e => { form.DataMode = int.Parse((string)e.Value!); Changed(); }">
+                        <option value="0">Pour une pièce</option>
+                        <option value="1">Pour un plateau ou toute la commande</option>
+                    </select>
+                    <span class="faint">@BasisHint</span>
+                </label>
+                @if (form.IsV2 && form.DataMode == 1)
+                {
+                    @Num("Pièces par plateau", "pièces", () => form.Capacity, v => form.Capacity = v, "0 = toute la commande")
+                }
+                <div class="form-row">
+                    @Num(WeightLabel, "g", () => form.Weight, v => { form.Weight = v; form.PrintDataEntered = true; })
+                    <div class="field">
+                        <span>@DurationLabel</span>
+                        <span class="unit-input">
+                            <input inputmode="numeric" aria-label="Heures" value="@form.DurationHours" @onchange="e => SetDuration(e, true)" /><span class="faint">h</span>
+                            <input inputmode="numeric" aria-label="Minutes" value="@form.DurationMinutes" @onchange="e => SetDuration(e, false)" /><span class="faint">min</span>
+                        </span>
+                        @if (form.DurationInvalid)
+                        {
+                            <span class="field-error">Saisissez des heures entières et des minutes inférieures à 60.</span>
+                        }
+                    </div>
+                </div>
+                <div class="form-row">
+                    @Num("Amortissement machine (fiche imprimante)", "€/h", () => form.Rate, v => form.Rate = v, disabled: !form.ReferenceRateUsed)
+                    @Num("Prix de l’électricité", "€/kWh", () => form.Kwh, v => form.Kwh = v)
+                </div>
+                @Num(form.ElectricityLabel, "€", () => form.Electricity, v => form.Electricity = v, disabled: form.ElectricityAutomatic)
+                @if (form.IsV2)
+                {
+                    <div class="form-row">
+                        @Num("Prix du filament", "€/kg", () => form.MaterialPrice, v => form.MaterialPrice = v)
+                        @Num("Maintenance", "€/h", () => form.Maintenance, v => form.Maintenance = v, disabled: !form.ReferenceRateUsed)
+                        @Num("Puissance", "W", () => form.Power, v => form.Power = v, disabled: !form.ReferenceRateUsed)
+                    </div>
+                    <details class="section-fold">
+                        <summary>Production et consommations <span class="faint">Ajouter des supports ou purges non compris dans le poids</span></summary>
+                        <p class="faint">Ensemble : 0 pièce par plateau signifie que les données couvrent toute la commande. Sinon, poids et durée décrivent un plateau complet, même le dernier partiellement rempli.</p>
+                        <label class="check"><input type="checkbox" checked="@form.WeightIncludesSupports" @onchange="e => { form.WeightIncludesSupports = e.Value is true; Changed(); }" /> Le poids du slicer inclut déjà les supports et purges</label>
+                        @Num("Supports et purges supplémentaires par pièce / ensemble", "g", () => form.ExtraGrams, v => form.ExtraGrams = v, disabled: form.WeightIncludesSupports)
+                    </details>
+                    <details class="section-fold" open="@(form.Machines.Count > 0)">
+                        <summary>Répartition sur plusieurs machines <span class="faint">Affecter les heures à chaque imprimante mobilisée</span></summary>
+                        <p class="faint">Ajoutez chaque machine mobilisée. Les heures sont les totaux de la commande, avant échecs ; leur somme doit égaler durée saisie × passages. Ces affectations remplacent le taux de référence ci-dessus.</p>
+                        @foreach (var machine in form.Machines)
+                        {
+                            <div class="sub-block">
+                                <label class="field"><span>Reprendre les paramètres d’une imprimante</span>
+                                    <select @onchange="e => TakePrinter(machine, (string?)e.Value)"><option value="">Choisir…</option>@foreach (var p in printers) { <option value="@p.Id">@p.Name</option> }</select>
+                                </label>
+                                <label class="field"><span>Machine / libellé</span><input @bind="machine.Name" @bind:after="Changed" /></label>
+                                <div class="form-row">
+                                    @Num("Total d’heures", "h", () => machine.Hours, v => machine.Hours = v)
+                                    @Num("Amortissement", "€/h", () => machine.Rate, v => machine.Rate = v)
+                                </div>
+                                <div class="form-row">
+                                    @Num("Maintenance", "€/h", () => machine.Maintenance, v => machine.Maintenance = v)
+                                    @Num("Puissance (optionnelle)", "W", () => machine.Power, v => machine.Power = v)
+                                </div>
+                                <button class="btn small" @onclick="() => RemoveMachine(machine)">Retirer cette affectation</button>
+                            </div>
+                        }
+                        <button class="btn small" @onclick="AddMachine">Ajouter une affectation machine</button>
+                    </details>
+                }
+            }
+
+            <h2 class="zone"><Icon Name="edit" Size="16" />Interventions et frais</h2>
+            @if (OptionalCount > 0)
+            {
+                <p class="faint">@OptionalCount poste@(OptionalCount > 1 ? "s" : "") renseigné@(OptionalCount > 1 ? "s" : "") · inclus dans le calcul.</p>
+            }
+            <div class="form-row">
+                @Num(CostLabel("Conception"), "€", () => form.Design, v => form.Design = v)
+                @Num(CostLabel("Main-d’œuvre"), "€", () => form.Labor, v => form.Labor = v)
+            </div>
+            <div class="form-row">
+                @Num(CostLabel("Finitions"), "€", () => form.PostProcessing, v => form.PostProcessing = v)
+                @Num(CostLabel("Consommables"), "€", () => form.Consumables, v => form.Consumables = v)
+            </div>
+            <div class="form-row">
+                @Num(CostLabel("Emballage / livraison"), "€", () => form.Packaging, v => form.Packaging = v)
+                @Num(CostLabel("Autres frais"), "€", () => form.Misc, v => form.Misc = v)
+            </div>
+            @if (form.IsV2)
+            {
+                <details class="section-fold" open="@(form.Costs.Count > 0)">
+                    <summary>Prestations supplémentaires <span class="faint">Scan, préparation, assemblage ou contrôle</span></summary>
+                    @foreach (var cost in form.Costs)
+                    {
+                        <div class="sub-block">
+                            <label class="field"><span>Poste</span><input @bind="cost.Name" @bind:after="Changed" /></label>
+                            @Num("Montant total de la commande", "€", () => cost.Amount, v => cost.Amount = v)
+                            <label class="check"><input type="checkbox" checked="@cost.RepeatOnFailure" @onchange="e => { cost.RepeatOnFailure = e.Value is true; Changed(); }" /> À refaire si l’impression échoue</label>
+                            <label class="check"><input type="checkbox" checked="@cost.Enabled" @onchange="e => { cost.Enabled = e.Value is true; Changed(); }" /> Inclure ce poste</label>
+                            <button class="btn small" @onclick="() => RemoveCost(cost)">Retirer ce poste</button>
+                        </div>
+                    }
+                    <button class="btn small" @onclick="AddCost">Ajouter un poste (scan, préparation, contrôle…)</button>
+                </details>
+            }
+
+            <h2 class="zone"><Icon Name="calc" Size="16" />Prix et charges</h2>
+            <div class="form-row">
+                @Num("Remise commerciale", "%", () => form.Discount, v => form.Discount = v)
+                @if (form.IsV2)
+                {
+                    @Num("Votre prix avant remise", "€", () => form.Commercial, v => form.Commercial = v, "Prix conseillé")
+                }
+            </div>
+            @if (form.IsV2)
+            {
+                <p class="faint">La remise s’applique au prix commercial saisi ou au prix conseillé. La rentabilité est recalculée sur le montant final arrondi.</p>
+                <label class="field"><span>Recettes concernées par ce devis</span>
+                    <select value="@form.ChargeCategory" @onchange="e => { form.ChooseChargeCategory(int.Parse((string)e.Value!)); Changed(); }">
+                        <option value="0">Vente d’objets / marchandises</option>
+                        <option value="1">Prestation artisanale ou commerciale (BIC)</option>
+                        <option value="2">Prestation libérale (BNC)</option>
+                        <option value="3">Répartition personnalisée</option>
+                    </select>
+                </label>
+                @if (form.ChargeCategory == 3)
+                {
+                    <div class="form-row">
+                        @Num("Part du prix final en ventes", "%", () => form.SalesShare, v => form.SalesShare = v)
+                        @Num("Part du prix final en prestations BIC", "%", () => form.BicShare, v => form.BicShare = v)
+                    </div>
+                    <p class="faint">Le solde est affecté aux prestations BNC. Il s’agit du prix de CE devis, pas de la répartition annuelle de votre entreprise.</p>
+                }
+                <p class="faint pre">@form.ChargeSummary</p>
+                <p class="faint pre">@form.WorkshopSummary</p>
+            }
+            @if (error is not null)
+            {
+                <p class="field-error" role="alert">@error</p>
+            }
+        </section>
+
+        <aside class="estimate-side">
+            <EstimatePrice Inputs="inputs" Result="result" />
+            <button class="btn primary save-btn" disabled="@(saving || awaitingNewInput)" @onclick="Save">@(form.Loaded is null || form.IsDuplicate ? "Enregistrer le devis" : "Enregistrer la mise à jour")</button>
+            <section class="history">
+                <div class="section-head"><h2>Devis enregistrés</h2></div>
+                <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher un devis : nom, client ou projet…" aria-label="Rechercher un devis" @bind="historySearch" @bind:event="oninput" @bind:after="() => historyLimit = 20" /></label>
+                <p class="faint">@HistoryCount</p>
+                @if (history.UnreadableFiles.Count > 0)
+                {
+                    <p class="faint" title="@string.Join(Environment.NewLine, history.UnreadableFiles)">@history.UnreadableFiles.Count estimation(s) illisible(s) : fichiers conservés, les autres devis restent disponibles.</p>
+                }
+                @foreach (var estimate in ShownHistory.Take(historyLimit))
+                {
+                    <div class="history-row">
+                        <button class="row-link plain" aria-label="@($"{estimate.Name}, {estimate.Result.FinalPrice:0.00} €")" @onclick="() => Open(estimate)">
+                            <strong>@estimate.Name</strong>
+                            <span class="faint">@estimate.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy") · @EstimatePrice.Money(estimate.Result.FinalPrice)</span>
+                        </button>
+                        <button class="ibtn small" title="Dupliquer ce devis" aria-label="@("Dupliquer " + estimate.Name)" @onclick="() => Duplicate(estimate)"><Icon Name="plus" Size="15" /></button>
+                        <button class="ibtn small" title="Envoyer à la corbeille" aria-label="@($"Envoyer l’estimation {estimate.Name} à la corbeille")" @onclick="() => Trash(estimate)"><Icon Name="trash" Size="15" /></button>
+                    </div>
+                }
+                @if (ShownHistory.Count == 0)
+                {
+                    <p class="empty">@(historySearch.Length == 0 ? "Aucune estimation enregistrée." : "Aucun devis ne correspond à cette recherche.")</p>
+                }
+                @if (ShownHistory.Count > historyLimit)
+                {
+                    <button class="btn small" @onclick="() => historyLimit += 20">Afficher plus de devis</button>
+                }
+            </section>
+        </aside>
+    </div>
+</div>
+
+@if (addingFilament)
+{
+    <FilamentForm OnDone="FilamentAdded" />
+}
+
+@code {
+    private readonly EstimateForm form = new();
+    private string root = "", historySearch = "";
+    private string? error, loadError, draftStatus;
+    private EstimateInputs? inputs;
+    private EstimateResult? result;
+    private IReadOnlyList<FilamentProfile> filaments = [];
+    private IReadOnlyList<PrinterProfile> printers = [];
+    private IReadOnlyList<ProjectSummary> projects = [];
+    private WorkshopEstimateSettings? workshop;
+    private EstimateReadResult history = new([], []);
+    private int historyLimit = 20;
+    private bool saving, awaitingNewInput, addingFilament;
+    private Guid draftId = Guid.NewGuid();
+    private Timer? draftTimer;
+
+    private IEnumerable<PrinterProfile> PrinterChoices => form.Printer is { } kept && printers.All(p => p.Id != kept.Id) ? printers.Append(kept) : printers;
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        try
+        {
+            (filaments, printers, projects) = await Task.Run(() =>
+            {
+                var inventory = new WorkspaceInventoryReader();
+                return (inventory.LoadFilaments(root), inventory.LoadPrinters(root), new WorkspaceProjectReader().Load(root));
+            });
+            try { workshop = await Task.Run(() => new WorkshopEstimateSettingsStore(root).Load()); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+            { workshop = null; Notifications.Notify("Réglages de l’atelier non chargés : " + e.Message, error: true); }
+            form.FleetHourlyRate = PrinterCostCalculator.FleetHourlyRate(printers);
+            form.FleetMaintenance = PrinterCostCalculator.FleetMaintenanceHourlyRate(printers);
+            form.FleetPowerWatts = PrinterCostCalculator.FleetAveragePowerWatts(printers);
+            form.Reset(workshop, filaments.FirstOrDefault());
+            // A draft left by the last session (here or in the current version) comes back as it was typed.
+            if (await Task.Run(() => new EstimateDraftStore(root).LoadReadable().FirstOrDefault()) is { } draft)
+            {
+                var editingExists = draft.Editing is { } editing && (await Task.Run(() => new EstimateStore(root).LoadReadable())).Any(q => q.Id == editing.Id);
+                form.RestoreDraft(draft, projects, editingExists);
+                draftId = draft.Id;
+                inputs = draft.Inputs; result = draft.Result;
+                draftStatus = "Brouillon récupéré · " + draft.UpdatedAt.ToLocalTime().ToString("dd/MM à HH:mm");
+                if (result is null) Recalculate();
+            }
+            else Recalculate();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            loadError = "Les filaments ne peuvent pas être lus : " + exception.Message;
+        }
+        await LoadHistoryAsync();
+    }
+
+    // ───── Labels ─────
+
+    private string CostLabel(string label) => label + (!form.IsV2 ? " · total commande" : "");
+    private string WeightLabel => form.DataMode != 1 ? "Poids d’une pièce" : form.Capacity.Trim() == "0" ? "Poids de la commande" : "Poids du plateau";
+    private string DurationLabel => form.DataMode != 1 ? "Durée pour une pièce" : form.Capacity.Trim() == "0" ? "Durée de la commande" : "Durée du plateau";
+    private string BasisHint => form.DataMode != 1 ? "Poids et durée pour une seule pièce : la quantité sera appliquée automatiquement."
+        : int.TryParse(form.Capacity, out var capacity) && capacity > 0 ? $"Poids et durée pour un plateau de {capacity} pièces : les plateaux nécessaires seront calculés."
+        : "Poids et durée pour toute la commande : la quantité ne sera pas appliquée une deuxième fois.";
+    private int OptionalCount => new[] { form.Design, form.Labor, form.PostProcessing, form.Consumables, form.Packaging, form.Misc }.Count(v => EstimateForm.TryValue(v, out var a) && a != 0);
+
+    private RenderFragment Num(string label, string? unit, Func<string> get, Action<string> set, string? placeholder = null, bool disabled = false) => __builder =>
+    {
+        <label class="field">
+            <span>@label</span>
+            <span class="unit-input">
+                <input inputmode="decimal" value="@get()" placeholder="@placeholder" disabled="@disabled" @onchange="e => Set(set, e)" />
+                @if (unit is not null) { <span class="faint">@unit</span> }
+            </span>
+        </label>
+    };
+
+    // ───── Changes ─────
+
+    private void Set(Action<string> set, ChangeEventArgs e) { set(e.Value as string ?? ""); Changed(); }
+
+    private void Changed()
+    {
+        awaitingNewInput = false;
+        form.RecalculateElectricity();
+        Recalculate();
+        ScheduleDraft();
+    }
+
+    private void SetDuration(ChangeEventArgs e, bool hours)
+    {
+        if (hours) form.DurationHours = e.Value as string ?? ""; else form.DurationMinutes = e.Value as string ?? "";
+        Duration();
+    }
+
+    private void Duration()
+    {
+        form.WriteDuration();
+        form.PrintDataEntered = true;
+        Changed();
+    }
+
+    private void Recalculate()
+    {
+        var (i, r, message) = form.Calculate();
+        inputs = i; result = r; error = message;
+    }
+
+    private void ChooseProject(ChangeEventArgs e)
+    {
+        form.Project = projects.FirstOrDefault(p => p.ProjectPath == (string?)e.Value);
+        Changed();
+    }
+
+    private void ChooseFilament(ChangeEventArgs e)
+    {
+        form.Filament = filaments.FirstOrDefault(f => f.Id.ToString() == (string?)e.Value);
+        if (form.Filament is { } f) form.MaterialPrice = EstimateForm.Exact(f.PricePerKg);
+        Changed();
+    }
+
+    private void ChoosePrinter(ChangeEventArgs e)
+    {
+        form.Printer = PrinterChoices.FirstOrDefault(p => p.Id.ToString() == (string?)e.Value);
+        form.ApplyPrinter();
+        Changed();
+    }
+
+    private void ConvertToV2() { form.EngineVersion = 2; Changed(); }
+
+    private void AddMachine()
+    {
+        var printer = form.Printer;
+        form.Machines.Add(new MachineRow
+        {
+            Name = printer?.Name ?? "Moyenne du parc / taux libre", Hours = "0",
+            Rate = EstimateForm.Exact(printer is null ? form.FleetHourlyRate : PrinterCostCalculator.HourlyRate(printer)),
+            Maintenance = EstimateForm.Exact(printer?.MaintenanceHourlyRate ?? form.FleetMaintenance),
+            Power = (printer is null ? form.FleetPowerWatts : printer.PowerWatts)?.ToString() ?? "", PrinterId = printer?.Id
+        });
+        Changed();
+    }
+
+    private void TakePrinter(MachineRow machine, string? id)
+    {
+        if (printers.FirstOrDefault(p => p.Id.ToString() == id) is not { } p) return;
+        machine.Name = p.Name; machine.Rate = EstimateForm.Exact(PrinterCostCalculator.HourlyRate(p));
+        machine.Maintenance = EstimateForm.Exact(p.MaintenanceHourlyRate); machine.Power = p.PowerWatts?.ToString() ?? ""; machine.PrinterId = p.Id;
+        Changed();
+    }
+
+    private async Task RemoveMachine(MachineRow machine)
+    {
+        if (!await Dialogs.ConfirmRemoval(string.IsNullOrWhiteSpace(machine.Name) ? "Affectation machine" : machine.Name, "Cette affectation sera retirée du devis. Le coût de fabrication sera recalculé. La fiche imprimante est conservée.")) return;
+        form.Machines.Remove(machine);
+        Changed();
+    }
+
+    private void AddCost() { form.Costs.Add(new CostRow()); Changed(); }
+
+    private async Task RemoveCost(CostRow cost)
+    {
+        if (!await Dialogs.ConfirmRemoval(string.IsNullOrWhiteSpace(cost.Name) ? "Poste de coût" : cost.Name, "Ce poste sera retiré du devis. Le coût de revient et le prix seront recalculés.")) return;
+        form.Costs.Remove(cost);
+        Changed();
+    }
+
+    private async Task FilamentAdded(FilamentForm.Values? v)
+    {
+        addingFilament = false;
+        if (v is null) return;
+        try
+        {
+            await Task.Run(() => new WorkspaceFilamentEditor().Create(root, v.Brand, v.Name, v.Material, v.PricePerKg, v.Abrasive, v.Color));
+            filaments = await Task.Run(() => new WorkspaceInventoryReader().LoadFilaments(root));
+            form.Filament = filaments.FirstOrDefault(f => f.Brand == v.Brand && f.Name == v.Name) ?? filaments.FirstOrDefault();
+            if (form.Filament is { } f) form.MaterialPrice = EstimateForm.Exact(f.PricePerKg);
+            Notifications.Notify("Filament ajouté et sélectionné.");
+            Changed();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { Notifications.Notify(exception.Message, error: true); }
+    }
+
+    // ───── Drafts: saved 600 ms after the last change, removed once the estimate is saved ─────
+
+    private void ScheduleDraft()
+    {
+        draftTimer?.Dispose();
+        var draft = form.ToDraft(draftId, inputs, result);
+        draftTimer = new Timer(_ =>
+        {
+            try { new EstimateDraftStore(root).Save(draft); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _ = InvokeAsync(() => draftStatus = "Brouillon non sauvegardé : " + e.Message); }
+        }, null, 600, Timeout.Infinite);
+    }
+
+    private void DropDraft()
+    {
+        draftTimer?.Dispose(); draftTimer = null;
+        try { new EstimateDraftStore(root).Remove(draftId); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Notifications.Notify("Devis enregistré ; le brouillon n’a pas pu être retiré : " + e.Message, error: true); }
+        draftId = Guid.NewGuid();
+        draftStatus = null;
+    }
+
+    // ───── New, open, save ─────
+
+    private void New()
+    {
+        draftTimer?.Dispose();
+        draftId = Guid.NewGuid(); draftStatus = null;
+        form.Reset(workshop, filaments.FirstOrDefault());
+        awaitingNewInput = false;
+        Recalculate();
+    }
+
+    private void Open(EstimateProfile estimate)
+    {
+        draftTimer?.Dispose(); draftId = Guid.NewGuid(); draftStatus = null;
+        form.Load(estimate, filaments, projects, printers);
+        // The saved price stays as it was until something is changed.
+        inputs = estimate.Inputs; result = estimate.Result; error = null;
+        awaitingNewInput = false;
+    }
+
+    private void Duplicate(EstimateProfile estimate)
+    {
+        Open(estimate);
+        form.IsDuplicate = true;
+        form.Name = estimate.Name + " — copie";
+        ScheduleDraft();
+        Notifications.Notify("Copie préparée. Ajustez-la puis enregistrez le nouveau devis.");
+    }
+
+    private async Task Save()
+    {
+        if (saving || awaitingNewInput) return;
+        if (form.Loaded is null && !form.PrintDataEntered && form.Scope != 1 && !form.IsOutsourced)
+        {
+            error = "Saisissez le poids et la durée donnés par le slicer, ou déposez son fichier : 100 g et 2 h ne sont que des exemples.";
+            return;
+        }
+        if (form.Loaded is null || inputs is null || result is null || inputs != form.Loaded.Inputs) Recalculate();
+        if (inputs is null || result is null) return;
+        saving = true;
+        try
+        {
+            var profile = form.ToProfile(inputs, result);
+            var fresh = form.Loaded is null || form.IsDuplicate;
+            await Task.Run(() =>
+            {
+                var store = new EstimateStore(root);
+                if (fresh) store.Create(profile); else store.Update(profile);
+            });
+            DropDraft();
+            // The calculator starts over once saved: a saved estimate is reopened from the list, never edited by accident.
+            form.Reset(workshop, filaments.FirstOrDefault());
+            Recalculate();
+            awaitingNewInput = true;
+            Notifications.Notify("Estimation enregistrée. Vous pouvez préparer la suivante.");
+            await LoadHistoryAsync();
+        }
+        catch (ProfileConflictException exception)
+        {
+            Notifications.Notify(exception.Message, error: true);
+            await LoadHistoryAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        { Notifications.Notify(exception.Message, error: true); }
+        finally { saving = false; }
+    }
+
+    // ───── History ─────
+
+    private async Task LoadHistoryAsync()
+    {
+        try { history = await Task.Run(() => new EstimateStore(root).LoadWithDiagnostics()); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        { history = new([], []); Notifications.Notify("Impossible de lire les estimations : " + exception.Message, error: true); }
+    }
+
+    private static bool Matches(string? text, string query) => text is not null &&
+        System.Globalization.CultureInfo.GetCultureInfo("fr-FR").CompareInfo.IndexOf(text, query, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+
+    private IReadOnlyList<EstimateProfile> ShownHistory
+    {
+        get
+        {
+            var query = historySearch.Trim();
+            return history.Estimates.Where(e => query.Length == 0 || Matches(e.Name, query) || Matches(e.ClientName, query) || Matches(e.ProjectReference, query)).ToArray();
+        }
+    }
+
+    private string HistoryCount => historySearch.Trim().Length == 0
+        ? $"{Math.Min(historyLimit, ShownHistory.Count)} sur {ShownHistory.Count} devis · du plus récent au plus ancien"
+        : $"{ShownHistory.Count} résultat(s) sur {history.Estimates.Count} devis";
+
+    private async Task Trash(EstimateProfile estimate)
+    {
+        if (!await Dialogs.ConfirmTrash(estimate.Name, "Cette estimation pourra être restaurée depuis la corbeille.")) return;
+        try
+        {
+            await Task.Run(() => new EstimateStore(root).Trash(estimate.Id));
+            if (!form.IsDuplicate && form.Loaded?.Id == estimate.Id) New();
+            Notifications.Notify("Estimation envoyée dans la corbeille.");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        { Notifications.Notify(exception.Message, error: true); }
+        await LoadHistoryAsync();
+    }
+
+    public void Dispose()
+    {
+        // The last change is not lost when leaving the page.
+        if (draftTimer is not null)
+        {
+            draftTimer.Dispose();
+            try { new EstimateDraftStore(root).Save(form.ToDraft(draftId, inputs, result)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}

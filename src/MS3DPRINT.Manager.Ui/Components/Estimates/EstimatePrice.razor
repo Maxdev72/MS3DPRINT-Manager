@@ -1,0 +1,159 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Estimates
+
+@*
+    The price rail of an estimate (UpdateEstimatePriceSummary, UpdateEstimateCostDesign, BuildEstimateProfitability,
+    BuildEstimateRecap): total, unit price, result and margin, floor and recommended price, cost breakdown, full recap.
+*@
+<div class="price-rail">
+    <div class="price-total">
+        <span class="muted">Total du devis</span>
+        <strong class="price-final">@(Result is null ? "—" : Money(Result.FinalPrice))</strong>
+        @if (Result is not null && Inputs is { Quantity: > 0 })
+        {
+            <span class="muted">@Money(Result.FinalPrice / Inputs.Quantity) / pièce · @Inputs.Quantity @(Inputs.Quantity == 1 ? "pièce" : "pièces")</span>
+        }
+        @if (P is { } p && Inputs?.V2?.Production is not null)
+        {
+            <span class="faint">@Inputs.Quantity pièce@(Inputs.Quantity > 1 ? "s" : "") · @p.Runs @(Inputs.PrintDataForWholeOrder ? (p.Runs > 1 ? "plateaux" : "plateau") : (p.Runs > 1 ? "impressions" : "impression")) · @p.TotalWeightGrams.ToString("0.##", French) g · @p.TotalMachineHours.ToString("0.##", French) h au total, hors échecs</span>
+        }
+        @if (Pending)
+        {
+            <span class="accent">Actualisation du calcul…</span>
+        }
+    </div>
+
+    @if (P is { } v2)
+    {
+        <div class="price-result">
+            <span class="muted">Résultat estimé</span>
+            <strong class="@(v2.EstimatedResult < 0 ? "warn" : "ok")">@Money(v2.EstimatedResult)</strong>
+            <div class="price-line"><span class="muted">Marge réelle</span><span>@v2.ActualMarginPercent.ToString("0.00", French) %</span></div>
+        </div>
+        <p class="price-status @(v2.BelowBreakEven ? "warn" : "")">@(v2.BelowBreakEven ? "Sous le prix plancher : commande potentiellement déficitaire." : "Coûts et charges retenus couverts.")</p>
+        <details class="section-fold">
+            <summary>Comprendre le prix</summary>
+            <div class="price-line"><span class="muted">Prix plancher</span><strong>@Money(v2.FloorPrice)</strong></div>
+            <div class="price-line"><span class="muted">Prix conseillé</span><strong>@Money(v2.RecommendedPrice)</strong></div>
+        </details>
+
+        var (amounts, labels, colors) = Breakdown(v2);
+        var total = Result!.ExpectedCost;
+        <div class="cost-breakdown">
+            <div class="price-line"><strong>Coût de revient</strong><strong>@Money(total)</strong></div>
+            <div class="cost-strip" role="img" aria-label="Répartition du coût de revient">
+                @for (var i = 0; i < amounts.Length; i++)
+                {
+                    var share = total > 0 ? (double)(amounts[i] / total) * 100 : 0;
+                    <i style="width:@share.ToString("0.###", CultureInfo.InvariantCulture)%;background:@colors[i]" title="@(labels[i] + " · " + Money(amounts[i]))"></i>
+                }
+            </div>
+            @for (var i = 0; i < amounts.Length; i++)
+            {
+                <div class="price-line small"><span><i class="dot" style="background:@colors[i]"></i>@labels[i]</span><span>@Money(amounts[i])</span></div>
+            }
+        </div>
+
+        <details class="section-fold">
+            <summary>Détail du calcul</summary>
+            <div class="recap">
+                <h4>Production prévue</h4>
+                @Line("Quantité conforme", Inputs!.Quantity + " pièces")
+                @if (Inputs.V2?.Production is not null)
+                {
+                    @Line("Passages / plateaux", v2.Runs.ToString())
+                    @Line("Matière totale avant échecs", v2.TotalWeightGrams.ToString("0.##", French) + " g")
+                    @Line("Occupation machine avant échecs", v2.TotalMachineHours.ToString("0.##", French) + " h")
+                    @Line("Occupation attendue avec échecs", v2.ExpectedMachineHours.ToString("0.##", French) + " h")
+                }
+                <h4>Coût de revient</h4>
+                @if (Inputs.V2?.Subcontracting is { } s)
+                {
+                    @Line("Achat fournisseur", Money(s.PurchaseCost))
+                    @Line("Transport fournisseur", Money(s.ShippingCost))
+                    @Line("Fournisseur", string.IsNullOrWhiteSpace(s.Supplier) ? "Non renseigné" : s.Supplier)
+                }
+                else
+                {
+                    @Line("Coût matière", Money(v2.MaterialCost))
+                    @Line("Coût machine (dont maintenance)", Money(v2.MachineCost))
+                    @Line("Coût énergétique", Money(v2.ElectricityCost))
+                }
+                @Line("Main-d’œuvre / conception / post-traitement", Money(v2.LaborCost))
+                @Line("Autres coûts", Money(v2.OtherCost))
+                @if (Inputs.V2?.Subcontracting is null)
+                {
+                    @Line("Provision pour échecs", Money(v2.FailureProvision))
+                }
+                @Line("Coût de revient total corrigé", Money(Result.ExpectedCost), true)
+                @if (Result.FlatFee != 0)
+                {
+                    @Line(Inputs.V2?.FeeKind == PieceFeeKind.RealCost ? "Forfait réel déjà inclus dans les coûts" : "Supplément commercial inclus dans le conseillé", Money(Result.FlatFee))
+                }
+                <h4>Prix et rentabilité</h4>
+                <p class="faint">@(Inputs.V2?.PricingMode == EstimatePricingMode.CostMarkup ? "V2 · Majoration sur coût" : "V2 · Marge cible sur le chiffre d’affaires")</p>
+                @Line("Prix plancher", Money(v2.FloorPrice), true)
+                @Line("Prix conseillé", Money(v2.RecommendedPrice), true)
+                @Line("Prix commercial final", Money(Result.FinalPrice), true)
+                @Line($"Charges proportionnelles ({v2.ChargeRatePercent:0.##} %)", Money(v2.ProportionalCharges))
+                @Line("Résultat estimé après charges retenues", Money(v2.EstimatedResult), true)
+                @Line("Marge réelle sur chiffre d’affaires", v2.ActualMarginPercent.ToString("0.00", French) + " %")
+                @Line("Prix de vente unitaire", Money(v2.UnitPrice))
+                @Line("Résultat estimé par pièce", Money(v2.UnitResult))
+                @if (v2.BelowBreakEven)
+                {
+                    <p class="warn">Prix inférieur au seuil de rentabilité : cette commande est potentiellement déficitaire.</p>
+                }
+                @if (Inputs.DiscountPercent > 0)
+                {
+                    var before = Inputs.V2?.CommercialPrice ?? v2.RecommendedPrice;
+                    @Line("Prix avant remise", Money(before))
+                    @Line($"Remise ({Inputs.DiscountPercent:0.##} %)", "− " + Money(before - Result.FinalPrice))
+                }
+                <p class="faint">Coûts de production affichés avant provision pour échecs. Le résultat tient compte des charges activées ; il ne constitue pas un bénéfice net fiscal.</p>
+            </div>
+        </details>
+    }
+    else if (Result is not null && Inputs is not null)
+    {
+        <div class="recap">
+            <p class="faint">Moteur historique : aléas sur tous les coûts, majoration sur coût, forfait commercial.</p>
+            @if (Inputs.Quantity > 1) { @Line("Quantité", Inputs.Quantity + " pièces") }
+            @foreach (var (label, value) in new[] { ("Matière", Inputs.MaterialCost), ("Machine", Inputs.MachineCost), ("Électricité", Inputs.ElectricityCost), ("Conception", Inputs.DesignCost),
+                ("Main-d’œuvre", Inputs.LaborCost), ("Post-traitement", Inputs.PostProcessingCost), ("Consommables", Inputs.ConsumablesCost), ("Emballage / expédition", Inputs.PackagingShippingCost), ("Autres coûts", Inputs.MiscCost) })
+            {
+                if (value != 0) { @Line(label, value.ToString("0.00") + " €") }
+            }
+            @Line("Coût brut", Result.RawCost.ToString("0.00") + " €")
+            @if (Result.ExpectedCost != Result.RawCost) { @Line($"Aléas d’impression ({Inputs.FailureRatePercent:0.##} %)", "+ " + (Result.ExpectedCost - Result.RawCost).ToString("0.00") + " €") }
+            @{ var margin = Result.SalePrice - Result.FlatFee - Result.ExpectedCost; }
+            @if (margin != 0) { @Line($"Marge ({Inputs.MarginPercent:0.##} %)", "+ " + margin.ToString("0.00") + " €") }
+            @if (Result.FlatFee > 0) { @Line($"Forfait par pièce ({Inputs.Quantity} × {Inputs.MinimumPerPiece:0.##} €)", "+ " + Result.FlatFee.ToString("0.00") + " €") }
+            @if (Result.FinalPrice != Result.SalePrice) { @Line($"Remise ({Inputs.DiscountPercent:0.##} %)", "− " + (Result.SalePrice - Result.FinalPrice).ToString("0.00") + " €") }
+            @Line("Prix de vente", Result.FinalPrice.ToString("0.00") + " €", true)
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+
+    [Parameter] public EstimateInputs? Inputs { get; set; }
+    [Parameter] public EstimateResult? Result { get; set; }
+    [Parameter] public bool Pending { get; set; }
+
+    private EstimateProfitability? P => Result?.V2;
+
+    public static string Money(decimal amount) => EstimateCalculatorV2.Money(amount).ToString("N2", French) + " €";
+
+    private (decimal[] Amounts, string[] Labels, string[] Colors) Breakdown(EstimateProfitability c) => Inputs?.V2?.Subcontracting is not null
+        ? ([c.SubcontractingCost, c.LaborCost, c.OtherCost], ["Fournisseur et transport", "Votre travail", "Autres frais"], ["var(--ok)", "#6E8BFF", "var(--faint)"])
+        : ([c.MaterialCost, c.MachineCost, c.ElectricityCost, c.LaborCost, c.OtherCost, c.FailureProvision],
+           ["Matière", "Machine", "Électricité", "Travail", "Autres frais", "Échecs prévus"],
+           ["#4FC3D9", "var(--accent)", "var(--warn)", "#6E8BFF", "var(--faint)", "var(--danger)"]);
+
+    private static RenderFragment Line(string label, string value, bool strong = false) => __builder =>
+    {
+        <div class="price-line @(strong ? "strong" : "")"><span class="@(strong ? "" : "muted")">@label</span><span>@value</span></div>
+    };
+}
