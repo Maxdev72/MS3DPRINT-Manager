@@ -10,7 +10,7 @@ export function attach(stage, page) {
     };
     const down = e => {
         if (e.button !== 0 && e.button !== 2) return;
-        drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
+        drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, startX: e.clientX, startY: e.clientY, alt: e.altKey, ctrl: e.ctrlKey };
         try { stage.setPointerCapture(e.pointerId); } catch { }
         stage.classList.add('dragging');
         e.preventDefault();
@@ -24,7 +24,17 @@ export function attach(stage, page) {
     };
     const up = e => {
         if (!drag) return;
+        const start = drag;
         drag = null;
+        // A click without movement on the image (painting): its place on the picture and the picture's size.
+        if (Math.abs(e.clientX - start.startX) + Math.abs(e.clientY - start.startY) <= 4 && e.button === 0) {
+            const image = stage.querySelector('img');
+            if (image) {
+                const box = image.getBoundingClientRect();
+                if (e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom)
+                    page.invokeMethodAsync('Clicked', e.clientX - box.left, e.clientY - box.top, box.width, box.height, start.alt, start.ctrl);
+            }
+        }
         stage.classList.remove('dragging');
         try { if (stage.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId); } catch { }
         if (frame) { cancelAnimationFrame(frame); flush(); }

@@ -27,7 +27,10 @@
             <div class="render-stage @(model is null ? "empty" : "")" data-drop="rendu" @ref="stage">
                 @if (imageUrl is not null)
                 {
-                    <img src="@imageUrl" alt="@("Rendu de " + ModelName)" draggable="false" />
+                    <div class="render-frame">
+                        <img src="@imageUrl" alt="@("Rendu de " + ModelName)" draggable="false" />
+                        @if (thirds > 0) { <div class="render-grid @(thirds == 1 ? "thirds" : "quarters")" aria-hidden="true"></div> }
+                    </div>
                 }
                 @if (model is null || blender is null)
                 {
@@ -103,6 +106,19 @@
                         }
                         break;
                     case 1:
+                        <label class="check"><input type="checkbox" checked="@painting" disabled="@(mesh is null)" @onchange="e => painting = e.Value is true" /> Peindre sur la pièce</label>
+                        @if (painting)
+                        {
+                            <p class="faint">Clic : tout l’élément (un pied, un bouton) · Alt + clic : la face seule · Ctrl + clic : effacer. Choisissez la couleur du pinceau dans les nuanciers ci-dessous.</p>
+                            <div class="axis-row"><span>Pinceau</span><span class="swatch-btn on" style="background:@brush.Hex"></span><span class="faint">@brush.Label</span></div>
+                            @Slider("Angle d’arête d’un élément", paintAngle, 10, 60, 5, "°", v => paintAngle = v)
+                        }
+                        @foreach (var zone in zones)
+                        {
+                            <div class="axis-row"><span class="swatch-btn" style="background:@zone.Hex"></span><span>@zone.Label · @(Finishes.FirstOrDefault(f => f.Key == zone.Finish).Label?.ToLowerInvariant() ?? zone.Finish)</span>
+                                <button class="ibtn small" title="Retirer cette zone" aria-label="@("Retirer la zone " + zone.Label)" @onclick="() => RemoveZone(zone)"><Icon Name="close" Size="14" /></button></div>
+                        }
+                        @if (zones.Count > 0) { <button class="btn small" @onclick="ClearZones">Tout effacer</button> }
                         <div class="form-row">
                             <label class="field"><span>Finition</span>
                                 <select value="@prefs.Finish" @onchange="e => Change(p => p with { Finish = Index(e) })">
@@ -134,7 +150,7 @@
                                     @foreach (var color in colors)
                                     {
                                         <button class="swatch-btn @(color.Hex.Equals(prefs.Hex, StringComparison.OrdinalIgnoreCase) && Finishes[prefs.Finish].Key == color.Finish ? "on" : "")"
-                                                style="background:@color.Hex" title="@color.Label" aria-label="@color.Label" @onclick="() => SetColor(color.Hex, color.Finish)"></button>
+                                                style="background:@color.Hex" title="@color.Label" aria-label="@color.Label" @onclick="() => Pick(color)"></button>
                                     }
                                 </div>
                             </div>
@@ -188,6 +204,18 @@
                             </select>
                         </label>
                         <button class="btn small" @onclick="ResetCamera">Recadrer la pièce</button>
+                        <div class="field"><span>Vues prédéfinies</span>
+                            <div class="row-actions wrap">
+                                @foreach (var preset in Presets) { <button class="btn small" disabled="@lockCamera" @onclick="() => UseCamera(preset)">@preset.Name</button> }
+                            </div>
+                        </div>
+                        <label class="check"><input type="checkbox" checked="@lockCamera" @onchange="e => lockCamera = e.Value is true" /> Verrouiller la caméra</label>
+                        <label class="field"><span>Grille de composition</span>
+                            <select value="@thirds" @onchange="e => thirds = Index(e)"><option value="0">Aucune</option><option value="1">Tiers (3 × 3)</option><option value="2">Quarts (4 × 4)</option></select>
+                        </label>
+                        @Slider("Rotation autour de la pièce", Math.Round(camera.Yaw * 180 / Math.PI), -180, 180, 5, "°", v => SetCamera(yaw: v))
+                        @Slider("Hauteur de la caméra", Math.Round(camera.Pitch * 180 / Math.PI), 0, 85, 5, "°", v => SetCamera(pitch: v))
+                        @Slider("Distance", Math.Round(-Math.Log2(camera.Zoom), 1), -2, 2, 0.1, "", v => SetCamera(distance: v))
                         <div class="field"><span>Caméras enregistrées</span>
                             @if (SavedCameras.Count == 0)
                             {
@@ -244,6 +272,27 @@
             @Slider("Qualité de compression", prefs.OutputQuality, 50, 100, 5, " %", v => Change(p => p with { OutputQuality = v }, preview: false))
         }
         <label class="field"><span>Nom du fichier</span><input @bind="finalName" /></label>
+        <details class="section-fold"><summary>Série de rendus <span class="faint">plusieurs vues ou couleurs</span></summary>
+            <div class="fold-body">
+                <span class="faint">Vues</span>
+                <div class="row-actions wrap">
+                    @foreach (var view in SeriesViewChoices)
+                    {
+                        <label class="check"><input type="checkbox" checked="@seriesViews.Contains(view.Name)" @onchange="e => { if (e.Value is true) seriesViews.Add(view.Name); else seriesViews.Remove(view.Name); }" /> @view.Name</label>
+                    }
+                </div>
+                <span class="faint">Couleurs (aucune : la couleur actuelle)</span>
+                <div class="swatches">
+                    @foreach (var color in ColorGroups.SelectMany(g => g.Colors).DistinctBy(c => c.Key))
+                    {
+                        <button class="swatch-btn @(seriesColors.Contains(color.Key) ? "on" : "")" style="background:@color.Hex" title="@color.Label" aria-label="@("Série : " + color.Label)" @onclick="() => { if (!seriesColors.Remove(color.Key)) seriesColors.Add(color.Key); }"></button>
+                    }
+                </div>
+                <label class="check"><input type="checkbox" checked="@prefs.ContactSheet" @onchange="e => Change(p => p with { ContactSheet = e.Value is true }, preview: false)" /> Planche contact des couleurs</label>
+                <p class="faint">@SeriesSummary</p>
+                <button class="btn small" disabled="@(finalCancel is not null || SeriesPlan().Views.Count == 0)" @onclick="RunSeries">Lancer la série</button>
+            </div>
+        </details>
         @if (finalImage is not null)
         {
             <img class="final-image" src="@finalImage" alt="Rendu final" />
@@ -352,6 +401,19 @@
 
     private static bool IsHex(string? text) => text is { Length: 7 } && System.Text.RegularExpressions.Regex.IsMatch(text, "^#[0-9A-Fa-f]{6}$");
 
+    private static readonly SavedCamera[] Presets =
+        [new("Trois-quarts", -0.6, 0.35, 1, 0, 0), new("Face", 0, 0.1, 1, 0, 0), new("Côté", -Math.PI / 2, 0.1, 1, 0, 0), new("Dessus", -0.6, 1.2, 1, 0, 0), new("Arrière", Math.PI, 0.25, 1, 0, 0)];
+
+    private bool painting, lockCamera;
+    private int thirds;
+    private double paintAngle = 30;
+    private RenderColor brush = new("Noir", "#000000", "matte");
+    private List<PaintZone> zones = [];
+    private PaintSelector? selector;
+    private List<(PaintZone Zone, string File)> zoneFiles = [];
+    private readonly HashSet<string> seriesViews = ["Vue actuelle"];
+    private readonly HashSet<string> seriesColors = [];
+
     private static int Index(ChangeEventArgs e) => int.Parse((string)e.Value!, CultureInfo.InvariantCulture);
 
     // ───── Start ─────
@@ -434,6 +496,8 @@
             return;
         }
         (camera.Yaw, camera.Pitch, camera.Zoom, camera.PanX, camera.PanY) = (prefs.Yaw, prefs.Pitch, prefs.Zoom, 0, 0);
+        selector = null;
+        zones = prefs.Paints.TryGetValue(path, out var paints) ? [.. paints] : [];
         if (prefs.Orientations.TryGetValue(path, out var known) && known.Length == 4)
         {
             turn = new Quaternion(known[0], known[1], known[2], known[3]);
@@ -472,18 +536,21 @@
     {
         if (loaded is not { } part || model is null) return;
         var version = ++sceneVersion;
-        var file = Path.Combine(work, $"scene-{++counter}.stl");
+        var stem = $"scene-{++counter}";
         var currentTurn = turn;
+        var painted = zones.ToList();
         MeshModel placed;
+        string file;
+        List<(PaintZone Zone, string File)> files;
         try
         {
-            placed = await Task.Run(() =>
+            (placed, file, files) = await Task.Run(() =>
             {
                 var turned = ProductRenderer.Turned(part, currentTurn);
                 var offset = new Vector3(-turned.Center.X, -turned.Center.Y, -turned.Min.Z);
                 var onFloor = new MeshModel(turned.Positions.Select(p => p + offset).ToArray(), turned.Indices);
-                StlWriter.Write(file, onFloor);
-                return onFloor;
+                var (body, zoneParts) = PaintParts.Write(onFloor, painted, work, stem);
+                return (onFloor, body, zoneParts);
             });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -491,9 +558,10 @@
             ShowStatus("Impossible de préparer la scène : " + e.Message);
             return;
         }
-        if (version != sceneVersion) { TryDelete(file); return; }
+        if (version != sceneVersion) { TryDelete(file); foreach (var (_, zoneFile) in files) TryDelete(zoneFile); return; }
         if (stlPath is { } previous) TryDelete(previous);
-        (stlPath, mesh) = (file, placed);
+        foreach (var (_, old) in zoneFiles) TryDelete(old);
+        (stlPath, mesh, zoneFiles) = (file, placed, files);
         var orientations = new Dictionary<string, float[]>(prefs.Orientations) { [model] = [turn.X, turn.Y, turn.Z, turn.W] };
         prefs = prefs with { Orientations = orientations };
         SavePreferences();
@@ -511,6 +579,55 @@
         generation++;
         refineCancel?.Cancel();
         RunPreviews();
+    }
+
+    /// <summary>A swatch sets the brush while painting, the part's colour otherwise.</summary>
+    private void Pick(RenderColor color)
+    {
+        if (painting) brush = color;
+        else SetColor(color.Hex, color.Finish);
+    }
+
+    // ───── Painting ─────
+
+    [JSInvokable]
+    public Task Clicked(double x, double y, double width, double height, bool alt, bool ctrl) => InvokeAsync(async () =>
+    {
+        if (!painting || mesh is not { } shown || loaded is not { } part || model is null || finalCancel is not null) return;
+        var (origin, direction) = ViewMath.Ray(shown, camera, width, height, x, y);
+        if (!MeshPicker.TryPick(shown, origin, direction, out _, out var triangle)) return;
+        selector ??= await Task.Run(() => new PaintSelector(part));
+        var angle = paintAngle;
+        var picked = await Task.Run(() => selector.Select(triangle, !alt, angle));
+        var changed = zones.Select(z => z with { Triangles = z.Triangles.Where(t => !picked.Contains(t)).ToArray() }).ToList();
+        if (!ctrl)
+        {
+            var index = changed.FindIndex(z => z.Hex.Equals(brush.Hex, StringComparison.OrdinalIgnoreCase) && z.Finish == brush.Finish);
+            if (index >= 0) changed[index] = changed[index] with { Triangles = [.. changed[index].Triangles.Concat(picked)] };
+            else changed.Add(new PaintZone(brush.Label, brush.Hex, brush.Finish, [.. picked]));
+        }
+        zones = changed.Where(z => z.Triangles.Length > 0).ToList();
+        await ZonesChanged();
+    });
+
+    private async Task ZonesChanged()
+    {
+        if (model is { } key) prefs = prefs with { Paints = new Dictionary<string, IReadOnlyList<PaintZone>>(prefs.Paints) { [key] = zones } };
+        await UseOrientation();
+    }
+
+    private async Task RemoveZone(PaintZone zone)
+    {
+        if (!await Dialogs.ConfirmRemoval(zone.Label, "Cette zone reprend la couleur principale de la pièce. Les images déjà enregistrées ne changent pas.")) return;
+        zones.Remove(zone);
+        await ZonesChanged();
+    }
+
+    private async Task ClearZones()
+    {
+        if (!await Dialogs.ConfirmRemoval("Toutes les zones peintes", "La pièce reprend partout sa couleur principale. Les images déjà enregistrées ne changent pas.")) return;
+        zones.Clear();
+        await ZonesChanged();
     }
 
     private void SetColor(string hex, string? finish)
@@ -553,7 +670,7 @@
     [JSInvokable]
     public Task Moved(double dx, double dy, bool pan) => InvokeAsync(() =>
     {
-        if (mesh is null || finalCancel is not null) return;
+        if (mesh is null || finalCancel is not null || lockCamera || painting && !pan) return;
         dragging = true;
         if (pan)
         {
@@ -582,7 +699,7 @@
     [JSInvokable]
     public Task Zoomed(double factor, double x, double y, double width, double height) => InvokeAsync(() =>
     {
-        if (mesh is null || finalCancel is not null) return;
+        if (mesh is null || finalCancel is not null || lockCamera) return;
         stageHeight = height;
         camera.ZoomAt(factor, x, y, width, height);
         generation++;
@@ -601,6 +718,17 @@
         RunPreviews();
     }
 
+    private void SetCamera(double? yaw = null, double? pitch = null, double? distance = null)
+    {
+        if (lockCamera) return;
+        if (yaw is { } y) camera.Yaw = y * Math.PI / 180;
+        if (pitch is { } p) camera.Pitch = p * Math.PI / 180;
+        if (distance is { } d) camera.Zoom = Math.Pow(2, -d);
+        generation++;
+        SavePreferences();
+        RunPreviews();
+    }
+
     private void CameraNamed(string? name)
     {
         namingCamera = false;
@@ -613,6 +741,7 @@
 
     private void UseCamera(SavedCamera saved)
     {
+        if (lockCamera) return;
         (camera.Yaw, camera.Pitch, camera.Zoom, camera.PanX, camera.PanY) = (saved.Yaw, saved.Pitch, saved.Zoom, saved.PanX, saved.PanY);
         generation++;
         SavePreferences();
@@ -703,9 +832,9 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private RenderSettings? Settings(Pass pass, MeshModel part, string? tiff = null)
+    private RenderSettings? Settings(Pass pass, MeshModel part, string? tiff = null, RenderColor? color = null, SavedCamera? view = null)
     {
-        var hex = prefs.Hex;
+        var hex = color?.Hex ?? prefs.Hex;
         if (!IsHex(hex)) { ShowStatus("Couleur du filament invalide : saisissez un code comme #D93A3A."); return null; }
         var scene = SceneKey;
         if (scene == "color" && !IsHex(prefs.Background)) { ShowStatus("Couleur du fond invalide : saisissez un code comme #2F6FD6."); return null; }
@@ -714,11 +843,12 @@
         var (_, ratioWidth, ratioHeight) = Formats[prefs.Format];
         var side = pass.Side;
         var (width, height) = ratioWidth >= ratioHeight ? (side, side * ratioHeight / ratioWidth) : (side * ratioWidth / ratioHeight, side);
-        var (renderCamera, rotation) = RenderCamera.From(part, camera, width, height);
-        return new RenderSettings(hex, Finishes[prefs.Finish].Key, Layers[prefs.Layer].Height, scene, prefs.Background,
+        var shot = view is null ? camera : new ViewCamera { Yaw = view.Yaw, Pitch = view.Pitch, Zoom = view.Zoom, PanX = view.PanX, PanY = view.PanY };
+        var (renderCamera, rotation) = RenderCamera.From(part, shot, width, height);
+        return new RenderSettings(hex, color?.Finish ?? Finishes[prefs.Finish].Key, Layers[prefs.Layer].Height, scene, prefs.Background,
             rotation, 0, width, height, pass.Samples, environment, prefs.EnvironmentRotation, renderCamera, pass.Engine,
             prefs.Shadow, prefs.ShadowStrength, prefs.ShadowSoftness, prefs.LightAngle, prefs.LightHeight, prefs.GlowDark,
-            null, 0, "auto", tiff, [], GroundZ: 0, NoiseThreshold: pass.Noise);
+            null, 0, "auto", tiff, zoneFiles.Select(z => new RenderZone(z.File, z.Zone.Hex, z.Zone.Finish)).ToList(), GroundZ: 0, NoiseThreshold: pass.Noise);
     }
 
     private void ShowStatus(string text, bool working = false)
@@ -795,6 +925,113 @@
         }
     }
 
+    // ───── Series: several views or colours, packed in one ZIP with contact sheets ─────
+
+    private IEnumerable<SavedCamera> SeriesViewChoices => new[] { new SavedCamera("Vue actuelle", camera.Yaw, camera.Pitch, camera.Zoom, camera.PanX, camera.PanY) }
+        .Concat(Presets).Concat(SavedCameras).DistinctBy(v => v.Name);
+
+    private (List<SavedCamera> Views, List<RenderColor> Colors) SeriesPlan()
+    {
+        var views = SeriesViewChoices.Where(v => seriesViews.Contains(v.Name)).ToList();
+        var colors = ColorGroups.SelectMany(g => g.Colors).DistinctBy(c => c.Key).Where(c => seriesColors.Contains(c.Key)).ToList();
+        if (colors.Count == 0) colors.Add(new RenderColor("Couleur actuelle", prefs.Hex, Finishes[prefs.Finish].Key));
+        return (views, colors);
+    }
+
+    private string SeriesSummary
+    {
+        get
+        {
+            var (views, colors) = SeriesPlan();
+            var images = views.Count * colors.Count;
+            return images == 0 ? "Cochez au moins une vue." : $"{views.Count} vue(s) × {colors.Count} couleur(s) = {images} image(s) en {Qualities[prefs.Quality].Label}"
+                + (prefs.ContactSheet && colors.Count > 1 ? $", plus {views.Count} planche(s)." : ".");
+        }
+    }
+
+    private async Task RunSeries()
+    {
+        if (finalCancel is not null || live is null || refine is null || stlPath is null || mesh is null || model is null) return;
+        var (views, colors) = SeriesPlan();
+        if (views.Count == 0) return;
+        var quality = Qualities[prefs.Quality];
+        var options = new OutputOptions(prefs.OutputFormat, (int)prefs.OutputQuality, prefs.MaxCompression, prefs.MaxSide);
+        var keep = Directory.CreateDirectory(Path.Combine(work, "serie-" + Guid.NewGuid().ToString("N"))).FullName;
+        var rendered = new List<(string Png, string? Tiff, SavedCamera View, RenderColor Color)>();
+        var total = views.Count * colors.Count;
+        refineCancel?.Cancel();
+        await previews;
+        using var cancel = finalCancel = new CancellationTokenSource();
+        var session = quality.Pass.Engine == "eevee" ? live : refine;
+        try
+        {
+            foreach (var view in views)
+                foreach (var color in colors)
+                {
+                    var index = rendered.Count + 1;
+                    var output = Path.Combine(work, $"render-{++counter}.png");
+                    var tiff = options.Format == "tiff" ? Path.Combine(keep, $"{index}.tif") : null;
+                    if (Settings(quality.Pass, mesh, tiff, color, view) is not { } settings) { finalStatus = status; return; }
+                    finalStatus = $"Série · image {index}/{total} · {view.Name} · {color.Label}…"; finalProgress = (index - 1.0) / total; StateHasChanged();
+                    await session.RenderAsync(stlPath, settings, output, cancel.Token);
+                    var copy = Path.Combine(keep, $"{index}.png");
+                    File.Copy(output, copy);
+                    await Show(output);
+                    rendered.Add((copy, tiff, view, color));
+                }
+            finalStatus = "Enregistrement de la série…"; finalProgress = 1; StateHasChanged();
+            var sheet = prefs.ContactSheet;
+            var zip = await Task.Run(() => WriteSeries(model, rendered, views.Count, colors.Count, options, keep, sheet));
+            await SaveFile(zip, false);
+            finalStatus = $"Série terminée : {rendered.Count} image(s) dans {Path.GetFileName(zip)}.";
+        }
+        catch (OperationCanceledException) { finalStatus = "Série annulée."; _ = refine.WarmUpAsync("cycles"); }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidDataException) { finalStatus = e.Message; }
+        finally
+        {
+            if (ReferenceEquals(finalCancel, cancel)) finalCancel = null;
+            RunPreviews();
+        }
+    }
+
+    /// <summary>One ZIP: a folder per view when there are several, one image per colour, contact sheets and a summary.</summary>
+    private string WriteSeries(string source, List<(string Png, string? Tiff, SavedCamera View, RenderColor Color)> rendered, int viewCount, int colorCount, OutputOptions options, string folder, bool contactSheet)
+    {
+        static string Clean(string text) => string.Concat(text.Split(Path.GetInvalidFileNameChars())).Trim();
+        var stem = Clean(Path.GetFileNameWithoutExtension(RenderModelKey.File(source)));
+        var zip = Path.Combine(folder, $"{stem} - série {DateTime.Now:yyyy-MM-dd HHmm}.zip");
+        using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Add(string entry, byte[] bytes)
+            {
+                using var target = archive.CreateEntry(entry, System.IO.Compression.CompressionLevel.NoCompression).Open();
+                target.Write(bytes);
+            }
+            foreach (var (png, tiff, view, color) in rendered)
+            {
+                var name = colorCount > 1 ? Clean(color.Label) : stem + (viewCount > 1 ? "" : " - rendu");
+                var folderName = viewCount > 1 ? Clean(view.Name) + "/" : "";
+                if (tiff is not null && File.Exists(tiff)) Add(folderName + name + ".tif", File.ReadAllBytes(tiff));
+                else Add(folderName + name + (options.Format == "tiff" ? ".png" : options.Extension), RenderOutput.Encode(png, options.Format == "tiff" ? options with { Format = "png" } : options));
+            }
+            if (contactSheet && colorCount > 1)
+                foreach (var group in rendered.GroupBy(r => r.View.Name))
+                {
+                    using var sheet = RenderOutput.ContactSheet(group.Select(r => (r.Png, r.Color.Label)).ToList());
+                    var sheetOptions = options.Format == "tiff" ? options with { Format = "png" } : options with { MaxSide = 0 };
+                    Add("planche couleurs" + (viewCount > 1 ? " - " + Clean(group.Key) : "") + (sheetOptions.Format == "png" ? ".png" : sheetOptions.Extension), RenderOutput.Encode(sheet, sheetOptions));
+                }
+            var lines = new List<string> { "Série de rendus MS3DPRINT Manager", $"Pièce : {Path.GetFileName(RenderModelKey.File(source))}", $"Date : {DateTime.Now:dd/MM/yyyy HH:mm}",
+                $"Ambiance : {Scenes[prefs.Scene].Label} · cadre : {Formats[prefs.Format].Label}", "", "Vues :" };
+            lines.AddRange(rendered.Select(r => r.View.Name).Distinct().Select(v => "  - " + v));
+            lines.Add(""); lines.Add("Couleurs :");
+            lines.AddRange(rendered.Select(r => r.Color).DistinctBy(c => c.Key).Select(c => $"  - {c.Label} ({c.Hex})"));
+            if (zones.Count > 0) { lines.Add(""); lines.Add("Zones peintes (identiques sur toutes les images) :"); lines.AddRange(zones.Select(z => $"  - {z.Label} ({z.Hex})")); }
+            Add("récapitulatif.txt", System.Text.Encoding.UTF8.GetBytes(string.Join(Environment.NewLine, lines)));
+        }
+        return zip;
+    }
+
     private async Task SaveFinal(bool chooseFolder)
     {
         if (finalDone is not { } png) return;
@@ -816,8 +1053,34 @@
     {
         if (model is null) return;
         var options = new OutputOptions(prefs.OutputFormat, (int)prefs.OutputQuality, prefs.MaxCompression, prefs.MaxSide);
-        var file = RenderModelKey.File(model);
-        var photos = ProjectLocator.PhotosFolder(file);
+        var folder = Directory.CreateDirectory(Path.Combine(work, Guid.NewGuid().ToString("N"))).FullName;
+        var safeName = string.Concat(name.Split(Path.GetInvalidFileNameChars())).Trim();
+        if (safeName.Length == 0) safeName = "rendu";
+        try
+        {
+            var written = await Task.Run(() =>
+            {
+                string file;
+                if (options.Format == "tiff" && tiff is not null && File.Exists(tiff)) File.Copy(tiff, file = Path.Combine(folder, safeName + ".tif"));
+                else File.WriteAllBytes(file = Path.Combine(folder, safeName + (options.Format == "tiff" ? ".png" : options.Extension)),
+                    RenderOutput.Encode(png, options.Format == "tiff" ? options with { Format = "png" } : options));
+                return file;
+            });
+            await SaveFile(written, chooseFolder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException)
+        { Notifications.Notify(e.Message, error: true); }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+    }
+
+    /// <summary>
+    /// Files a written image (or a series' ZIP) in the photos and renders folder of the model's project; for a model outside any
+    /// project (or « Enregistrer sous… »), asks for a folder.
+    /// </summary>
+    private async Task SaveFile(string written, bool chooseFolder)
+    {
+        if (model is null) return;
+        var photos = ProjectLocator.PhotosFolder(RenderModelKey.File(model));
         var inWorkspace = photos is not null && Path.GetFullPath(photos).StartsWith(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase);
         string? target = null;
         if (chooseFolder || !inWorkspace)
@@ -825,17 +1088,10 @@
             target = await Desktop.PickFolder("Où enregistrer les images du rendu ?");
             if (target is null) return;
         }
-        var folder = Directory.CreateDirectory(Path.Combine(work, Guid.NewGuid().ToString("N"))).FullName;
-        var safeName = string.Concat(name.Split(Path.GetInvalidFileNameChars())).Trim();
-        if (safeName.Length == 0) safeName = "rendu";
         try
         {
             var saved = await Task.Run(() =>
             {
-                string written;
-                if (options.Format == "tiff" && tiff is not null && File.Exists(tiff)) File.Copy(tiff, written = Path.Combine(folder, safeName + ".tif"));
-                else File.WriteAllBytes(written = Path.Combine(folder, safeName + (options.Format == "tiff" ? ".png" : options.Extension)),
-                    RenderOutput.Encode(png, options.Format == "tiff" ? options with { Format = "png" } : options));
                 if (target is null)
                 {
                     var files = new ManagedFileService(root);
@@ -847,11 +1103,10 @@
                 return destination;
             });
             var where = Path.GetDirectoryName(saved)!;
-            Notifications.Notify("Image enregistrée : " + Path.GetFileName(saved), action: ("Ouvrir le dossier", () => Desktop.OpenFolder(where)));
+            Notifications.Notify("Enregistré : " + Path.GetFileName(saved), action: ("Ouvrir le dossier", () => Desktop.OpenFolder(where)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException)
         { Notifications.Notify(e.Message, error: true); }
-        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
     }
 
     private static void TryDelete(string path)

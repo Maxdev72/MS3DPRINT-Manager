@@ -483,3 +483,9 @@ td.actions-col.nowrap { white-space: nowrap; } td.actions-col.nowrap .ibtn { dis
 .search-texts { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .search-texts .faint { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-thumb { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; flex: none; background: var(--raised); }
+.render-frame { position: relative; display: inline-flex; max-width: 100%; max-height: 100%; }
+.render-frame img { max-width: 100%; max-height: calc(100vh - 212px); }
+.render-grid { position: absolute; inset: 0; pointer-events: none; }
+.render-grid.thirds { background: linear-gradient(to right, transparent 33.2%, rgba(255,255,255,.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.45) 66.6%, transparent 66.8%), linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.45) 66.6%, transparent 66.8%); }
+.render-grid.quarters { background: linear-gradient(to right, transparent 24.9%, rgba(255,255,255,.45) 25%, transparent 25.2%, transparent 49.9%, rgba(255,255,255,.45) 50%, transparent 50.2%, transparent 74.9%, rgba(255,255,255,.45) 75%, transparent 75.2%), linear-gradient(to bottom, transparent 24.9%, rgba(255,255,255,.45) 25%, transparent 25.2%, transparent 49.9%, rgba(255,255,255,.45) 50%, transparent 50.2%, transparent 74.9%, rgba(255,255,255,.45) 75%, transparent 75.2%); }
+.axis-row > .swatch-btn { flex: none; width: 20px; height: 20px; } .axis-row > .swatch-btn + span { flex: 1; }
