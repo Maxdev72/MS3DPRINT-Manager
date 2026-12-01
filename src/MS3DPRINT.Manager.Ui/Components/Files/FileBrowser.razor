@@ -117,7 +117,10 @@
                             <button class="row-link plain file-name" @onclick="e => Activate(entry, e)">
                                 @if (!entry.IsDirectory && MS3DPRINT.Manager.Core.Files.ThreeDFileSupport.IsPreviewable(entry.FullPath))
                                 {
-                                    <img class="file-thumb" loading="lazy" alt="" src="@($"{Thumbnails}?p={Uri.EscapeDataString(entry.FullPath)}")" />
+                                    <span class="thumb-wrap">
+                                        <img class="file-thumb" loading="lazy" alt="" src="@($"{Thumbnails}?p={Uri.EscapeDataString(entry.FullPath)}")" />
+                                        <img class="thumb-big" loading="lazy" alt="" src="@($"{Thumbnails}?s=360&p={Uri.EscapeDataString(entry.FullPath)}")" />
+                                    </span>
                                 }
                                 else
                                 {
@@ -243,7 +246,8 @@
     {
         var path = System.Web.HttpUtility.ParseQueryString(query)["p"] ?? "";
         if (path.Length == 0 || !MS3DPRINT.Manager.Core.Workspace.WorkspaceEntityPaths.IsInside(Root, path)) return null;
-        return await MS3DPRINT.Manager.Desktop.Viewer.ModelThumbnailFiles.GetAsync(path) is { } png ? new WebResource(png, "image/png") : null;
+        var size = System.Web.HttpUtility.ParseQueryString(query)["s"] == "360" ? 360 : MS3DPRINT.Manager.Desktop.Viewer.ModelThumbnailFiles.Size;
+        return await MS3DPRINT.Manager.Desktop.Viewer.ModelThumbnailFiles.GetAsync(path, size) is { } png ? new WebResource(png, "image/png") : null;
     });
 
     protected override async Task OnParametersSetAsync()

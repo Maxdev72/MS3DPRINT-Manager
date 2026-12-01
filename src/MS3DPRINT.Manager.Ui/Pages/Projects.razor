@@ -257,6 +257,7 @@
                         <button class="btn small" disabled="@((page + 1) * PageSize >= Shown.Count)" @onclick="() => page++">Suivant</button>
                     </nav>
                 }
+                <ServerOnlyList Kind="projets" Known="@(all?.Select(p => p.Reference).ToArray() ?? [])" />
             }
         }
     }

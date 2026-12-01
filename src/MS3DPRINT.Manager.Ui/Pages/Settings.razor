@@ -40,7 +40,7 @@
             }
         </nav>
 
-        <div class="settings-cards">
+        <div class="settings-cards" @ref="cards">
             @if (Searching && !Shown.Any())
             {
                 <div class="state"><strong>Aucun réglage trouvé</strong><p class="muted">Essayez un autre mot, par exemple « sauvegarde », « SIRET » ou « électricité ».</p></div>
@@ -293,6 +293,19 @@
         if (Sections.Any(s => s.Key == SectionQuery)) section = SectionQuery!;
         root = new WorkspaceLocation().Resolve();
         await LoadAsync();
+    }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+    private ElementReference cards;
+    private string highlighted = "";
+
+    /// <summary>The words searched are highlighted in the cards shown, as in the current version.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var text = query.Trim();
+        if (text == highlighted) return;
+        highlighted = text;
+        try { await JS.InvokeAsync<int>("ms3d.highlight", cards, text); } catch (JSException) { }
     }
 
     protected override void OnParametersSet() { if (Sections.Any(s => s.Key == SectionQuery)) { section = SectionQuery!; query = string.Empty; } }

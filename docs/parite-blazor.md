@@ -55,11 +55,11 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Achats | `MainWindow.Purchases*.cs` | `PurchaseEntryWindow`, `ExpensePlanWindow`, `ExpensePaymentWindow` | ✅ registre, justificatifs lus, correction, annulation, historique, pointage, exports, échéanciers, téléphone |
 | Documents | `MainWindow.Documents.cs`, `DocumentReadingUi` | — | ✅ dossiers de l’entreprise ouverts dans l’app (page Dossiers) |
 | Modèles 3D | `MainWindow.ModelSearch.cs`, `ModelSearch/*` | `DownloadDialog` | ✅ choix des sites, recherche ou adresse, navigateur à onglets (profil conservé), téléchargements proposés |
-| Visionneuse 3D | `MainWindow.Viewer.cs`, `Viewer/*` | — | ✅ infos, unités, estimation rapide, faisabilité, affichage, orientation, mesures, coupe, parois ; ⬜ durée par le trancheur, plateaux 3MF |
-| Rendu produit | `MainWindow.Render.cs`, `Rendering/*` | `RenderResultWindow` | ✅ aperçu Blender à la souris, orientation, matière, ambiance, caméras, rendu final, enregistrement ; ⬜ peinture par zones, dissociation 3MF, planche contact |
-| Paramètres | `MainWindow.Settings*.cs`, `Presentation.cs`, `Brand.cs` | `RestoreBackupWindow`, `BrandResourcesWindow`, `ChangelogWindow`, `ConfirmRestartWindow`, `ConfirmHistoryWindow` | ✅ (sauf surlignage des correspondances de recherche) |
+| Visionneuse 3D | `MainWindow.Viewer.cs`, `Viewer/*` | — | ✅ infos, unités, estimation rapide, faisabilité, affichage, orientation, mesures, coupe, parois ; durée par le trancheur et plateau ✅ |
+| Rendu produit | `MainWindow.Render.cs`, `Rendering/*` | `RenderResultWindow` | ✅ aperçu Blender à la souris, orientation, matière, ambiance, caméras, rendu final, enregistrement ; peinture par zones, dissociation 3MF, séries et planche contact ✅ |
+| Paramètres | `MainWindow.Settings*.cs`, `Presentation.cs`, `Brand.cs` | `RestoreBackupWindow`, `BrandResourcesWindow`, `ChangelogWindow`, `ConfirmRestartWindow`, `ConfirmHistoryWindow` | ✅ (correspondances surlignées) |
 | Corbeille | `MainWindow.Trash.cs` | — | ✅ |
-| Atelier distant / serveur, migration | `MainWindow.Remote*.cs`, `Migration.cs`, `Remote/*` | — | ✅ mode, connexion, session mémorisée, synchro 10 s des fiches et tâches, migration guidée ; ⬜ clients et projets présents seulement sur le serveur (sans dossier sur ce PC) non listés |
+| Atelier distant / serveur, migration | `MainWindow.Remote*.cs`, `Migration.cs`, `Remote/*` | — | ✅ mode, connexion, session mémorisée, synchro 10 s des fiches et tâches, migration guidée ; clients et projets du serveur sans dossier listés ✅ |
 | Mobile (boîtes de réception) | `MainWindow.Mobile.cs` | `MobileInboxWindow`, `MobileRevenueInboxWindow` | ✅ publication de l’état, import des achats et recettes du téléphone, réglages |
 
 ## Détail — Tâches (`Pages/Tasks.razor`, `Services/Tasks/TaskSheet.cs`)
@@ -160,7 +160,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Import : suppression des originaux seulement sur demande, après vérification de la copie (« Conserver les sources » a le focus) | ✅ | test |
 | Glisser des fichiers (ou la sélection) vers l'Explorateur | 🔶 | à essayer à la souris |
 | Fichiers récemment ouverts (Accueil : 4 puis « Afficher les n », réouvrir, voir le dossier) | 🔶 | essai ; « voir le dossier » ouvre l'Explorateur |
-| Miniatures des modèles 3D, grand aperçu au survol | ✅ | miniatures (même cache) ; ⬜ grand aperçu au survol |
+| Miniatures des modèles 3D, grand aperçu au survol | ✅ | miniatures (même cache) et grand aperçu au survol |
 
 ## Détail — Filaments et Imprimantes (`Pages/Filaments.razor`, `Pages/Printers.razor`, `Components/Inventory/*`)
 

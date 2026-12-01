@@ -81,3 +81,30 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     box.focus(); box.select?.();
 });
+
+// Paramètres search: the words found are highlighted in the cards shown, the first one scrolled into view.
+window.ms3d.highlight = (container, query) => {
+    if (!window.CSS?.highlights) return 0;
+    CSS.highlights.delete("settings-search");
+    const words = (query || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    if (!container || words.length === 0) return 0;
+    const ranges = [];
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+        // Accents removed one by one keep the same length only for precomposed letters: skip a text whose length changed.
+        if (text.length !== node.textContent.length) continue;
+        for (const word of words) {
+            for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length)) {
+                const range = new Range();
+                range.setStart(node, at); range.setEnd(node, at + word.length);
+                ranges.push(range);
+            }
+        }
+    }
+    if (ranges.length) {
+        CSS.highlights.set("settings-search", new Highlight(...ranges));
+        ranges[0].startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    return ranges.length;
+};
