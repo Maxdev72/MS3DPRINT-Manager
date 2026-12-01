@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Application services without any interface toolkit: shared by the Avalonia version and the Blazor rebuild.
+       Types keep their MS3DPRINT.Manager.Desktop.* namespaces: they were moved, not rewritten. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MS3DPRINT.Manager.Core\MS3DPRINT.Manager.Core.csproj" />
+    <ProjectReference Include="..\MS3DPRINT.Estimator\MS3DPRINT.Estimator.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- These types were internal to the Desktop assembly before the move. -->
+    <InternalsVisibleTo Include="MS3DPRINT.Manager.Desktop" />
+    <InternalsVisibleTo Include="MS3DPRINT.Manager.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Rendering/product_render.py" LogicalName="MS3DPRINT.Manager.Desktop.Rendering.product_render.py" />
+    <EmbeddedResource Include="Rendering/filament-palettes.json" LogicalName="MS3DPRINT.Manager.Desktop.Rendering.filament-palettes.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
+    <!-- Same version Avalonia 12.1.4 brings, used to write render images. -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+  </ItemGroup>
+
+</Project>

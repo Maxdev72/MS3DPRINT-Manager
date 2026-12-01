@@ -1,0 +1,39 @@
+namespace MS3DPRINT.Manager.Ui;
+
+/// <summary>Pages of the side menu, grouped like the mockup B (Atelier, Production, Gestion), with the same names as the current application.</summary>
+public static class Navigation
+{
+    public sealed record Entry(string Label, string Route, string Icon);
+
+    public static readonly IReadOnlyList<IReadOnlyList<Entry>> Groups =
+    [
+        [
+            new("Accueil", "", "home"),
+            new("Projets", "projets", "folder"),
+            new("Tâches", "taches", "check"),
+            new("Clients", "clients", "users"),
+            new("Collections", "collections", "grid"),
+        ],
+        [
+            new("Imprimantes", "imprimantes", "printer"),
+            new("Surveillance", "surveillance", "camera"),
+            new("Filaments", "filaments", "spool"),
+            new("Rendu produit", "rendu", "cube"),
+            new("Estimations", "estimations", "calc"),
+        ],
+        [
+            new("Recettes", "recettes", "trend"),
+            new("Achats", "achats", "cart"),
+            new("Documents", "documents", "file"),
+        ],
+    ];
+
+    public static readonly IReadOnlyList<Entry> Footer =
+    [
+        new("Corbeille", "corbeille", "trash"),
+        new("Paramètres", "parametres", "sliders"),
+    ];
+
+    public static Entry? Find(string route) =>
+        Groups.SelectMany(g => g).Concat(Footer).FirstOrDefault(e => e.Route == route.Trim('/'));
+}

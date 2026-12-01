@@ -1,0 +1,136 @@
+@page "/"
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Tasks
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Dashboard
+
+<div class="page">
+    <header class="page-head">
+        <span class="faint">@DateTime.Now.ToString("dddd d MMMM", French)</span>
+        <h1 class="hero">Bonjour. <span class="faint">@Summary</span></h1>
+    </header>
+
+    @if (error is not null)
+    {
+        <p class="empty" role="alert">@error</p>
+    }
+    else if (dashboard is not null)
+    {
+        <section class="kpis" aria-label="Indicateurs">
+            <a class="kpi" href="projets"><span class="muted">Projets en cours</span><span class="kpi-value num">@dashboard.InProgressCount</span><span class="faint">@Plural(dashboard.QuoteCount, "devis en attente", "devis en attente")</span></a>
+            <a class="kpi" href="taches"><span class="muted">Tâches du jour</span><span class="kpi-value num">@dueTaskCount</span><span class="@(lateTasks > 0 ? "warn" : "faint")">@(lateTasks > 0 ? Plural(lateTasks, "en retard", "en retard") : "Rien en retard")</span></a>
+            <a class="kpi" href="clients"><span class="muted">Clients</span><span class="kpi-value num">@dashboard.ClientCount</span><span class="@(dashboard.IncompleteClients > 0 ? "warn" : "faint")">@(dashboard.IncompleteClients > 0 ? Plural(dashboard.IncompleteClients, "fiche à compléter", "fiches à compléter") : "Fiches complètes")</span></a>
+            <a class="kpi" href="projets"><span class="muted">Projets terminés</span><span class="kpi-value num">@dashboard.CompletedCount</span><span class="faint">sur @dashboard.ProjectCount au total</span></a>
+        </section>
+
+        <div class="columns">
+            <section class="col-main">
+                <div class="section-head"><h2>À reprendre</h2><a class="lnk" href="projets">Tous les projets</a></div>
+                @if (dashboard.WorkQueue.Count == 0)
+                {
+                    <p class="empty list-empty">@(dashboard.ProjectCount == 0 ? "Votre atelier est prêt. Créez un projet pour suivre ses fichiers, son estimation et sa fabrication." : "Aucun projet actif à reprendre. Les projets terminés et archivés restent consultables dans la liste des projets.")</p>
+                }
+                @foreach (var project in dashboard.WorkQueue)
+                {
+                    var (deadline, urgent) = Deadline(project);
+                    <a class="li" href="projets" title="@(project.Title() + " · " + project.Reference)">
+                        <div class="li-text">
+                            <span class="li-title">@project.Title()</span>
+                            <span class="li-sub">@project.ClientTitle() — @NextAction(project)</span>
+                        </div>
+                        <span class="@(urgent ? "warn" : "muted") nowrap">@deadline</span>
+                        <span class="go"><Icon Name="arrow" /></span>
+                    </a>
+                }
+            </section>
+
+            <section class="col-side">
+                <div class="section-head"><h2>Aujourd’hui</h2><a class="lnk" href="taches">Tâches</a></div>
+                @if (dueTasks.Count == 0)
+                {
+                    <p class="empty list-empty">Aucune tâche pour aujourd’hui.</p>
+                }
+                @foreach (var task in dueTasks)
+                {
+                    var late = task.DueDate < today;
+                    <a class="li" href="taches">
+                        <div class="li-text">
+                            <span class="li-title">@task.Title</span>
+                            <span class="@(late ? "warn" : "li-sub")">@(late ? $"En retard · {task.DueDate:dd/MM}" : "Aujourd’hui")</span>
+                        </div>
+                    </a>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly System.Globalization.CultureInfo French = new("fr-FR");
+    private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+    private WorkspaceDashboard? dashboard;
+    private IReadOnlyList<WorkTask> dueTasks = [];
+    private int dueTaskCount, lateTasks;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Same read as the Avalonia dashboard (MainWindow.PreloadAsync): read-only, off the interface thread.
+        var root = new WorkspaceLocation().Resolve();
+        try
+        {
+            if (!Directory.Exists(root)) { error = $"L’atelier est introuvable : {root}"; return; }
+            dashboard = await Task.Run(() => new WorkspaceDashboardReader().Load(root));
+            dueTasks = dashboard.Tasks.Where(t => !t.IsCompleted && t.DueDate <= today)
+                .OrderBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).Take(5).ToArray();
+            dueTaskCount = dashboard.Tasks.Count(t => !t.IsCompleted && t.DueDate <= today);
+            lateTasks = dashboard.Tasks.Count(t => !t.IsCompleted && t.DueDate < today);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            error = "Impossible de lire l’espace de travail.";
+        }
+    }
+
+    private string Summary
+    {
+        get
+        {
+            if (dashboard is null) return "";
+            var late = dashboard.WorkQueue.Count(p => p.Profile?.DueDate < today);
+            var parts = new List<string>();
+            if (late > 0) parts.Add(Plural(late, "projet est en retard", "projets sont en retard"));
+            parts.Add(dashboard.WorkQueue.Count == 0 ? "aucun projet à reprendre" : Plural(dashboard.WorkQueue.Count, "projet attend votre attention", "projets attendent votre attention"));
+            var text = string.Join(" et ", parts) + ".";
+            return char.ToUpper(text[0], French) + text[1..];
+        }
+    }
+
+    private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
+
+    private string NextAction(ProjectSummary project)
+    {
+        IReadOnlyList<WorkTask> tasks = project.Profile is { } profile ? dashboard!.Tasks.Where(t => t.ProjectId == profile.Id).ToArray() : [];
+        var next = project.Profile is { } owner ? TaskViews.Next(tasks, owner.Id) : null;
+        return next is not null ? "Prochaine tâche : " + next.Title
+            : tasks.Count > 0 ? "Toutes les tâches sont terminées · vérifier le projet"
+            : project.Profile is null ? "Compléter la fiche du projet"
+            : project.Status == ProjectStatus.InProgress ? "Poursuivre la fabrication" : "Préparer le projet";
+    }
+
+    // Same wording as MainWindow.ProjectDeadlineLabel.
+    private (string Text, bool Urgent) Deadline(ProjectSummary project)
+    {
+        if (project.Profile?.DueDate is not { } due) return ("Sans échéance", false);
+        var days = due.DayNumber - today.DayNumber;
+        return days switch
+        {
+            < 0 => ($"En retard de {-days} j", true),
+            0 => ("Aujourd’hui", true),
+            1 => ("Demain", true),
+            <= 7 => ($"Dans {days} j", true),
+            _ => ($"{due:dd/MM/yyyy}", false)
+        };
+    }
+}

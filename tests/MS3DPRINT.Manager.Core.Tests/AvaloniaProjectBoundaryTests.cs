@@ -60,7 +60,10 @@ public sealed class AvaloniaProjectBoundaryTests
     public void Sources_contain_no_wpf_reference()
     {
         var root = Path.Combine(RepositoryRoot(), "src");
+        // The Blazor host is the one place WPF is allowed: it only frames the WebView2 window.
+        var blazorHost = Path.Combine(root, "MS3DPRINT.Manager.Windows.Blazor") + Path.DirectorySeparatorChar;
         var offenders = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
+            .Where(path => !path.StartsWith(blazorHost, StringComparison.OrdinalIgnoreCase))
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
             .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".csproj", StringComparison.Ordinal) || path.EndsWith(".xaml", StringComparison.Ordinal))
             .Where(path => path.EndsWith(".xaml", StringComparison.Ordinal) ||
@@ -69,6 +72,23 @@ public sealed class AvaloniaProjectBoundaryTests
             .ToArray();
 
         Assert.True(offenders.Length == 0, "WPF references found: " + string.Join(", ", offenders));
+    }
+
+    [Theory]
+    [InlineData("MS3DPRINT.Manager.Ui")]
+    [InlineData("MS3DPRINT.Manager.Services")]
+    public void Shared_projects_stay_free_of_any_desktop_toolkit(string name)
+    {
+        // Ui and Services are reused by the Android version later: no WPF, Avalonia or Windows-only target.
+        var directory = Path.Combine(RepositoryRoot(), "src", name);
+        var offenders = Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".razor", StringComparison.Ordinal) || path.EndsWith(".csproj", StringComparison.Ordinal))
+            .Where(path => File.ReadAllText(path) is var text && (text.Contains("using Avalonia", StringComparison.Ordinal) || text.Contains("Avalonia.", StringComparison.Ordinal) || text.Contains("\"Avalonia", StringComparison.Ordinal) || text.Contains("UseWPF", StringComparison.Ordinal)
+                || text.Contains("System.Windows.", StringComparison.Ordinal) || text.Contains("net10.0-windows", StringComparison.Ordinal)))
+            .ToArray();
+
+        Assert.True(offenders.Length == 0, "Desktop toolkit references found: " + string.Join(", ", offenders));
     }
 
     private static string RepositoryRoot()

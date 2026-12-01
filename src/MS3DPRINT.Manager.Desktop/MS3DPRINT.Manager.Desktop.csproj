@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\MS3DPRINT.Manager.Core\MS3DPRINT.Manager.Core.csproj" />
     <ProjectReference Include="..\MS3DPRINT.Estimator\MS3DPRINT.Estimator.csproj" />
+    <ProjectReference Include="..\MS3DPRINT.Manager.Services\MS3DPRINT.Manager.Services.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -17,8 +18,6 @@
     <AvaloniaResource Include="Assets/Fonts/*.ttf" />
     <AvaloniaResource Include="Assets/Fonts/*.txt" />
     <AvaloniaResource Include="../../CHANGELOG.md" Link="Assets/CHANGELOG.md" />
-    <EmbeddedResource Include="Rendering/product_render.py" LogicalName="MS3DPRINT.Manager.Desktop.Rendering.product_render.py" />
-    <EmbeddedResource Include="Rendering/filament-palettes.json" LogicalName="MS3DPRINT.Manager.Desktop.Rendering.filament-palettes.json" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,7 +27,6 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.1" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
-    <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
   </ItemGroup>
 
 </Project>

@@ -15,13 +15,6 @@ using MS3DPRINT.Manager.Desktop.Viewer;
 
 namespace MS3DPRINT.Manager.Desktop.Rendering;
 
-/// <summary>A filament colour offered on the render page: its name, its #RRGGBB code and the surface it gives.</summary>
-public sealed record RenderColor(string Label, string Hex, string Finish)
-{
-    /// <summary>Identifies the colour with its finish, for the list of removed colours.</summary>
-    public string Key => Hex.ToUpperInvariant() + "|" + Finish;
-}
-
 /// <summary>
 /// Product render page, organised in tabs like KeyShot (Pièce, Matière, Ambiance, Caméra). The camera moves with the mouse in
 /// the image and Blender's real-time engine (EEVEE) renders that exact view continuously; Blender stays open between renders.

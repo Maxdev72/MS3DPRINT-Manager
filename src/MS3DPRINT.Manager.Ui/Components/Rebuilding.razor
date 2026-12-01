@@ -1,0 +1,11 @@
+@* Placeholder for a page not rebuilt yet: says so plainly instead of showing an empty screen. *@
+<div class="page">
+    <header class="page-head">
+        <h1>@Title</h1>
+    </header>
+    <p class="empty">Cette page est en cours de reconstruction. Elle reste disponible dans la version actuelle du logiciel.</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+}

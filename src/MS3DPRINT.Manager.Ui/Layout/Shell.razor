@@ -1,0 +1,56 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
+
+<div class="shell" data-theme="@(dark ? "dark" : "light")">
+    <nav class="sidebar" aria-label="Navigation principale">
+        <div class="brand">
+            <span class="brand-mark">MS</span>
+            <span class="brand-name">MS3DPRINT</span>
+        </div>
+        @foreach (var group in Navigation.Groups)
+        {
+            <div class="nav-group">
+                @foreach (var entry in group)
+                {
+                    <NavLink class="nav" ActiveClass="on" href="@entry.Route" Match="@(entry.Route == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                        <Icon Name="@entry.Icon" /><span>@entry.Label</span>
+                    </NavLink>
+                }
+            </div>
+        }
+        <div class="nav-group nav-footer">
+            @foreach (var entry in Navigation.Footer)
+            {
+                <NavLink class="nav" ActiveClass="on" href="@entry.Route"><Icon Name="@entry.Icon" /><span>@entry.Label</span></NavLink>
+            }
+        </div>
+    </nav>
+
+    <main class="panel">
+        <div class="topbar">
+            <span class="crumb">@CurrentLabel</span>
+            <label class="search">
+                <Icon Name="search" Size="15" />
+                <span class="sr-only">Rechercher</span>
+                <input type="search" placeholder="Rechercher ou lancer une action" />
+                <kbd>Ctrl K</kbd>
+            </label>
+            <div class="topbar-actions">
+                <button class="ibtn" @onclick="ToggleTheme" aria-label="@(dark ? "Passer au thème clair" : "Passer au thème sombre")"><Icon Name="@(dark ? "sun" : "moon")" /></button>
+                <button class="ibtn" aria-label="Notifications"><Icon Name="bell" /></button>
+            </div>
+        </div>
+        <div class="content">@Body</div>
+    </main>
+</div>
+
+@code {
+    // shortcut: theme lives for the session only; persist it in the user settings when the Settings page is rebuilt.
+    private bool dark = true;
+
+    private string CurrentLabel => Navigation.Find(Nav.ToBaseRelativePath(Nav.Uri))?.Label ?? "";
+
+    protected override void OnInitialized() => Nav.LocationChanged += (_, _) => StateHasChanged();
+
+    private void ToggleTheme() => dark = !dark;
+}

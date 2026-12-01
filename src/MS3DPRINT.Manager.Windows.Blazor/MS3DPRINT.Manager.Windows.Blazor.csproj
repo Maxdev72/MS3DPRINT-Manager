@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Windows host of the rebuilt interface: a WPF window showing the Blazor pages of MS3DPRINT.Manager.Ui in WebView2. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Version>1.5.0</Version>
+    <ApplicationIcon>Assets/app-icon.ico</ApplicationIcon>
+    <AssemblyTitle>MS3DPRINT Manager</AssemblyTitle>
+    <Product>MS3DPRINT Manager</Product>
+    <Company>MS3DPRINT</Company>
+    <Description>Gestion d’atelier d’impression 3D : projets, clients, devis, tâches et rendus</Description>
+    <Copyright>© 2026 MS3DPRINT</Copyright>
+    <NeutralLanguage>fr-FR</NeutralLanguage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.130" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MS3DPRINT.Manager.Ui\MS3DPRINT.Manager.Ui.csproj" />
+    <ProjectReference Include="..\MS3DPRINT.Manager.Windows\MS3DPRINT.Manager.Windows.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Assets/app-icon.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
