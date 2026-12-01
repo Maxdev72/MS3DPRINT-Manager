@@ -1,0 +1,118 @@
+@using MS3DPRINT.Manager.Desktop.Files
+
+@*
+    Step 1 (Sources null): names and destinations before copying (ImportBatchWindow, ImportNameWindow).
+    Step 2 (Sources set): which originals to delete once their copy succeeded (ConfirmImportSourcesWindow): a permanent
+    deletion, so Entrée does not confirm and « Conserver les sources » has the focus.
+*@
+@if (Sources is null)
+{
+    <Drawer Open="true" OnClose="() => OnNames.InvokeAsync(null)" EnterConfirms="true"
+            Title="@(rows.Count == 1 ? "Importer un fichier" : $"Importer {rows.Count} fichiers")"
+            Description="@(Plan.Reference is null
+                ? "Vérifiez tous les noms avant de lancer les copies. Les fichiers existants ne seront jamais écrasés."
+                : $"Les noms proposés utilisent la référence {Plan.Reference}. Vous pouvez les modifier avant de lancer les copies, sans écraser les fichiers existants.")">
+        <ChildContent>
+            @foreach (var row in rows)
+            {
+                <div class="import-row">
+                    <span class="faint clip-line" title="@row.Source">Nom d’origine : @Path.GetFileName(row.Source)</span>
+                    <label class="field"><span>Nom à l’import</span><input @bind="row.FileName" @bind:event="oninput" aria-label="@("Nom à l’import de " + Path.GetFileName(row.Source))" /></label>
+                    @if (Plan.Folders is { Count: > 0 } folders)
+                    {
+                        <label class="field"><span>Destination</span>
+                            <select @bind="row.Directory">
+                                @if (!folders.Any(f => Same(f.Path, row.Directory)))
+                                {
+                                    <option value="@row.Directory">@Path.GetFileName(Path.TrimEndingDirectorySeparator(row.Directory))</option>
+                                }
+                                @foreach (var folder in folders)
+                                {
+                                    <option value="@folder.Path">@folder.Label</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    else
+                    {
+                        <span class="faint" title="@row.Directory">Destination : « @Path.GetFileName(Path.TrimEndingDirectorySeparator(row.Directory)) »</span>
+                    }
+                    @if (row.Error is not null)
+                    {
+                        <p class="field-error" role="alert">@row.Error</p>
+                    }
+                </div>
+            }
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="KeepNames">@(rows.Count == 1 ? "Garder le nom d’origine" : "Garder tous les noms d’origine")</button>
+            <button class="btn" @onclick="() => OnNames.InvokeAsync(null)">Annuler</button>
+            <button class="btn primary" data-primary @onclick="Accept">@(rows.Count == 1 ? "Importer avec ce nom" : $"Importer les {rows.Count} fichiers")</button>
+        </Footer>
+    </Drawer>
+}
+else
+{
+    <Drawer Open="true" OnClose="() => OnSources.InvokeAsync([])" Title="Supprimer les sources du lot ?"
+            Description="Les copies ci-dessous ont réussi. Les originaux sélectionnés seront supprimés définitivement après vérification de leur copie. Les sources des imports échoués sont conservées.">
+        <ChildContent>
+            <label class="check"><input type="checkbox" checked="@(chosen.Count == Sources.Count)" @onchange="e => All(e.Value is true)" /> Sélectionner toutes les sources</label>
+            @foreach (var copy in Sources)
+            {
+                <div class="import-row">
+                    <label class="check"><input type="checkbox" checked="@chosen.Contains(copy)" @onchange="e => Toggle(copy, e.Value is true)" aria-label="@("Supprimer l’original " + copy.Source)" /> Source à supprimer</label>
+                    <span class="path">@copy.Source</span>
+                    <span class="faint">Copie conservée : @copy.Imported</span>
+                </div>
+            }
+        </ChildContent>
+        <Footer>
+            <button class="btn" autofocus @onclick="() => OnSources.InvokeAsync([])">Conserver les sources</button>
+            <button class="btn danger-solid" disabled="@(chosen.Count == 0)" @onclick="() => OnSources.InvokeAsync(Sources.Where(chosen.Contains).ToArray())">Supprimer les sources sélectionnées</button>
+        </Footer>
+    </Drawer>
+}
+
+@code {
+    public sealed record Copy(string Source, string Imported);
+
+    private sealed class Row(ImportItem item)
+    {
+        public string Source { get; } = item.Source;
+        public string FileName { get; set; } = item.FileName;
+        public string Directory { get; set; } = item.Directory;
+        public string? Error { get; set; }
+    }
+
+    [Parameter] public ImportPlan Plan { get; set; } = new([], null, null);
+    /// <summary>The copies made: the form then asks which originals to delete.</summary>
+    [Parameter] public IReadOnlyList<Copy>? Sources { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<ImportItem>?> OnNames { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<Copy>> OnSources { get; set; }
+
+    private List<Row> rows = [];
+    private HashSet<Copy> chosen = [];
+
+    protected override void OnInitialized()
+    {
+        rows = Plan.Items.Select(item => new Row(item)).ToList();
+        // As in the current version, every source is ticked at first; nothing is deleted without the explicit button.
+        if (Sources is not null) chosen = [.. Sources];
+    }
+
+    private static bool Same(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
+
+    private void KeepNames() { foreach (var row in rows) row.FileName = Path.GetFileName(row.Source); }
+
+    private Task Accept()
+    {
+        foreach (var row in rows) { row.FileName = row.FileName.Trim(); row.Error = ImportPlanner.NameProblem(row.FileName); }
+        foreach (var twin in rows.Where(r => r.Error is null).GroupBy(r => (Path.TrimEndingDirectorySeparator(r.Directory).ToUpperInvariant(), r.FileName.ToUpperInvariant())).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1)))
+            twin.Error = "Deux fichiers du lot ont le même nom dans la même destination. Modifiez ce nom.";
+        return rows.Any(r => r.Error is not null) ? Task.CompletedTask
+            : OnNames.InvokeAsync(rows.Select(r => new ImportItem(r.Source, r.FileName, r.Directory)).ToArray());
+    }
+
+    private void All(bool on) => chosen = on ? [.. Sources!] : [];
+    private void Toggle(Copy copy, bool on) { if (on) chosen.Add(copy); else chosen.Remove(copy); }
+}

@@ -10,6 +10,7 @@
 @using MS3DPRINT.Manager.Desktop.Dashboard
 @using MS3DPRINT.Manager.Desktop.Projects
 @using MS3DPRINT.Manager.Ui.Components.Projects
+@using MS3DPRINT.Manager.Ui.Components.Files
 @inject IJSRuntime JS
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
@@ -19,7 +20,7 @@
 
 @*
     Projets (MainWindow.Projects*.cs): the list or the deadline calendar, and the project sheet (?fiche=<project folder>).
-    The files of the sheet come with the next step of the rebuild.
+    The sheet shows the project's files beside it; ?dossier= opens a sub-folder (files only).
 *@
 <div class="page">
     @if (Selected is { } sheet)
@@ -37,67 +38,93 @@
                 </div>
             </div>
         </header>
-        <dl class="facts sheet-facts">
-            <div><dt>Statut</dt><dd><button id="sheet-status" class="pill-btn" @onclick="@(() => OpenPop(Pop.Status, "sheet-status", sheet))">@StatusBadge(sheet)<Icon Name="chevron" Size="12" /></button></dd></div>
-            <div><dt>Priorité</dt><dd><button id="sheet-priority" class="pill-btn" @onclick="@(() => OpenPop(Pop.Priority, "sheet-priority", sheet))"><span class="@ProjectVisuals.PriorityClass(sheet.Priority)"><Icon Name="flag" Size="15" /></span>@ProjectVisuals.PriorityText(sheet.Priority)</button></dd></div>
-            <div><dt>Échéance</dt><dd><button class="pill-btn" @onclick="() => Edit(sheet)">@(sheet.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "Définir")</button></dd></div>
-            @if (sheet.Profile is { } created)
-            {
-                <div><dt>Créé le</dt><dd class="num">@created.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</dd></div>
-            }
-        </dl>
-        <p class="muted notes-text">@(string.IsNullOrWhiteSpace(sheet.Profile?.Description)
-            ? sheet.Profile is null ? "Complétez la fiche pour préciser le suivi de ce projet." : "Décrivez la pièce et les attentes du client depuis Modifier."
-            : sheet.Profile.Description)</p>
-
-        <section class="note-block">
-            <div class="section-head"><h2>Note du projet</h2></div>
-            <textarea aria-label="Note du projet" maxlength="10000" placeholder="Écrire une note sur ce projet…" @bind="note" @bind:event="oninput"></textarea>
-            @if (note.Trim() != (sheet.Profile?.Notes ?? "").Trim())
-            {
-                <div><button class="btn primary small" @onclick="() => SaveNote(sheet)">Enregistrer la note</button></div>
-            }
-        </section>
-
-        @if (sheet.Profile is { } profile)
-        {
-            var tasks = projectTasks;
-            var open = tasks.Where(t => !t.IsCompleted).OrderBy(t => t.DueDate is null).ThenBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).ThenBy(t => t.Order).ToArray();
-            <section>
-                <div class="section-head"><h2>Tâches</h2><span class="faint">@tasks.Count(t => t.IsCompleted) / @tasks.Count faites</span></div>
-                @if (open.Length == 0)
+        <div class="project-layout @(Folder is null ? "" : "only-files")">
+            <section class="project-files">
+                <div class="section-head"><h2>@(Folder is null ? "Fichiers du projet" : Path.GetFileName(Folder))</h2>
+                    @if (Folder is not null)
+                    {
+                        <a class="lnk" href="@FolderUrl(sheet, Parent(sheet))"><Icon Name="back" Size="13" /> Dossier parent</a>
+                    }
+                </div>
+                @if (Folder is not null)
                 {
-                    <p class="empty list-empty">@(tasks.Count > 0 ? "Toutes les tâches sont terminées." : "Aucune tâche pour ce projet.")</p>
-                }
-                @foreach (var task in open.Take(8))
-                {
-                    <div class="li static"><span class="li-title">@task.Title</span>@if (task.DueDate is { } d)
+                    <nav class="trail" aria-label="Dossiers">
+                        <a href="@SheetUrl(sheet)">@sheet.Title()</a>
+                        @foreach (var (label, path) in Trail(sheet))
                         {
-                            <span class="faint num">@d.ToString("dd/MM")</span>
-                        }</div>
+                            <span class="faint">/</span><a href="@FolderUrl(sheet, path)">@label</a>
+                        }
+                    </nav>
                 }
-                @if (open.Length > 8)
-                {
-                    <p class="faint">… et @(open.Length - 8) autre(s)</p>
-                }
-                <a class="btn small" href="@($"taches?projet={profile.Id}")">@(open.Length > 0 ? "Gérer les tâches du projet" : "Ajouter une tâche")</a>
+                <FileBrowser Root="@root" BrowseRoot="@sheet.ProjectPath" Directory="@(Folder ?? sheet.ProjectPath)" Project="sheet" OnOpenFolder="path => Nav.NavigateTo(FolderUrl(sheet, path))" />
             </section>
-        }
-
-        @if (linkedEstimates.Count > 0)
-        {
-            <details class="section-fold">
-                <summary>Estimations liées (@linkedEstimates.Count) <span class="faint">Retrouver les prix enregistrés pour ce projet</span></summary>
-                @foreach (var quote in linkedEstimates)
+            @if (Folder is null)
+            {
+            <aside class="project-side">
+            <dl class="facts sheet-facts">
+                <div><dt>Statut</dt><dd><button id="sheet-status" class="pill-btn" @onclick="@(() => OpenPop(Pop.Status, "sheet-status", sheet))">@StatusBadge(sheet)<Icon Name="chevron" Size="12" /></button></dd></div>
+                <div><dt>Priorité</dt><dd><button id="sheet-priority" class="pill-btn" @onclick="@(() => OpenPop(Pop.Priority, "sheet-priority", sheet))"><span class="@ProjectVisuals.PriorityClass(sheet.Priority)"><Icon Name="flag" Size="15" /></span>@ProjectVisuals.PriorityText(sheet.Priority)</button></dd></div>
+                <div><dt>Échéance</dt><dd><button class="pill-btn" @onclick="() => Edit(sheet)">@(sheet.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "Définir")</button></dd></div>
+                @if (sheet.Profile is { } created)
                 {
-                    <div class="li static"><span class="li-title">@quote.Name</span><span class="num">@Money(quote.Result.FinalPrice)</span></div>
+                    <div><dt>Créé le</dt><dd class="num">@created.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</dd></div>
                 }
-            </details>
-        }
-        else if (estimatesUnreadable)
-        {
-            <p class="muted">Les estimations liées sont indisponibles. Retrouvez-les dans Estimations après vérification de l’espace de travail.</p>
-        }
+            </dl>
+            <p class="muted notes-text">@(string.IsNullOrWhiteSpace(sheet.Profile?.Description)
+                ? sheet.Profile is null ? "Complétez la fiche pour préciser le suivi de ce projet." : "Décrivez la pièce et les attentes du client depuis Modifier."
+                : sheet.Profile.Description)</p>
+
+            <section class="note-block">
+                <div class="section-head"><h2>Note du projet</h2></div>
+                <textarea aria-label="Note du projet" maxlength="10000" placeholder="Écrire une note sur ce projet…" @bind="note" @bind:event="oninput"></textarea>
+                @if (note.Trim() != (sheet.Profile?.Notes ?? "").Trim())
+                {
+                    <div><button class="btn primary small" @onclick="() => SaveNote(sheet)">Enregistrer la note</button></div>
+                }
+            </section>
+
+            @if (sheet.Profile is { } profile)
+            {
+                var tasks = projectTasks;
+                var open = tasks.Where(t => !t.IsCompleted).OrderBy(t => t.DueDate is null).ThenBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).ThenBy(t => t.Order).ToArray();
+                <section>
+                    <div class="section-head"><h2>Tâches</h2><span class="faint">@tasks.Count(t => t.IsCompleted) / @tasks.Count faites</span></div>
+                    @if (open.Length == 0)
+                    {
+                        <p class="empty list-empty">@(tasks.Count > 0 ? "Toutes les tâches sont terminées." : "Aucune tâche pour ce projet.")</p>
+                    }
+                    @foreach (var task in open.Take(8))
+                    {
+                        <div class="li static"><span class="li-title">@task.Title</span>@if (task.DueDate is { } d)
+                            {
+                                <span class="faint num">@d.ToString("dd/MM")</span>
+                            }</div>
+                    }
+                    @if (open.Length > 8)
+                    {
+                        <p class="faint">… et @(open.Length - 8) autre(s)</p>
+                    }
+                    <a class="btn small" href="@($"taches?projet={profile.Id}")">@(open.Length > 0 ? "Gérer les tâches du projet" : "Ajouter une tâche")</a>
+                </section>
+            }
+
+            @if (linkedEstimates.Count > 0)
+            {
+                <details class="section-fold">
+                    <summary>Estimations liées (@linkedEstimates.Count) <span class="faint">Retrouver les prix enregistrés pour ce projet</span></summary>
+                    @foreach (var quote in linkedEstimates)
+                    {
+                        <div class="li static"><span class="li-title">@quote.Name</span><span class="num">@Money(quote.Result.FinalPrice)</span></div>
+                    }
+                </details>
+            }
+            else if (estimatesUnreadable)
+            {
+                <p class="muted">Les estimations liées sont indisponibles. Retrouvez-les dans Estimations après vérification de l’espace de travail.</p>
+            }
+            </aside>
+            }
+        </div>
     }
     else
     {
@@ -300,6 +327,26 @@
     /// <summary>« Nouveau projet » from a client sheet: the form opens for that client (its folder).</summary>
     [SupplyParameterFromQuery(Name = "nouveau")] public string? NewForClient { get; set; }
     [SupplyParameterFromQuery(Name = "statut")] public string? StatusQuery { get; set; }
+    /// <summary>A sub-folder of the open project; ignored when it is not inside it.</summary>
+    [SupplyParameterFromQuery(Name = "dossier")] public string? FolderQuery { get; set; }
+
+    private string? Folder => Selected is { } project && FolderQuery is { Length: > 0 } folder && WorkspaceEntityPaths.IsInside(project.ProjectPath, folder)
+        && !string.Equals(Path.TrimEndingDirectorySeparator(folder), Path.TrimEndingDirectorySeparator(project.ProjectPath), StringComparison.OrdinalIgnoreCase)
+        && Directory.Exists(folder) ? folder : null;
+
+    private static string FolderUrl(ProjectSummary project, string folder) => SheetUrl(project) + "&dossier=" + Uri.EscapeDataString(folder);
+
+    private string Parent(ProjectSummary project) => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Folder!)) ?? project.ProjectPath;
+
+    private IEnumerable<(string Label, string Path)> Trail(ProjectSummary project)
+    {
+        var current = project.ProjectPath;
+        foreach (var part in Path.GetRelativePath(project.ProjectPath, Folder!).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            yield return (part, current);
+        }
+    }
 
     private string root = "", status = "", search = "", note = "", priorityFilter = "";
     private string? loadError, loadedSheet;

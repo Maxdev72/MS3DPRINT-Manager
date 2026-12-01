@@ -43,6 +43,30 @@ internal sealed class WpfDesktop : IDesktop
         return Task.FromResult(dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null);
     }
 
+    public Task<IReadOnlyList<string>> PickFiles(string title)
+    {
+        var dialog = new OpenFileDialog { Title = title, Multiselect = true, CheckFileExists = true };
+        IReadOnlyList<string> files = dialog.ShowDialog(Application.Current.MainWindow) == true
+            ? dialog.FileNames.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
+        return Task.FromResult(files);
+    }
+
+    public bool OpenFile(string path)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception) { return false; } // no application for this type of file
+    }
+
+    public string? OpenWith(string path)
+    {
+        try { OpenWithDialog.Show(path, new System.Windows.Interop.WindowInteropHelper(Application.Current.MainWindow).Handle); return null; }
+        catch (InvalidOperationException exception) { return exception.Message; }
+    }
+
     public void OpenWindow(string path, string title)
     {
         // One window per page: asking again brings the open one to the front.

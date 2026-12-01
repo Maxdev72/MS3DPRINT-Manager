@@ -24,7 +24,7 @@ Légende : ✅ fait et vérifié · 🔶 partiel · ⬜ à faire
 | Panneau latéral modal (focus gardé, Échap, retour du focus) | `MainWindow.SidePanel.cs` | `Drawer.razor` | ✅ | essai réel |
 | Caméras en direct A1/P1 (JPEG) et X1/H2/X2 (RTSP), relance après 15 s sans image | `Printers/VlcCamera.cs`, `PrinterLiveCard` | `CameraFeed`, `camera.js` | ✅ | essai sur A1, H2D, H2S |
 | Visionneuse 3D : STL, OBJ, 3MF avec les lecteurs C# | `Viewer/*` | `MeshPacket`, `viewer.js` (three.js) | 🔶 | affichage vérifié ; mesures, coupe, orientation, plateau, analyse à reprendre au lot 3.7 |
-| Fichiers déposés depuis l'Explorateur (vrais chemins) | `FileBrowserView.Drop.cs` | `drop.js`, `IDesktop.FilesDropped` | 🔶 | code en place, à essayer à la souris |
+| Fichiers déposés depuis l'Explorateur (vrais chemins) | `FileBrowserView.Drop.cs` | `drop.js`, `IDesktop.FilesDropped`, `FileBrowser` | 🔶 | branché sur l'import ; à essayer à la souris |
 | Glisser des fichiers vers l'Explorateur | `FileBrowserView.DragOut.cs` | `drop.js`, `MainWindow.OnMessage` | 🔶 | code en place, à essayer à la souris |
 | Page dans sa propre fenêtre (Surveillance) | `MainWindow.Monitoring.Window.cs` | `IDesktop.OpenWindow`, routes `fenetre/…` | ✅ | essai réel |
 | Placement des fenêtres gardé | `WindowPlacementStore` | — | ⬜ | |
@@ -46,7 +46,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
 | Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
 | Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ✅ sauf « Ouvrir » (Explorateur au lieu du dossier dans l'app, avec la page Dossiers) |
-| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | 🔶 étape 1 faite (liste, calendrier, fiche) ; fichiers, imports, classification, solde à venir |
+| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | 🔶 étapes 1 et 2 faites (liste, calendrier, fiche, fichiers) ; classification, solde, fichiers récents à venir |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ⬜ |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ⬜ |
 | Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ⬜ (caméras prêtes) |
@@ -138,5 +138,25 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Fiche projet : estimations liées | 🔶 | liste affichée ; ouverture dans Estimations avec cette page |
 | Fiche projet : « Préparer une estimation », « Enregistrer un encaissement » | ⬜ | avec Estimations et Recettes |
 | Fiche projet : classification, solde du projet | ⬜ | étape suivante |
-| Fiche projet : fichiers (liste, aperçus, sélection, dépôt, glisser vers l'Explorateur, imports, corbeille, déplacer) | ⬜ | étape suivante |
+| Fiche projet : fichiers | ✅ | voir le détail des fichiers ci-dessous |
 | Projets du serveur (atelier distant) | ⬜ | avec le lot Atelier distant |
+
+## Détail — Fichiers d'un projet (`Components/Files/*`, `Services/Files/ImportPlanner.cs`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Fichiers à côté de la fiche ; sous-dossier : fichiers seuls, fil d'Ariane, « Dossier parent » | ✅ | essai atelier de test |
+| Dossiers d'abord puis fichiers, format, taille, indication (Aperçu 3D, Afficher le document, Ouvrir dans l'application associée) | ✅ | `FileBrowserTests` |
+| Recherche (Échap la vide), filtre par format, Effacer, Actualiser, compteur, pages de 50 | ✅ | test + essai |
+| « Tous les fichiers » (tous les sous-dossiers à plat) | ✅ | essai |
+| Sélection : case, Ctrl + clic, Maj + clic, Ctrl+A, Échap, F2 (renommer), Suppr (corbeille confirmée) | ✅ | test + essai |
+| Barre de sélection : e-mail Thunderbird, Déplacer, Corbeille, Désélectionner ; lot sans arrêt au premier échec, échecs listés dans la notification | ✅ | relu ; la fenêtre « Bilan des fichiers » devient le détail de la notification |
+| Menu ⋯ : Ouvrir avec… (fenêtre Windows), Joindre à un e-mail, Renommer, Déplacer, Corbeille (confirmée) | ✅ | relu |
+| Nouveau dossier | ✅ | essai |
+| Ouvrir : image et PDF dans l'app ; modèle 3D dans la visionneuse ; programmes refusés ; sinon application Windows, puis trancheur, puis « Ouvrir avec » | 🔶 | PDF vérifié (lecteur intégré avec zoom, recherche, impression) ; la reconnaissance de texte des PDF scannés de l'actuel est à reprendre avec Documents |
+| Import (bouton ou dépôt) : nom proposé « nom__RÉFÉRENCE », dossier proposé selon le type à la racine du projet, « Garder les noms d'origine », noms vérifiés, aucun écrasement | ✅ | `FileBrowserTests` ; un seul formulaire pour 1 ou n fichiers (l'actuel posait la question fichier par fichier) |
+| Import : progression, « Arrêter après ce fichier », bilan dans le centre de notifications | ✅ | test |
+| Import : suppression des originaux seulement sur demande, après vérification de la copie (« Conserver les sources » a le focus) | ✅ | test |
+| Glisser des fichiers (ou la sélection) vers l'Explorateur | 🔶 | à essayer à la souris |
+| Fichiers récemment ouverts | ⬜ | `MainWindow.Files.Recent.cs`, avec l'Accueil |
+| Miniatures des modèles 3D, grand aperçu au survol | ⬜ | avec la visionneuse |

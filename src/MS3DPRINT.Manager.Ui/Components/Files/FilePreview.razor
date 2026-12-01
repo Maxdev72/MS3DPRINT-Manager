@@ -1,0 +1,76 @@
+@using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Desktop
+@inject IJSRuntime JS
+@implements IDisposable
+
+@* An image or a PDF shown in the application (ImagePreviewWindow, DocumentPreviewWindow); Échap closes it. *@
+<dialog @ref="element" class="preview" aria-label="@("Aperçu de " + System.IO.Path.GetFileName(Path))" @oncancel="Close" @oncancel:preventDefault>
+    <header class="preview-head">
+        <strong class="clip-line">@System.IO.Path.GetFileName(Path)</strong>
+        <div class="row-actions">
+            <button class="btn small" @onclick="() => OnOpenOutside.InvokeAsync(Path)">Ouvrir dans l’application</button>
+            <button class="ibtn" aria-label="Fermer" title="Fermer · Échap" @onclick="Close"><Icon Name="close" /></button>
+        </div>
+    </header>
+    @if (error is not null)
+    {
+        <p class="empty preview-body">@error</p>
+    }
+    else if (url is not null)
+    {
+        @if (kind == PreviewFileKind.Pdf)
+        {
+            <iframe @ref="frame" class="preview-body" title="@System.IO.Path.GetFileName(Path)"></iframe>
+        }
+        else
+        {
+            <div class="preview-body image"><img src="@url" alt="@System.IO.Path.GetFileName(Path)" /></div>
+        }
+    }
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnOpenOutside { get; set; }
+
+    private const long MaxBytes = 200L * 1024 * 1024;
+    private ElementReference element, frame;
+    private bool pdfShown;
+    private string? url, error;
+    private PreviewFileKind kind;
+
+    protected override async Task OnInitializedAsync()
+    {
+        kind = PreviewFileSupport.GetKind(Path);
+        try
+        {
+            var info = new FileInfo(Path);
+            if (info.Length > MaxBytes) { error = "Ce fichier est trop volumineux pour l’aperçu. Ouvrez-le dans son application."; return; }
+            var bytes = await Task.Run(() => File.ReadAllBytes(Path));
+            var type = kind == PreviewFileKind.Pdf ? "application/pdf" : System.IO.Path.GetExtension(Path).ToLowerInvariant() switch
+            {
+                ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".webp" => "image/webp", _ => "image/jpeg"
+            };
+            url = WebResources.Add(new WebResource(bytes, type));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            error = "Impossible de lire ce fichier : " + exception.Message;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await JS.InvokeVoidAsync("ms3d.modal", element);
+        if (kind == PreviewFileKind.Pdf && url is not null && !pdfShown)
+        {
+            pdfShown = true;
+            await JS.InvokeVoidAsync("ms3d.pdf", frame, url);
+        }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    public void Dispose() { if (url is not null) WebResources.Remove(url); }
+}

@@ -41,3 +41,11 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     if (key === "escape") target.click(); else target.focus();
 });
+
+// A PDF shown in a frame: Chromium's viewer opens a local copy (blob) of the bytes served by the host.
+window.ms3d.pdf = async (frame, url) => {
+    const blob = new Blob([await (await fetch(url)).arrayBuffer()], { type: "application/pdf" });
+    if (frame.dataset.blob) URL.revokeObjectURL(frame.dataset.blob);
+    frame.dataset.blob = URL.createObjectURL(blob);
+    frame.src = frame.dataset.blob;
+};

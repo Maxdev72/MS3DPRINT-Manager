@@ -10,6 +10,15 @@ public interface IDesktop
     /// <returns>The chosen file, or null when cancelled.</returns>
     Task<string?> PickFile(string title, string filter);
 
+    /// <summary>Several files to import; empty when cancelled.</summary>
+    Task<IReadOnlyList<string>> PickFiles(string title);
+
+    /// <summary>Opens a file with its Windows application; returns false when Windows has none for its type.</summary>
+    bool OpenFile(string path);
+
+    /// <summary>The Windows « Ouvrir avec » window; null when it opened, otherwise the reason.</summary>
+    string? OpenWith(string path);
+
     /// <summary>Opens a page in its own window (Surveillance…), or brings it to the front when already open.</summary>
     void OpenWindow(string path, string title);
 

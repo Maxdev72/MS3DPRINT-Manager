@@ -1,0 +1,578 @@
+@using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Files
+@inject IJSRuntime JS
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@inject NavigationManager Nav
+@implements IDisposable
+
+@*
+    Folders and files of a project or of the workspace (FileBrowserView, MainWindow.Files*.cs, ProjectFiles, Imports):
+    search, format, selection (box, Ctrl / Maj + clic, Ctrl+A, Échap, F2, Suppr), batch move and trash, rename, move, trash,
+    open, « Ouvrir avec », e-mail, import (button or files dropped from the Explorer) and dragging files out to the Explorer.
+*@
+<div class="files" data-drop="@zone">
+    <div class="filters">
+        <div class="row-actions">
+            <label class="search-box">
+                <Icon Name="search" Size="15" />
+                <input type="search" placeholder="Rechercher dans ce dossier…" aria-label="Rechercher un fichier ou un dossier" @bind="query" @bind:event="oninput" @bind:after="FiltersChanged"
+                       @onkeydown="SearchKey" />
+            </label>
+            <select class="select" aria-label="Filtrer les fichiers par format" @bind="family" @bind:after="FiltersChanged">
+                @foreach (var f in Enum.GetValues<FileFamily>())
+                {
+                    <option value="@f">@FileCatalogFilter.Label(f)</option>
+                }
+            </select>
+            @if (query.Length > 0 || family != FileFamily.All)
+            {
+                <button class="btn small" aria-label="Effacer les filtres des fichiers" @onclick="ResetFilters">Effacer</button>
+            }
+        </div>
+        <div class="row-actions">
+            @if (Project is not null)
+            {
+                <button class="btn small @(AllFiles ? "on" : "")" title="Afficher tous les fichiers de tous les dossiers, sans ouvrir chaque dossier" @onclick="ToggleAllFiles"><Icon Name="file" Size="14" />Tous les fichiers</button>
+            }
+            <button class="btn small" @onclick="() => creatingFolder = true"><Icon Name="plus" Size="14" />Nouveau dossier</button>
+            <button class="btn small" disabled="@importing" @onclick="PickAndImport"><Icon Name="download" Size="14" />Importer des fichiers</button>
+            <button class="ibtn" aria-label="Actualiser les fichiers" title="Actualiser les fichiers" @onclick="LoadAsync"><Icon Name="refresh" Size="17" /></button>
+        </div>
+    </div>
+
+    @if (import is { } run)
+    {
+        <div class="import-banner" role="status">
+            <div>
+                <strong>@run.Heading</strong>
+                <span class="faint clip-line">@run.Detail</span>
+            </div>
+            @if (run.Active)
+            {
+                <progress max="@run.Total" value="@run.Done"></progress>
+                <button class="btn small" disabled="@run.StopRequested" @onclick="() => run.StopRequested = true">@(run.StopRequested ? "Arrêt demandé" : "Arrêter après ce fichier")</button>
+            }
+            else
+            {
+                <button class="ibtn small" aria-label="Fermer le bilan" @onclick="() => import = null"><Icon Name="close" Size="14" /></button>
+            }
+        </div>
+    }
+
+    @if (selected.Count > 0)
+    {
+        <div class="selection-bar">
+            <span aria-live="polite">@selected.Count fichier(s) sélectionné(s)</span>
+            <button class="btn small" aria-label="Joindre la sélection à un e-mail Thunderbird" @onclick="() => Mail(selected.ToArray())">Joindre à un e-mail</button>
+            <button class="btn small" aria-label="Déplacer la sélection" disabled="@busy" @onclick="() => moving = new Moving(selected.ToArray(), null)">Déplacer</button>
+            <button class="btn small danger" aria-label="Mettre la sélection à la corbeille" disabled="@busy" @onclick="() => TrashBatch(selected.ToArray())">Corbeille</button>
+            <button class="btn small" aria-label="Désélectionner les fichiers" @onclick="ClearSelection">Désélectionner</button>
+        </div>
+    }
+
+    <p class="faint status" aria-live="polite">@Status</p>
+
+    @if (readError is not null)
+    {
+        <div class="state">
+            <strong>Dossier indisponible</strong>
+            <p class="muted">Vérifiez que le dossier est accessible et que la synchronisation est terminée, puis réessayez.</p>
+            <p class="faint">@readError</p>
+            <button class="btn" @onclick="LoadAsync">Réessayer</button>
+        </div>
+    }
+    else if (entries is not null && Matches.Count == 0)
+    {
+        <div class="state">
+            <p class="muted">@(entries.Count == 0 ? "Importez un fichier ou créez un dossier avec les boutons ci-dessus, ou déposez des fichiers ici." : "Essayez un autre nom ou choisissez tous les formats.")</p>
+            @if (entries.Count > 0)
+            {
+                <button class="btn" @onclick="ResetFilters">Effacer les filtres</button>
+            }
+        </div>
+    }
+    else if (entries is not null)
+    {
+        <table class="table file-table" tabindex="0" aria-label="Fichiers" title="Ctrl+A : sélectionner les fichiers filtrés ; Échap : désélectionner ; F2 : renommer ; Suppr : corbeille"
+               @onkeydown="Keys">
+            <thead><tr><th class="check-col"><span class="sr-only">Sélection</span></th><th>Nom</th><th>Format</th><th>Taille</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+                @foreach (var entry in Matches.Skip(page * PageSize).Take(PageSize))
+                {
+                    var id = "file-" + Math.Abs(entry.FullPath.GetHashCode());
+                    var isSelected = selected.Contains(entry.FullPath);
+                    <tr class="@(isSelected ? "selected" : "")" draggable="@((!entry.IsDirectory).ToString().ToLowerInvariant())" data-drag-paths="@(entry.IsDirectory ? null : DragPaths(entry))">
+                        <td class="check-col">
+                            @if (!entry.IsDirectory)
+                            {
+                                <input type="checkbox" checked="@isSelected" aria-label="@("Sélectionner " + entry.Name)" @onchange="e => Check(entry.FullPath, e.Value is true)" />
+                            }
+                        </td>
+                        <td>
+                            <button class="row-link plain file-name" @onclick="e => Activate(entry, e)">
+                                <span class="file-icon"><Icon Name="@(entry.IsDirectory ? "folder" : "file")" Size="16" /></span>
+                                <span class="file-texts">
+                                    <strong>@entry.Name</strong>
+                                    @if (!entry.IsDirectory)
+                                    {
+                                        <span class="faint">@Hint(entry.FullPath)</span>
+                                    }
+                                </span>
+                            </button>
+                        </td>
+                        <td class="muted">@(entry.IsDirectory ? "" : entry.TypeLabel)</td>
+                        <td class="muted num">@(entry.IsDirectory ? "" : entry.SizeLabel)</td>
+                        <td class="actions-col"><button id="@id" class="ibtn small" aria-label="@("Actions : " + entry.Name)" @onclick="@(() => OpenMenu(entry, id))"><Icon Name="more" Size="16" /></button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (Matches.Count > PageSize)
+        {
+            <nav class="pager" aria-label="Pages">
+                <button class="btn small" disabled="@(page == 0)" @onclick="() => page--">Précédent</button>
+                <span class="faint num">@(page * PageSize + 1)–@Math.Min(Matches.Count, (page + 1) * PageSize) sur @Matches.Count</span>
+                <button class="btn small" disabled="@((page + 1) * PageSize >= Matches.Count)" @onclick="() => page++">Suivant</button>
+            </nav>
+        }
+    }
+
+    <div class="pop" popover="auto" @ref="menu">
+        @if (menuEntry is { } m)
+        {
+            <div class="pop-list" role="menu">
+                @if (!m.IsDirectory)
+                {
+                    <button class="pop-item" role="menuitem" @onclick="() => Run(() => OpenWith(m.FullPath))"><Icon Name="file" Size="14" /><span>Ouvrir avec…</span></button>
+                    <button class="pop-item" role="menuitem" @onclick="() => Run(() => Mail([m.FullPath]))"><Icon Name="arrow" Size="14" /><span>Joindre à un e-mail</span></button>
+                }
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => renaming = m.FullPath)"><Icon Name="edit" Size="14" /><span>Renommer</span></button>
+                <button class="pop-item" role="menuitem" @onclick="() => Run(() => moving = new Moving([m.FullPath], m.IsDirectory ? m.FullPath : null))"><Icon Name="arrow" Size="14" /><span>Déplacer</span></button>
+                <hr />
+                <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => TrashOne(m))"><Icon Name="trash" Size="14" /><span>Corbeille</span></button>
+            </div>
+        }
+    </div>
+</div>
+
+@if (creatingFolder)
+{
+    <TextPrompt Title="Nouveau dossier" Detail="Nom du sous-dossier à créer." OnDone="CreateFolder" />
+}
+@if (renaming is { } renamed)
+{
+    var folder = System.IO.Directory.Exists(renamed);
+    <TextPrompt Title="@(folder ? "Renommer le dossier" : "Renommer le fichier")" Detail="@(folder ? "Le dossier conservera son emplacement dans le projet." : "Le fichier conservera son emplacement dans le projet.")"
+                Initial="@Path.GetFileName(renamed)" OnDone="n => Rename(renamed, n)" />
+}
+@if (moving is { } move)
+{
+    <FolderPicker Root="@Root" Start="@Directory" Excluded="@move.Excluded"
+                  Title="@(move.Paths.Count == 1 ? "Déplacer « " + Path.GetFileName(move.Paths[0]) + " »" : $"Déplacer {move.Paths.Count} fichier(s)")" OnDone="d => Move(move, d)" />
+}
+@if (importPlan is { } plan)
+{
+    <ImportForms Plan="plan" OnNames="Copy" />
+}
+@if (importSources is { } sources)
+{
+    <ImportForms Sources="sources" OnSources="DeleteSources" />
+}
+@if (preview is { } shown)
+{
+    <FilePreview Path="@shown" OnClose="() => preview = null" OnOpenOutside="OpenOutside" />
+}
+
+@code {
+    private const int PageSize = 50;
+
+    /// <summary>The workspace: a move never leaves it.</summary>
+    [Parameter, EditorRequired] public string Root { get; set; } = "";
+    /// <summary>The project folder (or the browsed root), above which « Dossier parent » does not go.</summary>
+    [Parameter, EditorRequired] public string BrowseRoot { get; set; } = "";
+    [Parameter, EditorRequired] public string Directory { get; set; } = "";
+    [Parameter] public ProjectSummary? Project { get; set; }
+    [Parameter] public EventCallback<string> OnOpenFolder { get; set; }
+
+    private sealed record Moving(IReadOnlyList<string> Paths, string? Excluded);
+
+    private sealed class ImportRun(int total)
+    {
+        public int Total { get; } = total;
+        public int Done, Imported, Failures, SourcesDeleted, SourceFailures;
+        public bool Active = true, StopRequested;
+        public string Heading = $"Import de {total} fichier{(total > 1 ? "s" : "")}", Detail = "Préparation de l’import…";
+        public List<string> Copied { get; } = [];
+        public List<string> Errors { get; } = [];
+    }
+
+    // Kept for the session, like the current version: « Tous les fichiers » stays on from one project to the next.
+    private static bool AllFiles;
+    private readonly string zone = "files-" + Guid.NewGuid().ToString("N")[..8];
+    private List<ProjectFileEntry>? entries;
+    private readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
+    private string? anchor, readError, renaming, preview, loadedDirectory;
+    private string query = "";
+    private FileFamily family = FileFamily.All;
+    private int page;
+    private bool busy, creatingFolder, importing;
+    private CancellationTokenSource? reading;
+    private ElementReference menu;
+    private ProjectFileEntry? menuEntry;
+    private Moving? moving;
+    private ImportPlan? importPlan;
+    private IReadOnlyList<ImportForms.Copy>? importSources;
+    private ImportRun? import;
+    private TaskCompletionSource<IReadOnlyList<ImportItem>?>? names;
+    private TaskCompletionSource<IReadOnlyList<ImportForms.Copy>>? sourcesChoice;
+
+    protected override void OnInitialized() => Desktop.FilesDropped += OnDropped;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Directory == loadedDirectory) return;
+        loadedDirectory = Directory;
+        ClearSelection();
+        query = ""; family = FileFamily.All; page = 0;
+        await LoadAsync();
+    }
+
+    public async Task LoadAsync()
+    {
+        reading?.Cancel();
+        var cancellation = reading = new CancellationTokenSource();
+        readError = null;
+        entries = null;
+        try
+        {
+            var all = AllFiles && Project is not null;
+            var read = await Task.Run(() => (all ? new ProjectFileBrowser().EnumerateAll(BrowseRoot, Directory, cancellation.Token) : new ProjectFileBrowser().Enumerate(BrowseRoot, Directory, cancellation.Token)).ToList(), cancellation.Token);
+            if (cancellation.IsCancellationRequested) return;
+            read.Sort((a, b) => a.IsDirectory != b.IsDirectory ? (a.IsDirectory ? -1 : 1) : StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+            entries = read;
+            selected.RemoveWhere(path => !read.Any(e => string.Equals(e.FullPath, path, StringComparison.OrdinalIgnoreCase)));
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            readError = exception.Message;
+        }
+    }
+
+    private IReadOnlyList<ProjectFileEntry> Matches => entries is null ? [] : FileCatalogFilter.Filter(entries, query, family);
+
+    private string Status
+    {
+        get
+        {
+            if (readError is not null) return "Lecture interrompue : le contenu du dossier n’a pas pu être chargé complètement.";
+            if (entries is null) return "Lecture du dossier…";
+            var matches = Matches;
+            var files = matches.Count(e => !e.IsDirectory);
+            var filtered = query.Length > 0 || family != FileFamily.All;
+            return matches.Count == 0 ? (entries.Count == 0 ? "Ce dossier est vide." : "Aucun résultat dans ce dossier.")
+                : $"{files:N0} fichier(s) · {matches.Count - files:N0} dossier(s)" + (filtered ? $" · sur {entries.Count:N0} éléments" : "");
+        }
+    }
+
+    private static string Hint(string path) => ThreeDFileSupport.IsPreviewable(path) ? "Aperçu 3D"
+        : PreviewFileSupport.GetKind(path) != PreviewFileKind.None ? "Afficher le document" : "Ouvrir dans l’application associée";
+
+    private void FiltersChanged() { ClearSelection(); page = 0; }
+    private void ResetFilters() { query = ""; family = FileFamily.All; FiltersChanged(); }
+    private void SearchKey(KeyboardEventArgs e) { if (e.Key == "Escape") ResetFilters(); }
+
+    private async Task ToggleAllFiles() { AllFiles = !AllFiles; ClearSelection(); await LoadAsync(); }
+
+    // ───────────── Selection ─────────────
+
+    private void ClearSelection() { selected.Clear(); anchor = null; }
+
+    private void Check(string path, bool on)
+    {
+        if (on) selected.Add(path); else selected.Remove(path);
+        anchor = path;
+    }
+
+    /// <summary>Ctrl toggles a file, Maj selects a range in the shown order; a plain click opens.</summary>
+    private async Task Activate(ProjectFileEntry entry, MouseEventArgs e)
+    {
+        if (!entry.IsDirectory && (e.CtrlKey || e.ShiftKey)) { Select(entry.FullPath, e.CtrlKey, e.ShiftKey); return; }
+        if (entry.IsDirectory) await OnOpenFolder.InvokeAsync(entry.FullPath);
+        else await Open(entry.FullPath);
+    }
+
+    private void Select(string path, bool control, bool shift)
+    {
+        var files = Matches.Where(e => !e.IsDirectory).Select(e => e.FullPath).ToList();
+        var index = files.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        var from = anchor is null ? -1 : files.FindIndex(p => string.Equals(p, anchor, StringComparison.OrdinalIgnoreCase));
+        if (shift && from >= 0)
+        {
+            if (!control) selected.Clear();
+            for (var i = Math.Min(index, from); i <= Math.Max(index, from); i++) selected.Add(files[i]);
+        }
+        else
+        {
+            if (!selected.Add(path)) selected.Remove(path);
+            anchor = path;
+        }
+    }
+
+    private async Task Keys(KeyboardEventArgs e)
+    {
+        if (busy || entries is null) return;
+        if (e.CtrlKey && e.Key is "a" or "A")
+        {
+            selected.Clear();
+            foreach (var file in Matches.Where(f => !f.IsDirectory)) selected.Add(file.FullPath);
+            return;
+        }
+        if (e.CtrlKey || e.ShiftKey || e.AltKey) return;
+        if (e.Key == "Escape" && selected.Count > 0) ClearSelection();
+        else if (e.Key == "F2" && selected.Count == 1) renaming = selected.Single();
+        else if (e.Key == "Delete" && selected.Count > 0) await TrashBatch(selected.ToArray());
+    }
+
+    /// <summary>Dragging a selected file takes the whole selection to the Explorer; any other file goes alone.</summary>
+    private string DragPaths(ProjectFileEntry entry) => System.Text.Json.JsonSerializer.Serialize(
+        selected.Contains(entry.FullPath) ? selected.ToArray() : [entry.FullPath]);
+
+    // ───────────── Opening ─────────────
+
+    private async Task Open(string path)
+    {
+        if (!File.Exists(path)) { Notifications.Notify("Ce fichier n’est plus disponible.", error: true); return; }
+        if (PreviewFileSupport.GetKind(path) != PreviewFileKind.None) { preview = path; return; }
+        if (ThreeDFileSupport.IsPreviewable(path)) { Nav.NavigateTo("essai-3d?fichier=" + Uri.EscapeDataString(path)); return; }
+        await Task.CompletedTask;
+        OpenOutside(path);
+    }
+
+    private void OpenOutside(string path)
+    {
+        if (ExecutableFileGuard.IsExecutable(path))
+        {
+            Notifications.Notify("Ce fichier est un programme ou un script : le logiciel ne le lance pas. Ouvrez son dossier dans l’Explorateur si vous êtes sûr de sa provenance.", error: true);
+            return;
+        }
+        if (Desktop.OpenFile(path)) return;
+        // Windows has no application for this type of file: a slicer for a 3D model, else the « Ouvrir avec » window.
+        if (SlicerLauncher.TryOpen(path) is { } slicer) { Notifications.Notify($"Ouvert dans {slicer}."); return; }
+        OpenWith(path);
+    }
+
+    private void OpenWith(string path)
+    {
+        if (ExecutableFileGuard.IsExecutable(path))
+        {
+            Notifications.Notify("Ce fichier est un programme ou un script : le logiciel ne le lance pas. Ouvrez son dossier dans l’Explorateur si vous êtes sûr de sa provenance.", error: true);
+            return;
+        }
+        if (Desktop.OpenWith(path) is { } error) Notifications.Notify("Impossible d’ouvrir ce fichier avec une autre application : " + error, error: true);
+    }
+
+    private void Mail(IReadOnlyList<string> paths)
+    {
+        if (MailComposer.TryCompose(paths) is { } problem) Notifications.Notify(problem, error: true);
+    }
+
+    // ───────────── Menu ─────────────
+
+    private async Task OpenMenu(ProjectFileEntry entry, string id)
+    {
+        menuEntry = entry;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", menu, id);
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", menu);
+        await action();
+    }
+
+    private Task Run(Action action) => Run(() => { action(); return Task.CompletedTask; });
+
+    // ───────────── Writing ─────────────
+
+    private async Task Write(Func<string> write)
+    {
+        try { Notifications.Notify(await Task.Run(write)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { Notifications.Notify(exception.Message, error: true); }
+        await LoadAsync();
+    }
+
+    private async Task CreateFolder(string? name)
+    {
+        creatingFolder = false;
+        if (name is not null) await Write(() => { new ManagedFileService(Root).CreateFolder(Directory, name); return "Dossier créé."; });
+    }
+
+    private async Task Rename(string path, string? name)
+    {
+        renaming = null;
+        if (name is null) return;
+        var folder = System.IO.Directory.Exists(path);
+        await Write(() => { new EntityManagementService(Root).RenamePath(path, name); return folder ? "Dossier renommé." : "Fichier renommé."; });
+    }
+
+    private async Task TrashOne(ProjectFileEntry entry)
+    {
+        if (!await Dialogs.ConfirmTrash(entry.Name, entry.IsDirectory ? "Le dossier et son contenu pourront être restaurés depuis la corbeille." : "Le fichier pourra être restauré depuis la corbeille.")) return;
+        await Write(() => { new ManagedFileService(Root).Trash(entry.FullPath, label: entry.Name); return entry.IsDirectory ? "Dossier envoyé dans la corbeille." : "Fichier envoyé dans la corbeille."; });
+    }
+
+    private async Task Move(Moving move, string? destination)
+    {
+        moving = null;
+        if (destination is null) return;
+        if (move.Paths.Count == 1 && !selected.Contains(move.Paths[0]))
+        {
+            var folder = System.IO.Directory.Exists(move.Paths[0]);
+            await Write(() => { new EntityManagementService(Root).MovePath(move.Paths[0], destination); return folder ? "Dossier déplacé." : "Fichier déplacé."; });
+            return;
+        }
+        await Batch(move.Paths, FileBatchOperation.Move, destination);
+    }
+
+    private async Task TrashBatch(IReadOnlyList<string> paths)
+    {
+        if (!await Dialogs.ConfirmTrash(paths)) return;
+        await Batch(paths, FileBatchOperation.Trash, null);
+    }
+
+    /// <summary>A batch never stops at the first failure and never overwrites a file; the failures are listed in the notification.</summary>
+    private async Task Batch(IReadOnlyList<string> paths, FileBatchOperation action, string? destination)
+    {
+        busy = true;
+        try
+        {
+            var result = await Task.Run(() => new FileBatchService().Execute(Root, Directory, paths, action, destination));
+            var verb = action == FileBatchOperation.Move ? "déplacé(s)" : "envoyé(s) à la corbeille";
+            Notifications.Notify($"{result.Completed.Count} fichier(s) {verb} · {result.Failures.Count} échec(s).", error: result.Failures.Count > 0,
+                detail: result.Failures.Count == 0 ? null : "Le lot ne s’arrête pas au premier échec ; aucun fichier existant n’est écrasé." + Environment.NewLine + Environment.NewLine
+                    + string.Join(Environment.NewLine + Environment.NewLine, result.Failures.Select(f => Path.GetFileName(f.Path) + Environment.NewLine + f.Message)));
+            ClearSelection();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        { Notifications.Notify("Le traitement du lot n’a pas pu être terminé : " + exception.Message, error: true); }
+        finally { busy = false; }
+        await LoadAsync();
+    }
+
+    // ───────────── Import ─────────────
+
+    private async Task PickAndImport() => await Import(await Desktop.PickFiles("Importer des fichiers"));
+
+    private void OnDropped(string where, IReadOnlyList<string> paths)
+    {
+        if (where == zone) _ = InvokeAsync(() => Import(paths.Where(File.Exists).ToArray()));
+    }
+
+    private Task Copy(IReadOnlyList<ImportItem>? items) { importPlan = null; names?.TrySetResult(items); return Task.CompletedTask; }
+    private Task DeleteSources(IReadOnlyList<ImportForms.Copy> chosen) { importSources = null; sourcesChoice?.TrySetResult(chosen); return Task.CompletedTask; }
+
+    /// <summary>Names and destinations checked first, then the copies one by one (stop possible between two), then the originals to delete.</summary>
+    private async Task Import(IReadOnlyList<string> sources)
+    {
+        if (importing || sources.Count == 0) return;
+        importing = true;
+        var run = import = new ImportRun(sources.Count);
+        var stopped = false;
+        try
+        {
+            var plan = await Task.Run(() => ImportPlanner.Prepare(Root, Directory, sources, Project));
+            run.Heading = sources.Count == 1 ? "Choix du nom et du dossier" : $"Vérification des {sources.Count} fichiers";
+            names = new TaskCompletionSource<IReadOnlyList<ImportItem>?>();
+            importPlan = plan;
+            StateHasChanged();
+            var items = await names.Task;
+            if (items is null) { stopped = true; return; }
+            var copies = new List<ImportForms.Copy>();
+            for (var index = 0; index < items.Count; index++)
+            {
+                if (run.StopRequested) { stopped = true; break; }
+                var item = items[index];
+                run.Heading = $"Fichier {index + 1} sur {items.Count} · Copie en cours";
+                run.Detail = Path.GetFileName(item.Source);
+                StateHasChanged();
+                try
+                {
+                    var target = await Task.Run(() => new ManagedFileService(Root).Import(item.Source, item.Directory, item.FileName));
+                    copies.Add(new ImportForms.Copy(item.Source, target));
+                    run.Imported++;
+                    run.Copied.Add(item.Source + " → " + target);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                {
+                    run.Failures++;
+                    run.Errors.Add(Path.GetFileName(item.Source) + " : " + exception.Message);
+                }
+                run.Done = run.Imported + run.Failures;
+            }
+            if (copies.Count > 0 && !stopped)
+            {
+                run.Heading = "Copies terminées · choix pour les sources";
+                sourcesChoice = new TaskCompletionSource<IReadOnlyList<ImportForms.Copy>>();
+                importSources = copies;
+                StateHasChanged();
+                foreach (var copy in await sourcesChoice.Task)
+                {
+                    run.Heading = "Vérification et suppression des sources";
+                    run.Detail = Path.GetFileName(copy.Source);
+                    StateHasChanged();
+                    try
+                    {
+                        // Authorization applies to this source/copy pair only: the copy is checked before the original is deleted.
+                        await Task.Run(() => new ManagedFileService(Root).DeleteImportedSource(copy.Source, copy.Imported));
+                        run.SourcesDeleted++;
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                    {
+                        run.SourceFailures++;
+                        run.Errors.Add(Path.GetFileName(copy.Source) + " : copie conservée, impossible de supprimer la source : " + exception.Message);
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            stopped = true;
+            run.Errors.Add(exception.Message);
+        }
+        finally
+        {
+            importing = false;
+            Complete(run, stopped || run.StopRequested);
+        }
+        await LoadAsync();
+    }
+
+    private void Complete(ImportRun run, bool stopped)
+    {
+        run.Active = false;
+        var remaining = Math.Max(0, run.Total - run.Imported - run.Failures);
+        run.Heading = stopped ? "Import arrêté" : "Import terminé";
+        run.Detail = $"{run.Imported} importé{(run.Imported > 1 ? "s" : "")} · {run.Failures} échec{(run.Failures > 1 ? "s" : "")} · {remaining} non traité{(remaining > 1 ? "s" : "")}."
+            + (run.Total > 1 ? $" {run.SourcesDeleted} source(s) supprimée(s) · {Math.Max(0, run.Imported - run.SourcesDeleted)} conservée(s)." : "")
+            + (run.SourceFailures > 0 ? $" {run.SourceFailures} suppression(s) impossible(s)." : "");
+        Notifications.Add(new NotificationEntry(run.Heading, run.Detail, run.Errors.Count > 0,
+            string.Join(Environment.NewLine + Environment.NewLine, new[] { Directory }.Concat(run.Copied).Concat(run.Errors))));
+    }
+
+    public void Dispose()
+    {
+        Desktop.FilesDropped -= OnDropped;
+        reading?.Cancel();
+        names?.TrySetResult(null);
+        sourcesChoice?.TrySetResult([]);
+    }
+}
