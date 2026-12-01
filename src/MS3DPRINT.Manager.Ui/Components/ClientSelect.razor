@@ -1,0 +1,61 @@
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Desktop
+
+@* Client chosen by typing a name or a code, accents ignored (FormKit.ClientSearch): « Name · CODE » in the results. *@
+<label class="field">
+    <span>@Label</span>
+    @if (Fixed is not null)
+    {
+        <input value="@Text(Fixed)" disabled />
+    }
+    else
+    {
+        <input placeholder="Nom ou code du client" @bind="query" @bind:event="oninput" @bind:after="Typed" autofocus="@AutoFocus"
+               role="combobox" aria-expanded="@(Found.Count > 0 && Value is null ? "true" : "false")" />
+    }
+    @if (Hint is not null)
+    {
+        <span class="faint">@Hint</span>
+    }
+</label>
+@if (Fixed is null && Value is null && query.Trim().Length > 0)
+{
+    <div class="suggestions" role="listbox" aria-label="Clients trouvés">
+        @foreach (var client in Found.Take(12))
+        {
+            <button role="option" class="suggestion" @onclick="() => Pick(client)">@Text(client)</button>
+        }
+        @if (Found.Count == 0)
+        {
+            <span class="faint suggestion">Aucun client trouvé.</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ClientSummary> Clients { get; set; } = [];
+    [Parameter] public string Label { get; set; } = "Client";
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public bool AutoFocus { get; set; }
+    /// <summary>The project is created for this client: no choice.</summary>
+    [Parameter] public ClientSummary? Fixed { get; set; }
+    [Parameter] public ClientSummary? Value { get; set; }
+    [Parameter] public EventCallback<ClientSummary?> ValueChanged { get; set; }
+
+    private string query = "";
+
+    public static string Text(ClientSummary client) => $"{client.Title()} · {client.ClientCode}";
+
+    private IReadOnlyList<ClientSummary> Found => Clients.Where(client =>
+        CultureInfo.GetCultureInfo("fr-FR").CompareInfo.IndexOf(Text(client), query.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0).ToArray();
+
+    // Typing again after a choice cancels it: the client is the one shown in the box, never a stale one.
+    private Task Typed() => Value is not null && query != Text(Value) ? ValueChanged.InvokeAsync(null) : Task.CompletedTask;
+
+    private Task Pick(ClientSummary client)
+    {
+        query = Text(client);
+        return ValueChanged.InvokeAsync(client);
+    }
+}

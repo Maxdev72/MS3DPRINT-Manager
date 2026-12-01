@@ -41,6 +41,7 @@
             </section>
         }
         <div class="row-actions">
+            <a class="btn primary" href="@("projets?nouveau=" + Uri.EscapeDataString(sheet.ClientPath))"><Icon Name="plus" Size="15" />Nouveau projet</a>
             <button class="btn" @onclick="() => ChangeCode(sheet)"><Icon Name="edit" Size="15" />Changer le code</button>
         </div>
         <section>
@@ -61,7 +62,7 @@
                         @foreach (var project in clientProjects)
                         {
                             <tr>
-                                <td><a class="row-link" href="projets"><span class="faint num">@project.Reference</span> · <strong>@project.Title()</strong></a></td>
+                                <td><a class="row-link" href="@("projets?fiche=" + Uri.EscapeDataString(project.ProjectPath))"><span class="faint num">@project.Reference</span> · <strong>@project.Title()</strong></a></td>
                                 <td><span class="badge @StatusClass(project)">@StatusLabel(project)</span></td>
                                 <td class="num">@(project.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "—")</td>
                             </tr>

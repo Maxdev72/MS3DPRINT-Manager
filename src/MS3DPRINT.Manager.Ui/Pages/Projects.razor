@@ -1,0 +1,718 @@
+@page "/projets"
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Core.Estimates
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Tasks
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Desktop.Projects
+@using MS3DPRINT.Manager.Ui.Components.Projects
+@inject IJSRuntime JS
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@inject UiPreferences Preferences
+@inject NavigationManager Nav
+
+@*
+    Projets (MainWindow.Projects*.cs): the list or the deadline calendar, and the project sheet (?fiche=<project folder>).
+    The files of the sheet come with the next step of the rebuild.
+*@
+<div class="page">
+    @if (Selected is { } sheet)
+    {
+        <header class="page-head">
+            <a class="lnk back-link" href="projets"><Icon Name="back" Size="14" /> Tous les projets</a>
+            <div class="sheet-head">
+                <div>
+                    <h1>@sheet.Title()</h1>
+                    <span class="muted"><span class="num">@sheet.Reference</span> · @sheet.ClientTitle()</span>
+                </div>
+                <div class="row-actions">
+                    <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
+                    <button id="sheet-more" class="ibtn" aria-label="Autres actions du projet" title="Ouvrir le dossier, copier, dupliquer" @onclick="@(() => OpenPop(Pop.Menu, "sheet-more", sheet))"><Icon Name="more" /></button>
+                </div>
+            </div>
+        </header>
+        <dl class="facts sheet-facts">
+            <div><dt>Statut</dt><dd><button id="sheet-status" class="pill-btn" @onclick="@(() => OpenPop(Pop.Status, "sheet-status", sheet))">@StatusBadge(sheet)<Icon Name="chevron" Size="12" /></button></dd></div>
+            <div><dt>Priorité</dt><dd><button id="sheet-priority" class="pill-btn" @onclick="@(() => OpenPop(Pop.Priority, "sheet-priority", sheet))"><span class="@ProjectVisuals.PriorityClass(sheet.Priority)"><Icon Name="flag" Size="15" /></span>@ProjectVisuals.PriorityText(sheet.Priority)</button></dd></div>
+            <div><dt>Échéance</dt><dd><button class="pill-btn" @onclick="() => Edit(sheet)">@(sheet.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "Définir")</button></dd></div>
+            @if (sheet.Profile is { } created)
+            {
+                <div><dt>Créé le</dt><dd class="num">@created.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</dd></div>
+            }
+        </dl>
+        <p class="muted notes-text">@(string.IsNullOrWhiteSpace(sheet.Profile?.Description)
+            ? sheet.Profile is null ? "Complétez la fiche pour préciser le suivi de ce projet." : "Décrivez la pièce et les attentes du client depuis Modifier."
+            : sheet.Profile.Description)</p>
+
+        <section class="note-block">
+            <div class="section-head"><h2>Note du projet</h2></div>
+            <textarea aria-label="Note du projet" maxlength="10000" placeholder="Écrire une note sur ce projet…" @bind="note" @bind:event="oninput"></textarea>
+            @if (note.Trim() != (sheet.Profile?.Notes ?? "").Trim())
+            {
+                <div><button class="btn primary small" @onclick="() => SaveNote(sheet)">Enregistrer la note</button></div>
+            }
+        </section>
+
+        @if (sheet.Profile is { } profile)
+        {
+            var tasks = projectTasks;
+            var open = tasks.Where(t => !t.IsCompleted).OrderBy(t => t.DueDate is null).ThenBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).ThenBy(t => t.Order).ToArray();
+            <section>
+                <div class="section-head"><h2>Tâches</h2><span class="faint">@tasks.Count(t => t.IsCompleted) / @tasks.Count faites</span></div>
+                @if (open.Length == 0)
+                {
+                    <p class="empty list-empty">@(tasks.Count > 0 ? "Toutes les tâches sont terminées." : "Aucune tâche pour ce projet.")</p>
+                }
+                @foreach (var task in open.Take(8))
+                {
+                    <div class="li static"><span class="li-title">@task.Title</span>@if (task.DueDate is { } d)
+                        {
+                            <span class="faint num">@d.ToString("dd/MM")</span>
+                        }</div>
+                }
+                @if (open.Length > 8)
+                {
+                    <p class="faint">… et @(open.Length - 8) autre(s)</p>
+                }
+                <a class="btn small" href="@($"taches?projet={profile.Id}")">@(open.Length > 0 ? "Gérer les tâches du projet" : "Ajouter une tâche")</a>
+            </section>
+        }
+
+        @if (linkedEstimates.Count > 0)
+        {
+            <details class="section-fold">
+                <summary>Estimations liées (@linkedEstimates.Count) <span class="faint">Retrouver les prix enregistrés pour ce projet</span></summary>
+                @foreach (var quote in linkedEstimates)
+                {
+                    <div class="li static"><span class="li-title">@quote.Name</span><span class="num">@Money(quote.Result.FinalPrice)</span></div>
+                }
+            </details>
+        }
+        else if (estimatesUnreadable)
+        {
+            <p class="muted">Les estimations liées sont indisponibles. Retrouvez-les dans Estimations après vérification de l’espace de travail.</p>
+        }
+    }
+    else
+    {
+        <header class="page-head list-head">
+            <div class="tasks-title">
+                <h1>Projets</h1>
+                <span class="faint">@Subtitle</span>
+            </div>
+            <div class="row-actions">
+                <div class="segmented" role="group" aria-label="Vue">
+                    <button aria-pressed="@((!calendar).ToString().ToLowerInvariant())" class="@(!calendar ? "on" : "")" @onclick="() => calendar = false"><Icon Name="grid" Size="14" />Liste</button>
+                    <button aria-pressed="@calendar.ToString().ToLowerInvariant()" class="@(calendar ? "on" : "")" @onclick="() => calendar = true"><Icon Name="calendar" Size="14" />Calendrier</button>
+                </div>
+                <button class="btn primary" @onclick="() => Create()"><Icon Name="plus" Size="15" />Nouveau projet</button>
+            </div>
+        </header>
+
+        @if (loadError is not null)
+        {
+            <div class="state">
+                <strong>Projets indisponibles</strong>
+                <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+                <p class="faint">@loadError</p>
+                <button class="btn" @onclick="LoadAsync">Réessayer</button>
+            </div>
+        }
+        else if (all is { Count: 0 })
+        {
+            <div class="state">
+                <strong>Aucun projet pour l’instant</strong>
+                <p class="muted">Créez un projet pour suivre un devis, une fabrication et ses fichiers.</p>
+                <button class="btn primary" @onclick="() => Create()">Nouveau projet</button>
+            </div>
+        }
+        else if (all is not null)
+        {
+            @if (!calendar || calendarFilters)
+            {
+                <div class="filters">
+                    <div class="segmented" role="group" aria-label="Statut">
+                        @foreach (var (label, value) in StatusFilters)
+                        {
+                            <button aria-pressed="@((status == value).ToString().ToLowerInvariant())" class="@(status == value ? "on" : "")" @onclick="() => { status = value; page = 0; }">@label</button>
+                        }
+                    </div>
+                    <div class="row-actions">
+                        <select class="select" aria-label="Filtrer les projets par priorité" @bind="priorityFilter">
+                            <option value="">Toutes les priorités</option>
+                            @foreach (var level in ProjectVisuals.Priorities)
+                            {
+                                <option value="@level">@ProjectVisuals.PriorityText(level)</option>
+                            }
+                        </select>
+                        @if (!calendar)
+                        {
+                            <button class="btn @(SortColumn == PrioritySort ? "on" : "")" @onclick="() => Sort(PrioritySort)"><Icon Name="flag" Size="14" />@(SortColumn == PrioritySort ? SortAscending ? "Priorité : haute d’abord" : "Priorité : basse d’abord" : "Trier par priorité")</button>
+                        }
+                        <label class="search-box">
+                            <Icon Name="search" Size="15" />
+                            <input type="search" placeholder="Filtrer les projets…" aria-label="Filtrer les projets" @bind="search" @bind:event="oninput" @bind:after="() => page = 0" />
+                        </label>
+                    </div>
+                </div>
+            }
+            @if (Shown.Count == 0)
+            {
+                <div class="state">
+                    <strong>Aucun résultat</strong>
+                    <p class="muted">Essayez un autre nom ou réaffichez tous les projets actifs.</p>
+                    <button class="btn" @onclick="ClearFilters">Effacer les filtres</button>
+                </div>
+            }
+            else if (calendar)
+            {
+                @Calendar(Shown)
+            }
+            else
+            {
+                <table class="table projects">
+                    <thead>
+                        <tr>
+                            @for (var i = 0; i < Columns.Length; i++)
+                            {
+                                var column = i;
+                                <th aria-sort="@(SortColumn == column ? (SortAscending ? "ascending" : "descending") : "none")">
+                                    <button class="sort" @onclick="() => Sort(column)">@Columns[column]@(SortColumn == column ? (SortAscending ? " ↑" : " ↓") : "")</button>
+                                </th>
+                            }
+                            <th class="actions-col wide"><span class="sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var project in Shown.Skip(page * PageSize).Take(PageSize))
+                        {
+                            var key = Key(project);
+                            <tr>
+                                <td>
+                                    <div class="project-name">
+                                        <button id="@("prio-" + key)" class="ibtn small @ProjectVisuals.PriorityClass(project.Priority)" title="@(ProjectVisuals.PriorityText(project.Priority) + " · Modifier")"
+                                                aria-label="@(ProjectVisuals.PriorityText(project.Priority) + " · " + project.Title())" @onclick="@(() => OpenPop(Pop.Priority, "prio-" + key, project))"><Icon Name="flag" Size="15" /></button>
+                                        <a class="row-link" href="@SheetUrl(project)" title="@(project.Title() + "\n" + project.Reference)"><strong>@project.Title()</strong><span class="faint num">@project.Reference</span></a>
+                                    </div>
+                                </td>
+                                <td class="clip-cell" title="@project.ClientTitle()">@project.ClientTitle()</td>
+                                <td>
+                                    <button id="@("status-" + key)" class="pill-btn" title="Changer le statut (À faire, En cours, Terminé)" aria-label="@("Changer le statut de " + project.Reference)"
+                                            @onclick="@(() => OpenPop(Pop.Status, "status-" + key, project))">@StatusBadge(project)<Icon Name="chevron" Size="12" /></button>
+                                </td>
+                                <td>@DueCell(project)</td>
+                                <td class="num muted">@(project.Profile?.CreatedAt is { } c ? c.ToLocalTime().ToString("dd/MM/yyyy") : "—")</td>
+                                <td class="actions-col wide">
+                                    <button class="ibtn small quiet-row" aria-label="@("Modifier " + project.Title())" title="Modifier la fiche du projet" @onclick="() => Edit(project)"><Icon Name="edit" Size="16" /></button>
+                                    <button id="@("more-" + key)" class="ibtn small" aria-label="@("Actions : " + project.Title())" title="Actions" @onclick="@(() => OpenPop(Pop.Menu, "more-" + key, project))"><Icon Name="more" Size="16" /></button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (Shown.Count > PageSize)
+                {
+                    <nav class="pager" aria-label="Pages">
+                        <button class="btn small" disabled="@(page == 0)" @onclick="() => page--">Précédent</button>
+                        <span class="faint num">@(page * PageSize + 1)–@Math.Min(Shown.Count, (page + 1) * PageSize) sur @Shown.Count</span>
+                        <button class="btn small" disabled="@((page + 1) * PageSize >= Shown.Count)" @onclick="() => page++">Suivant</button>
+                    </nav>
+                }
+            }
+        }
+    }
+
+    <div class="pop" popover="auto" @ref="pop">
+        @if (popProject is { } p)
+        {
+            @switch (popKind)
+            {
+                case Pop.Status:
+                    <div class="pop-list" role="menu">
+                        @foreach (var (s, label, detail) in ProjectVisuals.Statuses)
+                        {
+                            var current = ProjectVisuals.StatusOf(p) == s;
+                            <button class="pop-item two-lines @(current ? "on" : "")" role="menuitem" @onclick="() => Run(() => SetStatus(p, s))">
+                                <span class="pop-texts"><span class="pop-name">@label@(current ? " · actuel" : "")</span><span class="faint">@detail</span></span>
+                            </button>
+                        }
+                    </div>
+                    break;
+                case Pop.Priority:
+                    <div class="pop-list" role="menu">
+                        @foreach (var priority in ProjectVisuals.Priorities)
+                        {
+                            <button class="pop-item @(p.Priority == priority ? "on" : "")" role="menuitem" @onclick="() => Run(() => SetPriority(p, priority))">
+                                <span class="@ProjectVisuals.PriorityClass(priority)"><Icon Name="flag" Size="14" /></span><span>@ProjectVisuals.PriorityText(priority)</span>
+                            </button>
+                        }
+                    </div>
+                    break;
+                case Pop.Menu:
+                    <div class="pop-list" role="menu">
+                        <button class="pop-item" role="menuitem" @onclick="() => Run(() => Desktop.OpenFolder(p.ProjectPath))"><Icon Name="folder" Size="14" /><span>Ouvrir le dossier</span></button>
+                        <button class="pop-item" role="menuitem" @onclick="() => Run(() => Edit(p))"><Icon Name="edit" Size="14" /><span>Modifier la fiche</span></button>
+                        <hr />
+                        @foreach (var (label, value, feedback) in CopyChoices(p))
+                        {
+                            <button class="pop-item" role="menuitem" @onclick="() => Run(() => Copy(value, feedback))"><Icon Name="file" Size="14" /><span>@label</span></button>
+                        }
+                        <hr />
+                        <button class="pop-item" role="menuitem" @onclick="() => Run(() => form = new FormState(ProjectForm.FormKind.Duplicate, p))"><Icon Name="plus" Size="14" /><span>Dupliquer le projet</span></button>
+                        @if (Selected is null)
+                        {
+                            <button class="pop-item" role="menuitem" @onclick="() => Run(() => rename = p)"><Icon Name="edit" Size="14" /><span>Renommer</span></button>
+                            <button class="pop-item" role="menuitem" @onclick="() => Run(() => MoveTo(p))"><Icon Name="arrow" Size="14" /><span>Déplacer</span></button>
+                            <hr />
+                            <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => Trash(p))"><Icon Name="trash" Size="14" /><span>Corbeille</span></button>
+                        }
+                    </div>
+                    break;
+            }
+        }
+    </div>
+</div>
+
+@if (form is { } f)
+{
+    <ProjectForm Kind="f.Kind" Project="f.Project" Clients="FormClients(f)" FixedClient="f.FixedClient" OnDone="v => FormDone(f, v)" />
+}
+@if (rename is { } renamed)
+{
+    <TextPrompt Title="Renommer le projet" Detail="La référence du projet restera inchangée." Initial="@renamed.ProjectName" OnDone="n => RenameDone(renamed, n)" />
+}
+
+@code {
+    private const int PageSize = 50, PrioritySort = 5;
+    private static readonly string[] Columns = ["Projet", "Client", "Statut", "Échéance", "Créé le"];
+    private static readonly (string, string)[] StatusFilters = [("Tous", ""), ("À faire", "A_FAIRE"), ("En cours", "EN_COURS"), ("Terminés", "TERMINE"), ("Archivés", "ARCHIVES"), ("À compléter", "TODO")];
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private enum Pop { None, Status, Priority, Menu }
+    private sealed record FormState(ProjectForm.FormKind Kind, ProjectSummary? Project, ClientSummary? FixedClient = null);
+
+    [SupplyParameterFromQuery(Name = "fiche")] public string? SheetPath { get; set; }
+    /// <summary>« Nouveau projet » from a client sheet: the form opens for that client (its folder).</summary>
+    [SupplyParameterFromQuery(Name = "nouveau")] public string? NewForClient { get; set; }
+    [SupplyParameterFromQuery(Name = "statut")] public string? StatusQuery { get; set; }
+
+    private string root = "", status = "", search = "", note = "", priorityFilter = "";
+    private string? loadError, loadedSheet;
+    private bool calendar, calendarFilters, agenda, estimatesUnreadable;
+    private int page;
+    private DateOnly month = new(DateTime.Today.Year, DateTime.Today.Month, 1), day = DateOnly.FromDateTime(DateTime.Today);
+    private IReadOnlyList<ProjectSummary>? all;
+    private IReadOnlyList<ClientSummary> clients = [];
+    private IReadOnlyList<WorkTask> projectTasks = [];
+    private IReadOnlyList<EstimateProfile> linkedEstimates = [];
+    private ElementReference pop;
+    private Pop popKind;
+    private ProjectSummary? popProject, rename;
+    private FormState? form;
+
+    private int SortColumn => Preferences.ProjectSort.Column;
+    private bool SortAscending => Preferences.ProjectSort.Ascending;
+    private ProjectActions Actions => new(root);
+
+    private ProjectSummary? Selected => SheetPath is { Length: > 0 } path
+        ? all?.FirstOrDefault(p => string.Equals(p.ProjectPath, path, StringComparison.OrdinalIgnoreCase)) : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        root = new WorkspaceLocation().Resolve();
+        if (StatusQuery is { } s) status = s;
+        await LoadAsync();
+        if (NewForClient is { Length: > 0 } clientPath)
+            await Create(clients.FirstOrDefault(c => string.Equals(c.ClientPath, clientPath, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (SheetPath == loadedSheet) return;
+        loadedSheet = SheetPath;
+        await LoadSheetAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            (all, clients) = await Task.Run(() => (new WorkspaceProjectReader().Load(root), new WorkspaceClientReader().Load(root)));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            all = null;
+            loadError = exception.Message;
+        }
+        await LoadSheetAsync();
+    }
+
+    /// <summary>The sheet's tasks and linked estimates, read off the interface thread.</summary>
+    private async Task LoadSheetAsync()
+    {
+        projectTasks = []; linkedEstimates = []; estimatesUnreadable = false;
+        if (Selected is not { } project) return;
+        note = project.Profile?.Notes ?? "";
+        if (project.Profile is { } profile)
+        {
+            try { projectTasks = await Task.Run(() => new TaskStore(new WorkspaceMetadataPaths(root)).LoadActive().Where(t => t.ProjectId == profile.Id).ToArray()); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        try
+        {
+            linkedEstimates = await Task.Run(() => new EstimateStore(root).LoadReadable().Where(q => q.ProjectReference == project.Reference).OrderByDescending(q => q.CreatedAt).ToArray());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException) { estimatesUnreadable = true; }
+    }
+
+    // ───────────── List ─────────────
+
+    /// <summary>An archived project only shows under « Archivés »; every other filter, « Tous » included, lists the active ones.</summary>
+    private static bool MatchesStatus(ProjectSummary project, string filter) => filter switch
+    {
+        "ARCHIVES" => project.IsArchived,
+        _ when project.IsArchived => false,
+        "" => true,
+        "TODO" => project.Profile is null,
+        var s => project.StatusLabel == s
+    };
+
+    private IReadOnlyList<ProjectSummary> Shown
+    {
+        get
+        {
+            var text = search.Trim();
+            var projects = (all ?? []).Where(p => MatchesStatus(p, status))
+                .Where(p => priorityFilter.Length == 0 || p.Priority.ToString() == priorityFilter)
+                .Where(p => text.Length == 0 || $"{p.Reference} {p.ProjectName} {p.ClientFolderName}".Contains(text, StringComparison.CurrentCultureIgnoreCase))
+                .ToArray();
+            var (column, ascending) = Preferences.ProjectSort;
+            if (column == PrioritySort)
+                return projects.OrderBy(p => p.Priority == ProjectPriority.None ? 3 : ascending ? 3 - (int)p.Priority : (int)p.Priority - 1)
+                    .ThenBy(p => p.Reference, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (column < 0) return projects;
+            IOrderedEnumerable<ProjectSummary> ordered = column switch
+            {
+                1 => projects.OrderBy(p => p.ClientTitle(), StringComparer.CurrentCultureIgnoreCase),
+                2 => projects.OrderBy(p => p.StatusLabel switch { "A_FAIRE" => 0, "EN_COURS" => 1, _ => 2 }),
+                3 => projects.OrderBy(p => p.Profile?.DueDate is null).ThenBy(p => p.Profile?.DueDate),
+                4 => projects.OrderBy(p => p.Profile?.CreatedAt is null).ThenBy(p => p.Profile?.CreatedAt).ThenBy(p => p.Reference, StringComparer.OrdinalIgnoreCase),
+                _ => projects.OrderBy(p => p.Title(), StringComparer.CurrentCultureIgnoreCase)
+            };
+            return (ascending ? ordered : ordered.Reverse()).ToArray();
+        }
+    }
+
+    private string Subtitle
+    {
+        get
+        {
+            if (all is null) return "Chargement des projets…";
+            var archived = all.Count(p => p.IsArchived);
+            var scope = status == "ARCHIVES" ? archived : all.Count - archived;
+            var shown = Shown.Count;
+            return (shown == scope ? scope switch { 0 => "Aucun projet", 1 => "1 projet", var n => $"{n} projets" } : $"{shown} sur {scope} projets")
+                + (status != "ARCHIVES" && archived > 0 ? $" · {archived} archivé{(archived > 1 ? "s" : "")}" : "");
+        }
+    }
+
+    private void Sort(int column) => Preferences.ProjectSort = (column, SortColumn != column || !SortAscending);
+
+    private void ClearFilters() { status = ""; priorityFilter = ""; search = ""; page = 0; }
+
+    private static string Key(ProjectSummary project) => Math.Abs(project.ProjectPath.GetHashCode()).ToString();
+    private static string SheetUrl(ProjectSummary project) => "projets?fiche=" + Uri.EscapeDataString(project.ProjectPath);
+
+    private static RenderFragment StatusBadge(ProjectSummary project) => __builder =>
+    {
+        var (text, css) = ProjectVisuals.Status(project.StatusLabel);
+        <span class="badge @css" title="@($"Avancement : {project.ProgressPercent} %")">@text</span>
+    };
+
+    /// <summary>The due date; one that has passed on a project that is not finished is said so, in the warning colour.</summary>
+    private static RenderFragment DueCell(ProjectSummary project) => __builder =>
+    {
+        if (project.Profile?.DueDate is not { } due) { <span class="faint">—</span> return; }
+        var late = project.StatusLabel != "TERMINE" && due < DateOnly.FromDateTime(DateTime.Today);
+        if (late)
+        {
+            <strong class="warn" title="@($"Prévu le {due:dd/MM/yyyy}")">En retard · @due.ToString("dd/MM")</strong>
+        }
+        else
+        {
+            <span class="muted num">@due.ToString("dd/MM/yyyy")</span>
+        }
+    };
+
+    /// <summary>Same wording as MainWindow.ProjectDeadlineLabel.</summary>
+    private static string DeadlineLabel(DateOnly due)
+    {
+        var days = due.DayNumber - DateOnly.FromDateTime(DateTime.Today).DayNumber;
+        return days switch { < 0 => $"En retard de {-days} j", 0 => "Aujourd’hui", 1 => "Demain", <= 7 => $"Dans {days} j", _ => $"{due:dd/MM/yyyy}" };
+    }
+
+    private static string Money(decimal amount) => EstimateCalculatorV2.Money(amount).ToString("N2", French) + " €";
+
+    private static IEnumerable<(string, string, string)> CopyChoices(ProjectSummary project) =>
+    [
+        ("Copier le nom du projet", project.Title(), "Nom du projet copié."),
+        ("Copier la référence", project.Reference, "Référence du projet copiée."),
+        ("Copier le nom et la référence", project.Title() + " — " + project.Reference, "Nom et référence copiés."),
+        ("Copier le chemin du dossier", project.ProjectPath, "Chemin du dossier copié.")
+    ];
+
+    // ───────────── Calendar (MainWindow.Projects.Calendar.cs) ─────────────
+
+    private RenderFragment Calendar(IReadOnlyList<ProjectSummary> projects) => __builder =>
+    {
+        var filtersActive = status.Length > 0 || priorityFilter.Length > 0;
+        <div class="calendar-head">
+            @if (!agenda)
+            {
+                <h2>@French.TextInfo.ToTitleCase(month.ToString("MMMM yyyy", French))</h2>
+            }
+            else
+            {
+                <h2>Échéances · en retard et à venir</h2>
+            }
+            <div class="row-actions">
+                <div class="segmented">
+                    <button class="@(!agenda ? "on" : "")" aria-label="Vue mensuelle des échéances" @onclick="() => agenda = false">Mois</button>
+                    <button class="@(agenda ? "on" : "")" aria-label="Vue à venir des échéances" @onclick="() => agenda = true">À venir</button>
+                </div>
+                <button class="btn small @(filtersActive || calendarFilters ? "on" : "")" @onclick="() => calendarFilters = !calendarFilters">@(filtersActive ? "Filtres actifs" : "Filtres")</button>
+                <button class="btn small" @onclick="Today">Aujourd’hui</button>
+                @if (!agenda)
+                {
+                    <button class="ibtn" aria-label="Mois précédent" title="Mois précédent" @onclick="() => Month(-1)"><Icon Name="back" /></button>
+                    <button class="ibtn" aria-label="Mois suivant" title="Mois suivant" @onclick="() => Month(1)"><Icon Name="arrow" /></button>
+                }
+            </div>
+        </div>
+        @if (agenda)
+        {
+            var dates = ProjectCalendar.Agenda(projects);
+            @if (dates.Count == 0)
+            {
+                <p class="faint">Aucune échéance pour les projets affichés.</p>
+            }
+            @foreach (var project in dates.Take(200))
+            {
+                @CalendarProject(project)
+            }
+        }
+        else
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            <div class="month" role="grid">
+                @foreach (var weekday in new[] { "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim." })
+                {
+                    <span class="weekday" role="columnheader">@weekday</span>
+                }
+                @foreach (var cell in ProjectCalendar.Month(month, projects))
+                {
+                    if (cell.Date is not { } date) { <span class="day empty"></span> continue; }
+                    var label = date.ToString("dddd d MMMM yyyy", French) + (cell.Projects.Count == 0 ? " · aucune échéance" : " · " + string.Join(", ", cell.Projects.Select(p => p.Title())));
+                    <button class="day @(date == day ? "on" : "") @(date.Month != month.Month ? "outside" : "") @(date == today ? "today" : "") @(cell.Projects.Count > 0 ? "has" : "")"
+                            aria-label="@label" title="@label" @onclick="() => { day = date; this.month = new(date.Year, date.Month, 1); }">
+                        <span class="num">@date.Day</span>
+                        @if (cell.Projects.Count > 0)
+                        {
+                            <span class="day-count">@cell.Projects.Count échéance@(cell.Projects.Count == 1 ? "" : "s")</span>
+                            <span class="day-first">@cell.Projects[0].Title()</span>
+                        }
+                    </button>
+                }
+            </div>
+            <h3 class="day-title">@day.ToString("dddd d MMMM yyyy", French)</h3>
+            var selected = ProjectCalendar.Agenda(projects).Where(p => p.Profile!.DueDate == day).ToArray();
+            @if (selected.Length == 0)
+            {
+                <p class="faint">Aucune échéance ce jour. Planifiez un projet depuis « À planifier » ci-dessous.</p>
+            }
+            @foreach (var project in selected)
+            {
+                @CalendarProject(project)
+            }
+        }
+        var unplanned = projects.Where(p => p.Profile?.DueDate is null).ToArray();
+        <details class="section-fold" open="@(unplanned.Length > 0 && projects.All(p => p.Profile?.DueDate is null))">
+            <summary>À planifier · @unplanned.Length projet@(unplanned.Length == 1 ? "" : "s") <span class="faint">Choisissez une date pour ces projets. Aucun fichier ne sera déplacé.</span></summary>
+            @foreach (var project in unplanned.Take(200))
+            {
+                @CalendarProject(project)
+            }
+        </details>
+    };
+
+    private RenderFragment CalendarProject(ProjectSummary project) => __builder =>
+    {
+        <div class="cal-project">
+            <div class="li-text">
+                <a class="li-title" href="@SheetUrl(project)">@project.Title()</a>
+                <span class="li-sub">@project.Reference · @project.ClientTitle()</span>
+                <div class="row-actions">
+                    @if (project.Profile?.DueDate is { } due)
+                    {
+                        var label = DeadlineLabel(due);
+                        <span class="faint num">@(label == due.ToString("dd/MM/yyyy") ? label : due.ToString("dd/MM/yyyy") + " · " + label)</span>
+                    }
+                    @StatusBadge(project)
+                    @if (project.Priority != ProjectPriority.None)
+                    {
+                        <span class="badge"><span class="@ProjectVisuals.PriorityClass(project.Priority)"><Icon Name="flag" Size="12" /></span>@ProjectVisuals.PriorityText(project.Priority)</span>
+                    }
+                </div>
+            </div>
+            <div class="row-actions">
+                <button class="btn small" aria-label="@((project.Profile?.DueDate is null ? "Planifier : " : "Modifier l’échéance : ") + project.Title())" @onclick="() => Plan(project)">
+                    @(project.Profile is null ? "Compléter la fiche" : project.Profile.DueDate is null ? "Planifier" : "Modifier l’échéance")
+                </button>
+                @if (project.Profile?.DueDate is not null)
+                {
+                    <button class="ibtn small" aria-label="@("Retirer l’échéance : " + project.Title())" title="Retirer l’échéance" @onclick="() => RemoveDeadline(project)"><Icon Name="close" Size="15" /></button>
+                }
+            </div>
+        </div>
+    };
+
+    private void Month(int step) { month = month.AddMonths(step); day = month; }
+    private void Today() { day = DateOnly.FromDateTime(DateTime.Today); month = new(day.Year, day.Month, 1); }
+
+    private void Plan(ProjectSummary project) =>
+        form = project.Profile is null ? new FormState(ProjectForm.FormKind.Complete, project) : new FormState(ProjectForm.FormKind.Deadline, project);
+
+    private async Task RemoveDeadline(ProjectSummary project)
+    {
+        if (!await Dialogs.ConfirmRemoval("Échéance de " + project.Title(), "La date sera retirée du calendrier, de la fiche projet et des alertes du tableau de bord. Les tâches et les fichiers seront conservés.")) return;
+        await Write(Actions.ChangeAsync(project, p => p with { DueDate = null }, "Échéance retirée."));
+    }
+
+    // ───────────── Popovers ─────────────
+
+    private async Task OpenPop(Pop kind, string anchor, ProjectSummary project)
+    {
+        popKind = kind;
+        popProject = project;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", pop, anchor);
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", pop);
+        await action();
+    }
+
+    private Task Run(Action action) => Run(() => { action(); return Task.CompletedTask; });
+
+    private async Task Copy(string value, string feedback)
+    {
+        try { await JS.InvokeVoidAsync("ms3d.copy", value); Notifications.Notify(feedback); }
+        catch (JSException e) { Notifications.Notify("Impossible de copier dans le presse-papiers. Réessayez. " + e.Message, error: true); }
+    }
+
+    // ───────────── Writing ─────────────
+
+    /// <summary>Shows the message of a write (nothing for an empty one), then reads the projects again.</summary>
+    private async Task Write(Task<string> write)
+    {
+        try
+        {
+            var message = await write;
+            if (message.Length > 0) Notifications.Notify(message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            Notifications.Notify(exception.Message, error: true);
+        }
+        await LoadAsync();
+    }
+
+    private Task SetStatus(ProjectSummary project, ProjectStatus value) => Write(Actions.SetStatusAsync(project, value));
+
+    private Task SetPriority(ProjectSummary project, ProjectPriority value) => project.Priority == value
+        ? Task.CompletedTask
+        : Write(Actions.ChangeAsync(project, p => p with { Priority = value }, ProjectVisuals.PriorityText(value) + " enregistrée."));
+
+    private Task SaveNote(ProjectSummary project)
+    {
+        var text = note.Trim();
+        return Write(Actions.ChangeAsync(project, p => p with { Notes = text.Length == 0 ? null : text }, "Note enregistrée."));
+    }
+
+    private async Task Create(ClientSummary? forClient = null)
+    {
+        if (all is null) await LoadAsync();
+        form = new FormState(ProjectForm.FormKind.Create, null, forClient);
+    }
+
+    private void Edit(ProjectSummary project) =>
+        form = new FormState(project.Profile is null ? ProjectForm.FormKind.Complete : ProjectForm.FormKind.Edit, project);
+
+    /// <summary>Moving offers the other clients that have a sheet (ClientPickerWindow).</summary>
+    private IReadOnlyList<ClientSummary> FormClients(FormState state) => state.Kind == ProjectForm.FormKind.Move
+        ? clients.Where(c => c.Profile is not null && !string.Equals(c.ClientPath, state.Project?.ClientPath, StringComparison.OrdinalIgnoreCase)).ToArray()
+        : clients;
+
+    private void MoveTo(ProjectSummary project) => form = new FormState(ProjectForm.FormKind.Move, project);
+
+    private async Task FormDone(FormState state, ProjectForm.Values? v)
+    {
+        form = null;
+        if (v is null) return;
+        var project = state.Project;
+        switch (state.Kind)
+        {
+            case ProjectForm.FormKind.Create:
+                await Write(Actions.CreateAsync(v.Client!, v.Name, v.Priority, v.Due));
+                break;
+            case ProjectForm.FormKind.Edit:
+                await Write(Actions.EditAsync(project!, v.Status, v.Due, v.Description, v.Notes, ProjectForm.ChangedName(v, project!), v.Priority));
+                // Terminé moves the folder to the archives: the sheet follows it.
+                if (SheetPath is not null && Selected is null && all?.FirstOrDefault(p => p.Profile?.Id == project!.Profile?.Id) is { } moved) Nav.NavigateTo(SheetUrl(moved));
+                break;
+            case ProjectForm.FormKind.Complete:
+                await Write(Actions.CompleteSheetAsync(project!, v.Name));
+                break;
+            case ProjectForm.FormKind.Deadline:
+                var date = v.Due;
+                await Write(Actions.ChangeAsync(project!, p => p with { DueDate = date }, "Échéance enregistrée."));
+                if (date is { } d) { day = d; month = new(d.Year, d.Month, 1); }
+                break;
+            case ProjectForm.FormKind.Move:
+                await Write(Actions.MoveAsync(project!, v.Client!));
+                break;
+            case ProjectForm.FormKind.Duplicate:
+                try
+                {
+                    var copy = await Actions.DuplicateAsync(project!, v.Name, v.IncludeFiles);
+                    Notifications.Notify("Projet dupliqué · " + copy.Reference);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or AggregateException)
+                { Notifications.Notify(e.Message, error: true); }
+                await LoadAsync();
+                break;
+        }
+    }
+
+    private async Task RenameDone(ProjectSummary project, string? name)
+    {
+        rename = null;
+        if (name is not null) await Write(Actions.RenameAsync(project, name));
+    }
+
+    private async Task Trash(ProjectSummary project)
+    {
+        if (!await Dialogs.ConfirmTrash(project.Reference, "Tous les fichiers et sous-dossiers du projet sont concernés.")) return;
+        await Write(Actions.TrashAsync(project));
+        if (SheetPath is not null) Nav.NavigateTo("projets");
+    }
+}

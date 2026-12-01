@@ -1,0 +1,164 @@
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Desktop
+
+@*
+    The project dialogs as side panels: CreateProjectWindow, EditProjectWindow, DuplicateProjectWindow,
+    ProjectDeadlineWindow and ClientPickerWindow (move to another client).
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" EnterConfirms="true" Title="@Heading" Description="@Intro">
+    <ChildContent>
+        @switch (Kind)
+        {
+            case FormKind.Create:
+                <ClientSelect Clients="Clients" Fixed="FixedClient" @bind-Value="v.Client" AutoFocus="FixedClient is null"
+                              Hint="@(FixedClient is null ? "Saisissez un nom ou un code, puis choisissez le client dans les résultats." : "Le projet est créé pour ce client.")" />
+                <label class="field"><span>Nom du projet</span><input placeholder="ex. Support de casque" @bind="v.Name" @bind:event="oninput" autofocus="@(FixedClient is not null)" /></label>
+                @Priority()
+                <label class="field"><span>Échéance de traitement</span><input type="date" @bind="v.Due" />
+                    <span class="faint">Facultatif. Le projet apparaît au calendrier et dans les alertes.</span></label>
+                break;
+            case FormKind.Edit:
+                <label class="field"><span>Nom du projet</span><input @bind="v.Name" @bind:event="oninput" autofocus />
+                    <span class="faint">Nom affiché, avec ses accents. Le dossier sur le disque garde son nom.</span></label>
+                <label class="field"><span>Statut</span>
+                    <select @bind="v.Status">
+                        @foreach (var (status, label, detail) in ProjectVisuals.Statuses)
+                        {
+                            <option value="@status">@label · @detail</option>
+                        }
+                    </select>
+                </label>
+                <label class="field"><span>Échéance</span><input type="date" @bind="v.Due" /><span class="faint">Vide pour aucune échéance.</span></label>
+                @Priority()
+                <label class="field"><span>Description</span><textarea @bind="v.Description"></textarea></label>
+                <label class="field"><span>Notes internes</span><textarea @bind="v.Notes"></textarea></label>
+                break;
+            case FormKind.Complete:
+                <label class="field"><span>Nom du projet</span><input @bind="v.Name" @bind:event="oninput" autofocus /></label>
+                break;
+            case FormKind.Duplicate:
+                <label class="field"><span>Nom du nouveau projet</span><input @bind="v.Name" @bind:event="oninput" autofocus /></label>
+                <label class="check"><input type="checkbox" @bind="v.IncludeFiles" /> Copier aussi les fichiers et sous-dossiers</label>
+                <p class="muted">Les devis enregistrés restent liés au projet d’origine. Si vous copiez les fichiers, tous les documents du dossier seront repris ; les originaux sont conservés.</p>
+                break;
+            case FormKind.Deadline:
+                <label class="field"><span>Date d’échéance du projet</span><input type="date" @bind="v.Due" autofocus /></label>
+                <p class="muted">Cette date est partagée avec la fiche projet et le tableau de bord.</p>
+                break;
+            case FormKind.Move:
+                <ClientSelect Clients="Clients" Label="Client destinataire" @bind-Value="v.Client" AutoFocus="true"
+                              Hint="Saisissez un nom ou un code, puis choisissez le client dans les résultats." />
+                break;
+        }
+        @if (error is not null)
+        {
+            <p class="field-error" role="alert">@error</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" data-primary @onclick="Save">@Confirm</button>
+    </Footer>
+</Drawer>
+
+@code {
+    public enum FormKind { Create, Edit, Complete, Duplicate, Deadline, Move }
+
+    public sealed class Values
+    {
+        public ClientSummary? Client { get; set; }
+        public string Name { get; set; } = "";
+        public ProjectStatus Status { get; set; }
+        public ProjectPriority Priority { get; set; }
+        public DateOnly? Due { get; set; }
+        public string? Description { get; set; }
+        public string? Notes { get; set; }
+        public bool IncludeFiles { get; set; }
+    }
+
+    [Parameter] public FormKind Kind { get; set; }
+    [Parameter] public ProjectSummary? Project { get; set; }
+    [Parameter] public IReadOnlyList<ClientSummary> Clients { get; set; } = [];
+    [Parameter] public ClientSummary? FixedClient { get; set; }
+    [Parameter] public EventCallback<Values?> OnDone { get; set; }
+
+    private Values v = new();
+    private string? error;
+    private string suggested = "";
+
+    protected override void OnInitialized()
+    {
+        v.Client = FixedClient;
+        if (Project is not { } project) return;
+        var profile = project.Profile;
+        suggested = project.Title();
+        v.Name = Kind switch { FormKind.Complete => DisplayNames.Format(project.ProjectName), FormKind.Duplicate => project.Title() + " — copie", _ => project.Title() };
+        v.Status = profile?.Status ?? ProjectStatus.Quote;
+        v.Priority = project.Priority;
+        v.Due = profile?.DueDate ?? (Kind == FormKind.Deadline ? DateOnly.FromDateTime(DateTime.Today) : null);
+        v.Description = profile?.Description;
+        v.Notes = profile?.Notes;
+    }
+
+    private string Heading => Kind switch
+    {
+        FormKind.Create => "Nouveau projet", FormKind.Edit => Project?.Profile?.Reference ?? Project?.Reference ?? "",
+        FormKind.Complete => "Compléter la fiche projet", FormKind.Duplicate => "Dupliquer le projet",
+        FormKind.Deadline => "Échéance du projet", _ => "Déplacer le projet"
+    };
+
+    private string? Intro => Kind switch
+    {
+        FormKind.Create => "La référence du projet est attribuée automatiquement.",
+        FormKind.Edit or FormKind.Deadline => Project?.Title(),
+        FormKind.Complete => "Le dossier et les fichiers existants seront conservés. Le nom proposé retrouve les accents que le nom de dossier a perdus : corrigez-le si besoin.",
+        FormKind.Duplicate => "Une nouvelle référence sera créée pour le même client, avec le statut À faire. La description, les notes et la priorité sont reprises.",
+        _ => "Les documents et la fiche projet suivent le dossier."
+    };
+
+    private string Confirm => Kind switch
+    {
+        FormKind.Create => "Créer le projet", FormKind.Duplicate => "Dupliquer le projet", FormKind.Deadline => "Enregistrer l’échéance",
+        FormKind.Move => "Déplacer", _ => "Enregistrer"
+    };
+
+    private RenderFragment Priority() => __builder =>
+    {
+        <div class="field">
+            <span>Priorité</span>
+            <div class="segmented" role="radiogroup" aria-label="Priorité">
+                @foreach (var priority in ProjectVisuals.Priorities)
+                {
+                    <button role="radio" aria-checked="@((v.Priority == priority).ToString().ToLowerInvariant())" class="@(v.Priority == priority ? "on" : "")"
+                            title="@ProjectVisuals.PriorityText(priority)" @onclick="() => v.Priority = priority">
+                        <span class="@ProjectVisuals.PriorityClass(priority)"><Icon Name="flag" Size="14" /></span>@(priority switch { ProjectPriority.High => "Haute", ProjectPriority.Medium => "Moyenne", ProjectPriority.Low => "Basse", _ => "Aucune" })
+                    </button>
+                }
+            </div>
+        </div>
+    };
+
+    private Task Save()
+    {
+        error = Kind switch
+        {
+            FormKind.Create when v.Client is null => "Choisissez un client.",
+            FormKind.Create when string.IsNullOrWhiteSpace(v.Name) => "Donnez un nom au projet.",
+            FormKind.Duplicate when string.IsNullOrWhiteSpace(v.Name) => "Donnez un nom à la copie.",
+            FormKind.Complete when string.IsNullOrWhiteSpace(v.Name) => "Le nom ne peut pas être vide.",
+            FormKind.Deadline when v.Due is null => "Choisissez une date.",
+            FormKind.Move when v.Client is null => "Choisissez le client destinataire.",
+            _ => null
+        };
+        if (error is not null) return Task.CompletedTask;
+        v.Name = v.Name.Trim();
+        v.Description = string.IsNullOrWhiteSpace(v.Description) ? null : v.Description.Trim();
+        v.Notes = string.IsNullOrWhiteSpace(v.Notes) ? null : v.Notes.Trim();
+        return OnDone.InvokeAsync(v);
+    }
+
+    /// <summary>Edit: the name changed by the user, or null when it is still the shown one (the sheet keeps its own).</summary>
+    public static string? ChangedName(Values values, ProjectSummary project) =>
+        string.IsNullOrWhiteSpace(values.Name) || values.Name == project.Title() ? null : values.Name;
+}

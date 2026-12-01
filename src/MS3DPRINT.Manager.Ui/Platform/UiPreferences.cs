@@ -6,7 +6,7 @@ namespace MS3DPRINT.Manager.Ui.Platform;
 /// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
 public sealed class UiPreferences
 {
-    private sealed record Saved(bool Dark = true);
+    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true);
 
     private readonly string _path;
     private Saved _saved;
@@ -27,6 +27,13 @@ public sealed class UiPreferences
     {
         get => _saved.Dark;
         set { if (value == _saved.Dark) return; _saved = _saved with { Dark = value }; Save(); Changed?.Invoke(); }
+    }
+
+    /// <summary>The sort of the project list (column, -1 none, 5 priority), kept like the current version's window preferences.</summary>
+    public (int Column, bool Ascending) ProjectSort
+    {
+        get => (_saved.ProjectSort, _saved.ProjectSortAscending);
+        set { _saved = _saved with { ProjectSort = value.Column, ProjectSortAscending = value.Ascending }; Save(); }
     }
 
     private void Save()

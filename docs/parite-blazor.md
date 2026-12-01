@@ -46,7 +46,7 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Tâches | `MainWindow.Tasks.cs`, `Tasks.ProjectSection.cs` | `TaskProjectPicker` | 🔶 page faite (détail ci-dessous) ; section « Tâches » de la fiche projet avec la page Projets |
 | Clients | `MainWindow.Clients.cs` | `CreateClientWindow`, `EditClientWindow`, `ChangeClientCodeWindow`, `ClientPickerWindow` | 🔶 page faite (détail ci-dessous) ; `ClientPickerWindow` avec la page Projets |
 | Collections | `MainWindow.Collections.cs` | `CreateCollectionWindow`, `EditCollectionWindow` | ✅ sauf « Ouvrir » (Explorateur au lieu du dossier dans l'app, avec la page Dossiers) |
-| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | ⬜ |
+| Projets | `MainWindow.Projects*.cs`, `ProjectFiles.cs`, `Files.*.cs`, `Folders.cs`, `Imports.cs`, `ImportBatch.cs`, `Operations.cs` | `CreateProjectWindow`, `EditProjectWindow`, `DuplicateProjectWindow`, `ProjectDeadlineWindow`, `ProjectTemplateWindow`, `ProjectPriorityPicker`, `FolderPickerWindow`, `FolderBrowserWindow`, `ConfirmMoveWindow`, `ImportNameWindow`, `ImportBatchWindow`, `ConfirmImportSourceWindow`, `ImagePreviewWindow`, `FileBrowserView*` | 🔶 étape 1 faite (liste, calendrier, fiche) ; fichiers, imports, classification, solde à venir |
 | Filaments | `MainWindow.Filaments.cs` | `CreateFilamentWindow`, `FilamentPickerWindow` | ⬜ |
 | Imprimantes | `MainWindow.Printers.cs` | `CreatePrinterWindow` | ⬜ |
 | Surveillance | `MainWindow.Monitoring*.cs`, `Printers/*` | fenêtre séparée | ⬜ (caméras prêtes) |
@@ -115,3 +115,28 @@ Pour chaque page : fichiers sources à relire et fenêtres associées. Le détai
 | Fiche : nom, description, contact, adresse, téléphone, e-mail, site web, notes | ✅ | essai |
 | Renommer, Déplacer, Corbeille (confirmée) | ✅ | essai corbeille ; renommer / déplacer relus |
 | Ouvrir (clic sur la ligne ou menu) | 🔶 | ouvre l'Explorateur ; l'actuel ouvre le dossier dans l'app |
+
+## Détail — Projets, étape 1 (`Pages/Projects.razor`, `Components/Projects/*`, `Services/Projects/ProjectActions.cs`)
+
+| Fonction | État | Vérification |
+|---|---|---|
+| Liste : priorité (drapeau, choix au clic), nom + référence, client, statut (choix au clic, Terminé archive le dossier), échéance (« En retard · jj/mm »), créé le, modifier rapide, menu ⋯ | ✅ | essai atelier de test |
+| Filtres statut (Tous / À faire / En cours / Terminés / Archivés / À compléter), priorité, recherche ; archivés seulement sous « Archivés » | ✅ | essai |
+| Tri par colonne et « Trier par priorité », gardé entre les sessions ; pages de 50 ; compteur « n projets · n archivés » | ✅ | essai |
+| Nouveau projet : client cherché sans accents, nom, priorité, échéance | ✅ | `ProjectFormTests` + essai |
+| Nouveau projet depuis la fiche client (client imposé) | ✅ | lien `projets?nouveau=…` |
+| Modifier la fiche : nom affiché, statut, échéance, priorité, description, notes | ✅ | relu |
+| Compléter la fiche d'un projet historique | 🔶 | si le client n'a pas de fiche, message « complétez d'abord la fiche client » au lieu d'ouvrir le formulaire client |
+| Menu ⋯ : ouvrir le dossier, modifier, 4 copies (nom, référence, nom + référence, chemin), dupliquer, renommer, déplacer, corbeille (confirmée) | ✅ | essai dupliquer, corbeille ; « Ouvrir le dossier » ouvre l'Explorateur |
+| Dupliquer : nom « … — copie », fichiers en option | ✅ | essai + test |
+| Déplacer vers un autre client (clients avec fiche) | ✅ | relu |
+| Calendrier : mois, jours avec échéances, jour choisi, « À venir », Filtres, Aujourd'hui, mois précédent / suivant | ✅ | essai |
+| Calendrier : Planifier / Modifier l'échéance, Retirer l'échéance (confirmé) | ✅ | essai planifier |
+| « À planifier » : projets sans échéance | ✅ | essai |
+| Fiche projet : statut, priorité, échéance, créé le, description, note enregistrée sur demande | ✅ | essai |
+| Fiche projet : tâches ouvertes (8 premières) et « Gérer les tâches du projet » | ✅ | relu |
+| Fiche projet : estimations liées | 🔶 | liste affichée ; ouverture dans Estimations avec cette page |
+| Fiche projet : « Préparer une estimation », « Enregistrer un encaissement » | ⬜ | avec Estimations et Recettes |
+| Fiche projet : classification, solde du projet | ⬜ | étape suivante |
+| Fiche projet : fichiers (liste, aperçus, sélection, dépôt, glisser vers l'Explorateur, imports, corbeille, déplacer) | ⬜ | étape suivante |
+| Projets du serveur (atelier distant) | ⬜ | avec le lot Atelier distant |
