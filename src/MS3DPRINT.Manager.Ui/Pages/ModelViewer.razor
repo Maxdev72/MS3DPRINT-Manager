@@ -5,6 +5,9 @@
 @using MS3DPRINT.Estimator
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Viewer
+@using MS3DPRINT.Manager.Core.Slicing
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop.Dashboard
 @inject IJSRuntime JS
 @inject IDesktop Desktop
 @inject Notifications Notifications
@@ -84,6 +87,19 @@
                                 @Line("Maillage", m.IsClosed == true ? "Fermé" : m.IsClosed == false ? "Ouvert : à réparer avant impression" : "Non vérifié")
                             }
                             else { <p class="faint">Calcul du volume…</p> }
+                            <h3 class="settings-group">Plateau</h3>
+                            <label class="field"><span class="sr-only">Plateau</span>
+                                <select value="@plateChoice" @onchange="e => { plateChoice = (string)e.Value!; Assess(); }">
+                                    <option value="">Plateau générique (@PlateSize.Default.Label)</option>
+                                    @foreach (var (name, size) in plates) { <option value="@name">@name (@size.Label)</option> }
+                                    <option value="custom">Saisir les dimensions…</option>
+                                </select>
+                            </label>
+                            @if (plateChoice == "custom")
+                            {
+                                <label class="field"><span>Largeur × profondeur × hauteur, en mm</span><input @bind="plateText" @bind:after="Assess" /></label>
+                            }
+                            <p class="@(PlateOverflow == "" ? "faint" : "warn")">@PlateStatus</p>
                             <h3 class="settings-group">Estimation rapide</h3>
                             <label class="field"><span>Matière</span>
                                 <select value="@material" @onchange="e => { material = int.Parse((string)e.Value!); Assess(); }">
@@ -118,6 +134,32 @@
                             }
                             else if (mass is { } g) { @Line("Poids estimé", g.ToString("0.#", French) + " g", true) }
                             @if (feasibility is { } summary) { @Line("Faisabilité", ModelAssessment.Summarize(summary)) }
+                            <h3 class="settings-group">Durée d’impression</h3>
+                            @if (slicer is null) { <p class="faint">@slicerNote</p> }
+                            else
+                            {
+                                <p class="faint">@slicerNote</p>
+                                <div class="form-row">
+                                    <label class="field"><span>Imprimante</span>
+                                        <select value="@machineName" @onchange="e => { machineName = (string)e.Value!; FillQualities(); ScheduleSlice(); }">
+                                            @foreach (var option in machines) { <option value="@option.Name">@option.Name</option> }
+                                        </select>
+                                    </label>
+                                    <label class="field"><span>Qualité</span>
+                                        <select value="@quality" @onchange="e => { quality = (string)e.Value!; ScheduleSlice(); }">
+                                            @foreach (var level in qualities) { <option value="@level">@level</option> }
+                                        </select>
+                                    </label>
+                                </div>
+                                <button class="btn small" disabled="@(sliceCancel is not null)" @onclick="Slice">Recalculer la durée</button>
+                                @if (slice is { } sliced)
+                                {
+                                    @Line("Durée d’impression", Duration(sliced.TimeHours), true)
+                                    @Line("Poids", sliced.WeightGrams(MeshVolume.Presets[material].Density).ToString("0.#", French) + " g", true)
+                                    @Line("Filament", (sliced.FilamentLengthMm / 1000).ToString("0.##", French) + " m")
+                                }
+                                @if (sliceStatus is not null) { <p class="faint">@sliceStatus</p> }
+                            }
                             break;
                         case 1:
                             <div class="field"><span>Couleur</span>
@@ -314,6 +356,8 @@
         await viewer!.InvokeAsync<int>("show", canvas, packet);
         await Look();
         if (second is not null) await ShowSecond();
+        slice = null;
+        _ = EnsureSlicer();
         picks.Clear(); cutAxis = -1;
         measures = null;
         var shown = mesh;
@@ -367,11 +411,13 @@
         var machine = new MachineProfile { HeadSpeedFactor = ModelAssessment.SpeedClasses[speed].Factor };
         var scale = unit.MmPerUnit;
         var layerMm = settings.LayerHeightMm;
+        var plateVolume = Plate.ToVector3();
+        ScheduleSlice();
         _ = Task.Run(async () =>
         {
             await Task.Delay(250, cancel.Token);
             var print = ModelAssessment.ToPrintMesh(shown, scale);
-            return (PrintEstimator.Estimate(print, settings, machine, cancel.Token), FeasibilityAnalyzer.Analyze(print, new FeasibilitySettings { LayerHeightMm = layerMm }, null, cancel.Token));
+            return (PrintEstimator.Estimate(print, settings, machine, cancel.Token), FeasibilityAnalyzer.Analyze(print, new FeasibilitySettings { LayerHeightMm = layerMm, BuildVolumeMm = plateVolume }, null, cancel.Token));
         }, cancel.Token).ContinueWith(t => InvokeAsync(() =>
         {
             if (cancel.IsCancellationRequested || !ReferenceEquals(shown, mesh)) return;
@@ -379,6 +425,134 @@
             else if (t.Exception?.InnerException is ArgumentException a) { quick = null; assessError = "Analyse indisponible : " + a.Message; }
             StateHasChanged();
         }));
+    }
+
+    // ───── Plate ─────
+
+    private List<(string Name, PlateSize Size)> plates = [];
+    private string plateChoice = "", plateText = "";
+
+    private PlateSize Plate => plateChoice == "custom" ? PlateSize.Parse(plateText) ?? PlateSize.Default
+        : plates.FirstOrDefault(p => p.Name == plateChoice) is { Name: not null } found ? found.Size : PlateSize.Default;
+
+    private string PlateOverflow
+    {
+        get
+        {
+            if (mesh is null) return "";
+            var overflow = Plate.Overflow(mesh.Size * (float)unit.MmPerUnit);
+            var parts = new List<string>();
+            if (overflow.X > 0) parts.Add($"{overflow.X.ToString("0.#", French)} mm en largeur");
+            if (overflow.Y > 0) parts.Add($"{overflow.Y.ToString("0.#", French)} mm en profondeur");
+            if (overflow.Z > 0) parts.Add($"{overflow.Z.ToString("0.#", French)} mm en hauteur");
+            return string.Join(", ", parts);
+        }
+    }
+
+    private string PlateStatus => (plateChoice == "custom" && PlateSize.Parse(plateText) is null ? "Dimensions illisibles : le plateau générique 256 × 256 × 256 mm est utilisé. " : "")
+        + (PlateOverflow == "" ? $"Plateau {Plate.Label} : la pièce tient." : $"Plateau {Plate.Label} : la pièce dépasse de {PlateOverflow}. Essayez une autre orientation.");
+
+    // ───── Slicer: the real duration, sliced in the background ─────
+
+    private SlicerInstall? slicer;
+    private SlicerProfiles? profiles;
+    private List<SlicerMachine> machines = [];
+    private List<string> qualities = [];
+    private string machineName = "", quality = "";
+    private string? slicerNote = "Recherche d’un découpeur…", sliceStatus;
+    private bool slicerSearched;
+    private SliceResult? slice;
+    private CancellationTokenSource? sliceCancel, sliceDelay;
+
+    /// <summary>Finds Bambu Studio or OrcaSlicer once and fills the printer list, preferring the printers of the workshop; also reads the plates.</summary>
+    private async Task EnsureSlicer()
+    {
+        if (slicerSearched) return;
+        slicerSearched = true;
+        var root = new WorkspaceLocation().Resolve();
+        var printers = await Task.Run(() =>
+        {
+            try { return new WorkspaceInventoryReader().LoadPrinters(root).Where(p => p.IsActive).ToList(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException) { return []; }
+        });
+        plates = printers.Select(p => (p.DisplayName, PlateSize.Parse(p.BuildVolume))).Where(p => p.Item2 is not null).Select(p => (p.DisplayName, p.Item2!.Value)).ToList();
+        var found = await Task.Run(() =>
+        {
+            var install = SlicerLocator.Detect();
+            return install is null ? default : (Install: install, Profiles: new SlicerProfiles(install), Machines: new SlicerProfiles(install).Machines());
+        });
+        if (found.Install is null) { slicerNote = "Aucun découpeur détecté. Installez Bambu Studio ou OrcaSlicer pour obtenir la durée d’impression réelle sans quitter le logiciel."; return; }
+        (slicer, profiles) = (found.Install, found.Profiles);
+        machines = found.Machines.Where(m => m.CanBeSlicedAutomatically).ToList();
+        slicerNote = slicer.Name + " calcule la durée et le filament sans afficher sa fenêtre.";
+        var preferred = printers.Select(p => p.DisplayName).FirstOrDefault(name => SlicerProfiles.MachineFor(found.Machines, name) is not null);
+        var first = preferred is null ? machines.FirstOrDefault() : SlicerProfiles.MachineFor(found.Machines, preferred);
+        // a double-nozzle printer cannot be sliced from the command line: say which single-nozzle machine stands in for it
+        if (preferred is not null && first is not null && !string.Equals(first.PrinterModel, preferred, StringComparison.OrdinalIgnoreCase))
+            slicerNote += $" {preferred} est découpée comme {first.PrinterModel} (une seule buse) : la durée est une très bonne approximation.";
+        machineName = first?.Name ?? "";
+        FillQualities();
+        StateHasChanged();
+        ScheduleSlice();
+    }
+
+    private SlicerMachine? Machine => machines.FirstOrDefault(m => m.Name == machineName);
+
+    private void FillQualities()
+    {
+        if (profiles is null || Machine is not { } machine) return;
+        qualities = profiles.Processes(machine).ToList();
+        quality = qualities.FirstOrDefault(q => q == machine.DefaultProcess) ?? qualities.FirstOrDefault() ?? "";
+    }
+
+    /// <summary>A moment after the last change the model is sliced again; a new change cancels a running slice.</summary>
+    private void ScheduleSlice()
+    {
+        if (profiles is null || mesh is null) return;
+        sliceDelay?.Cancel();
+        var delay = sliceDelay = new CancellationTokenSource();
+        _ = Task.Delay(1500, delay.Token).ContinueWith(t => { if (!t.IsCanceled) _ = InvokeAsync(Slice); });
+    }
+
+    private async Task Slice()
+    {
+        if (slicer is null || profiles is null || path is null || mesh is null || Machine is not { } machine || quality.Length == 0) return;
+        sliceCancel?.Cancel();
+        var cancel = sliceCancel = new CancellationTokenSource();
+        var choice = MeshVolume.Presets[material];
+        int? fill = TryNumber(infill, out var f) && f <= 100 ? (int)Math.Round(f) : null;
+        int? loops = TryNumber(walls, out var w) && w > 0 ? Math.Max(1, (int)Math.Round(w / 0.4)) : null;
+        var filament = profiles.FilamentFor(machine, choice.MaterialName);
+        var source = path; string? turned = null;
+        slice = null; sliceStatus = "Découpe en cours avec " + slicer.Name + "…"; StateHasChanged();
+        try
+        {
+            // a turned model is sliced from a temporary copy in millimetres; an untouched one from its own file
+            if (!orientation.IsIdentity)
+            {
+                turned = Path.Combine(Path.GetTempPath(), "ms3d-oriented-" + Guid.NewGuid().ToString("N") + ".stl");
+                var shown = mesh; var scale = unit.MmPerUnit;
+                await Task.Run(() => StlWriter.Write(turned, shown, scale));
+            }
+            var request = new SliceRequest(turned ?? source, machine, quality, filament, fill, loops, turned is null ? unit.MmPerUnit : 1, supports);
+            var result = await new SliceRunner(slicer).RunAsync(profiles, request, cancel.Token);
+            if (cancel.IsCancellationRequested || source != path) return;
+            slice = result;
+            sliceStatus = $"{machine.Name} · {quality} · couche {result.LayerHeight:0.##} mm · {result.Layers} couches · {result.InfillPercent:0.#} % de remplissage";
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            if (!cancel.IsCancellationRequested)
+                sliceStatus = e.Message.Contains("multi-extruder", StringComparison.OrdinalIgnoreCase)
+                    ? "Cette imprimante a plusieurs buses : le découpage automatique n’en prend pas en charge. Choisissez le profil d’une imprimante à une buse." : e.Message;
+        }
+        finally
+        {
+            if (turned is not null) try { System.IO.File.Delete(turned); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (ReferenceEquals(sliceCancel, cancel)) sliceCancel = null;
+            StateHasChanged();
+        }
     }
 
     // ───── Measures and cut ─────
@@ -492,14 +666,15 @@
     private void CreateEstimate()
     {
         if (path is null || mass is not { } grams) return;
-        var hours = quick is { } q ? (q.TimeSeconds / 3600).ToString("0.###", CultureInfo.InvariantCulture) : "";
+        if (slice is { } sliced) grams = sliced.WeightGrams(MeshVolume.Presets[material].Density);
+        var hours = slice is { } exact ? exact.TimeHours.ToString("0.###", CultureInfo.InvariantCulture) : quick is { } q ? (q.TimeSeconds / 3600).ToString("0.###", CultureInfo.InvariantCulture) : "";
         Nav.NavigateTo($"estimations?modele={Uri.EscapeDataString(path)}&poids={grams.ToString("0.#", CultureInfo.InvariantCulture)}&heures={hours}");
     }
 
     public async ValueTask DisposeAsync()
     {
         Desktop.FilesDropped -= OnDropped;
-        assessCancel?.Cancel(); wallCancel?.Cancel();
+        assessCancel?.Cancel(); wallCancel?.Cancel(); sliceCancel?.Cancel(); sliceDelay?.Cancel();
         if (packet is not null) WebResources.Remove(packet);
         self?.Dispose();
         if (viewer is null) return;
