@@ -153,6 +153,21 @@
                             }
                             @if (picks.Count % 2 == 1) { <p class="faint">Cliquez le second point.</p> }
                             <button class="btn small" disabled="@(picks.Count == 0)" @onclick="ClearMeasures">Effacer les mesures</button>
+                            <h3 class="settings-group">Comparer deux versions</h3>
+                            @if (second is null)
+                            {
+                                <button class="btn small" @onclick="Compare">Comparer avec une autre version…</button>
+                            }
+                            else
+                            {
+                                <p class="faint">En orange : @Path.GetFileName(secondPath)</p>
+                                <label class="check"><input type="checkbox" checked="@alignCentres" @onchange="async e => { alignCentres = e.Value is true; await ShowSecond(); }" /> Aligner les centres</label>
+                                @foreach (var row in comparison)
+                                {
+                                    <div class="value-row"><span>@row.Label</span><span class="faint">@row.First → @row.Second</span><strong>@row.Difference</strong></div>
+                                }
+                                <button class="btn small" @onclick="RemoveComparison">Retirer la comparaison</button>
+                            }
                             <h3 class="settings-group">Plan de coupe</h3>
                             <div class="segmented">
                                 @foreach (var (axis, label) in new[] { (-1, "Aucun"), (0, "X"), (1, "Y"), (2, "Z") })
@@ -277,6 +292,7 @@
             unit = ModelUnits.ByKey(saved) ?? ModelUnits.Default;
             orientation.Reset();
             picks.Clear(); cutAxis = -1; measuring = false; wallSummary = wallDetail = null;
+            if (second is not null) await RemoveComparison();
             await Send();
             await viewer!.InvokeVoidAsync("measure", canvas, null);
         }
@@ -297,6 +313,7 @@
         packet = WebResources.Add(new WebResource(MeshPacket.Write(mesh), "application/octet-stream"));
         await viewer!.InvokeAsync<int>("show", canvas, packet);
         await Look();
+        if (second is not null) await ShowSecond();
         picks.Clear(); cutAxis = -1;
         measures = null;
         var shown = mesh;
@@ -390,6 +407,47 @@
         var at = await viewer!.InvokeAsync<double?>("clip", canvas, cutAxis, cutShare, cutFlip);
         cutText = at is { } v ? (v * unit.MmPerUnit).ToString("0.#", French) + " mm depuis le bord" : null;
         StateHasChanged();
+    }
+
+    // ───── Two versions ─────
+
+    private MeshModel? second;
+    private string? secondPath, secondPacket;
+    private bool alignCentres = true;
+    private IReadOnlyList<ComparisonRow> comparison = [];
+
+    private async Task Compare()
+    {
+        if (mesh is not { } first || await Desktop.PickFile("Choisir l’autre version du modèle", "Modèles 3D|*.stl;*.obj;*.3mf") is not { } other) return;
+        try
+        {
+            var (loadedSecond, firstMeasures, secondMeasures) = await Task.Run(() =>
+            {
+                var model = MeshLoader.Load(other);
+                return (model, MeshVolume.Compute(first), MeshVolume.Compute(model));
+            });
+            (second, secondPath) = (loadedSecond, other);
+            comparison = MeshComparison.Compare(first, loadedSecond, firstMeasures, secondMeasures, unit.MmPerUnit);
+            await ShowSecond();
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or OperationCanceledException)
+        { Notifications.Notify("Impossible de comparer avec " + Path.GetFileName(other), error: true, detail: e.Message); }
+    }
+
+    private async Task ShowSecond()
+    {
+        if (second is null || mesh is null) return;
+        if (secondPacket is not null) WebResources.Remove(secondPacket);
+        secondPacket = WebResources.Add(new WebResource(MeshPacket.Write(second), "application/octet-stream"));
+        var shift = alignCentres ? MeshComparison.CentreOffset(mesh, second) : Vector3.Zero;
+        await viewer!.InvokeVoidAsync("compare", canvas, secondPacket, shift.X, shift.Y, shift.Z);
+    }
+
+    private async Task RemoveComparison()
+    {
+        second = null; secondPath = null; comparison = [];
+        if (secondPacket is not null) { WebResources.Remove(secondPacket); secondPacket = null; }
+        await viewer!.InvokeVoidAsync("compare", canvas, null, 0, 0, 0);
     }
 
     // ───── Walls ─────

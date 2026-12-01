@@ -193,3 +193,20 @@ export function frame(canvas) {
     state.controls.target.copy(target);
     state.camera.position.copy(target).add(new THREE.Vector3(1, -1.4, 0.9).normalize().multiplyScalar(radius * 3.2));
 }
+
+/// A second version of the model over the first, orange and see-through; shift moves it (centres aligned); null url removes it.
+export async function compare(canvas, url, dx, dy, dz) {
+    const state = viewers.get(canvas);
+    if (!state) return;
+    if (state.second) { state.scene.remove(state.second); state.second.geometry.dispose(); state.second.material.dispose(); state.second = null; }
+    if (!url) return;
+    const data = await (await fetch(url)).arrayBuffer();
+    const head = new DataView(data, 0, 8);
+    const vertices = head.getInt32(0, true), indices = head.getInt32(4, true);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(data, 8, vertices * 3), 3));
+    geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(data, 8 + vertices * 12, indices), 1));
+    geometry.translate(state.offset.x + dx, state.offset.y + dy, state.offset.z + dz);
+    state.second = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xff8a3d, roughness: 0.6, transparent: true, opacity: 0.45, depthWrite: false, flatShading: true, side: THREE.DoubleSide }));
+    state.scene.add(state.second);
+}

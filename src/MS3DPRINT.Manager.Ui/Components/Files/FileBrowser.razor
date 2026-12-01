@@ -115,7 +115,14 @@
                         </td>
                         <td>
                             <button class="row-link plain file-name" @onclick="e => Activate(entry, e)">
-                                <span class="file-icon"><Icon Name="@(entry.IsDirectory ? "folder" : "file")" Size="16" /></span>
+                                @if (!entry.IsDirectory && MS3DPRINT.Manager.Core.Files.ThreeDFileSupport.IsPreviewable(entry.FullPath))
+                                {
+                                    <img class="file-thumb" loading="lazy" alt="" src="@($"{Thumbnails}?p={Uri.EscapeDataString(entry.FullPath)}")" />
+                                }
+                                else
+                                {
+                                    <span class="file-icon"><Icon Name="@(entry.IsDirectory ? "folder" : "file")" Size="16" /></span>
+                                }
                                 <span class="file-texts">
                                     <strong>@entry.Name</strong>
                                     @if (!entry.IsDirectory)
@@ -228,6 +235,16 @@
     private TaskCompletionSource<IReadOnlyList<ImportForms.Copy>>? sourcesChoice;
 
     protected override void OnInitialized() => Desktop.FilesDropped += OnDropped;
+
+    private string? thumbnails;
+
+    /// <summary>The address of the thumbnails of this list: only a 3D file of this workspace is drawn.</summary>
+    private string Thumbnails => thumbnails ??= WebResources.Add(async query =>
+    {
+        var path = System.Web.HttpUtility.ParseQueryString(query)["p"] ?? "";
+        if (path.Length == 0 || !MS3DPRINT.Manager.Core.Workspace.WorkspaceEntityPaths.IsInside(Root, path)) return null;
+        return await MS3DPRINT.Manager.Desktop.Viewer.ModelThumbnailFiles.GetAsync(path) is { } png ? new WebResource(png, "image/png") : null;
+    });
 
     protected override async Task OnParametersSetAsync()
     {
@@ -536,6 +553,7 @@
 
     public void Dispose()
     {
+        if (thumbnails is not null) WebResources.Remove(thumbnails);
         Desktop.FilesDropped -= OnDropped;
         reading?.Cancel();
         names?.TrySetResult(null);

@@ -1,5 +1,20 @@
 # Journal des modifications
 
+## Version 1.5.0 — 1er décembre 2026
+
+- Nouvelle interface, plus claire et plus rapide, sur toutes les pages. Vos données, réglages, connexions d’imprimantes et préférences sont repris tels quels.
+- Recettes, Achats et Documents : livre des recettes, registre des achats avec lecture des factures et tickets, pointage, échéanciers, exports et saisies du téléphone.
+- Modèles 3D : recherche sur plusieurs sites à la fois dans une fenêtre à onglets ; les fichiers téléchargés sont proposés pour le slicer ou un projet.
+- Visionneuse 3D : dimensions, estimation du poids et de la durée, faisabilité, mesures, plan de coupe, comparaison de deux versions et analyse des parois.
+- Rendu produit : l’aperçu Blender suit la souris ; rendu final rangé dans le dossier du projet.
+- Atelier en ligne MS3DForge : connexion, synchronisation des fiches et des tâches, assistant de synchronisation de l’atelier.
+- Recherche globale (Ctrl K), page précédente et suivante, miniatures des modèles 3D dans les listes de fichiers.
+- La fenêtre retrouve sa taille et sa place ; la croix réduit dans la zone de notification ou quitte, selon votre choix.
+
+## Version 1.4.5 — 1er décembre 2026
+
+- Première version de la nouvelle interface, publiée pour essai.
+
 ## Version 1.0.54 — 30 novembre 2026
 
 - Surveillance : la vidéo des H2S, H2D, X1 et X2 ne reste plus figée ; sans image pendant 15 secondes, elle se relance d’elle-même.
