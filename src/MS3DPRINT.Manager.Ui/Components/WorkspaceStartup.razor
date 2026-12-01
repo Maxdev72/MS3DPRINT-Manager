@@ -1,0 +1,95 @@
+@using MS3DPRINT.Manager.Core.Storage
+@inject IDesktop Desktop
+@inject NavigationManager Nav
+
+@*
+    Start-up (WorkspaceSetupWindow, WorkspaceUnavailableWindow): the first launch asks where to keep clients and projects, offering
+    the synchronised folders found on the computer; a usual folder that is out of reach can be retried or replaced.
+*@
+@if (setup)
+{
+    <Drawer Open="true" OnClose="() => { }" Title="Où ranger vos clients et projets ?"
+            Description="Un dossier ordinaire sur cet ordinateur. Si vous choisissez un dossier synchronisé par Nextcloud, Google Drive ou Dropbox, leur application s’occupe de la synchronisation. Vous pourrez changer dans les Paramètres.">
+        <ChildContent>
+            @for (var i = 0; i < choices.Count; i++)
+            {
+                var index = i;
+                <label class="check phone-row"><input type="radio" name="workspace" checked="@(chosen == index)" @onchange="() => chosen = index" />
+                    <span><strong>@choices[i].Title</strong><br /><span class="faint">@choices[i].Detail</span></span></label>
+            }
+            @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+        </ChildContent>
+        <Footer><button class="btn primary" @onclick="Start">Commencer</button></Footer>
+    </Drawer>
+}
+else if (unavailable)
+{
+    <Drawer Open="true" OnClose="() => { }" Title="Retrouver votre espace de travail"
+            Description="Votre dossier habituel est indisponible. Aucun autre atelier n’a été sélectionné et vos documents sont conservés.">
+        <ChildContent>
+            <p class="path-field">@root</p>
+            <p class="muted">Reconnectez le disque ou attendez la synchronisation, puis réessayez.</p>
+            @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="Desktop.Quit">Fermer le logiciel</button>
+            @if (!WorkspaceLocation.IsFixedByEnvironment) { <button class="btn" @onclick="ChooseOther">Choisir un autre dossier</button> }
+            <button class="btn primary" @onclick="Retry">Réessayer</button>
+        </Footer>
+    </Drawer>
+}
+
+@code {
+    private sealed record Choice(string Title, string Detail, string? Root);
+
+    private bool setup, unavailable;
+    private string root = "";
+    private string? error;
+    private int chosen;
+    private List<Choice> choices = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var location = new WorkspaceLocation();
+        root = location.Resolve();
+        if (location.NeedsSetup)
+        {
+            var detected = await Task.Run(() => SyncFolderDetector.ForThisComputer().Detect());
+            var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), SyncFolderDetector.WorkspaceFolderName);
+            choices = [.. detected.Select(f => new Choice(StorageProviderCatalog.Name(f.Kind) + " · synchronisé", SyncFolderDetector.WorkspaceIn(f), SyncFolderDetector.WorkspaceIn(f))),
+                new Choice("Dossier local", local, local), new Choice("Un autre dossier…", "Vous choisirez l’emplacement.", null)];
+            setup = true;
+        }
+        else unavailable = !Directory.Exists(root);
+    }
+
+    /// <summary>The folder becomes the workspace: created with the base folders, remembered, and every page reads it.</summary>
+    private async Task Start()
+    {
+        error = null;
+        var target = choices[chosen].Root ?? await Desktop.PickFolder("Choisir l’espace de travail");
+        if (target is null) return;
+        try
+        {
+            var full = Path.GetFullPath(target);
+            await Task.Run(() => { Directory.CreateDirectory(full); new FolderTreeService().EnsureMainStructure(full); });
+            new WorkspaceLocation().Save(full);
+            Nav.NavigateTo("", forceLoad: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { error = e.Message; }
+    }
+
+    private void Retry()
+    {
+        if (Directory.Exists(root)) Nav.NavigateTo(Nav.Uri, forceLoad: true);
+        else error = "Le dossier reste inaccessible. Vérifiez votre disque, votre réseau ou la synchronisation, puis réessayez.";
+    }
+
+    private async Task ChooseOther()
+    {
+        if (await Desktop.PickFolder("Retrouver l’espace de travail") is not { } chosenFolder) return;
+        if (!Directory.Exists(chosenFolder)) { error = "Ce dossier n’est pas accessible."; return; }
+        try { new WorkspaceLocation().Save(chosenFolder); Nav.NavigateTo("", forceLoad: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { error = e.Message; }
+    }
+}
