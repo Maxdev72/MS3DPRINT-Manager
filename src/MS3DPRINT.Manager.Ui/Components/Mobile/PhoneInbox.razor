@@ -1,0 +1,67 @@
+@using MS3DPRINT.Manager.Core.Mobile
+@using MS3DPRINT.Manager.Core.Revenues
+
+@*
+    What the phone sent and is waiting in the exchange folder (MobileInboxWindow, MobileRevenueInboxWindow). Everything is ticked;
+    the user checks and imports: each line enters the register or the book with its photo as supporting document.
+*@
+<Drawer Open="true" OnClose="() => OnDone.InvokeAsync(null)" Title="Saisies du téléphone" Description="@Intro">
+    <ChildContent>
+        @foreach (var row in rows)
+        {
+            <label class="check phone-row">
+                <input type="checkbox" @bind="row.Selected" />
+                <span><strong>@row.Title</strong><br /><span class="faint">@row.Detail</span></span>
+            </label>
+        }
+        @if (Problems.Count > 0)
+        {
+            <p class="faint pre">Fichiers non importables pour l’instant :@("\n" + string.Join("\n", Problems))</p>
+        }
+        @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="() => OnDone.InvokeAsync(null)">Annuler</button>
+        <button class="btn primary" @onclick="Import">Importer la sélection</button>
+    </Footer>
+</Drawer>
+
+@code {
+    private sealed class Row { public required object Item; public required string Title; public required string Detail; public bool Selected = true; }
+
+    [Parameter] public IReadOnlyList<MobileInboxItem>? Purchases { get; set; }
+    [Parameter] public IReadOnlyList<MobileRevenueItem>? Revenues { get; set; }
+    [Parameter] public IReadOnlyList<string> Problems { get; set; } = [];
+    /// <summary>The chosen items (MobileInboxItem or MobileRevenueItem), or null when cancelled.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<object>?> OnDone { get; set; }
+
+    private List<Row> rows = [];
+    private string? error;
+
+    private string Intro => Purchases is { } p
+        ? $"{p.Count} achat{(p.Count > 1 ? "s" : "")} noté{(p.Count > 1 ? "s" : "")} sur le téléphone. Vérifiez puis importez : chaque ligne entre dans le registre des achats avec sa photo comme justificatif."
+        : $"{rows.Count} recette{(rows.Count > 1 ? "s" : "")} notée{(rows.Count > 1 ? "s" : "")} sur le téléphone. Vérifiez puis importez : chaque ligne entre dans le livre des recettes avec sa photo comme justificatif.";
+
+    protected override void OnInitialized()
+    {
+        if (Purchases is { } purchases)
+            rows = purchases.Select(i => new Row
+            {
+                Item = i, Title = $"{i.Purchase.PurchasedOn:dd/MM/yyyy} · {i.Purchase.Supplier} · {RevenueExporter.Money(i.Purchase.Amount)}",
+                Detail = $"{i.Purchase.Label} · {i.Purchase.PaymentMethod}" + (string.IsNullOrWhiteSpace(i.Purchase.ProjectRef) ? "" : $" · projet {i.Purchase.ProjectRef}") + (i.PhotoPath is null ? " · sans photo" : " · photo jointe")
+            }).ToList();
+        else if (Revenues is { } revenues)
+            rows = revenues.Select(i => new Row
+            {
+                Item = i, Title = $"{i.Revenue.ReceivedOn:dd/MM/yyyy} · {i.Revenue.Label} · {RevenueExporter.Money(i.Revenue.Amount)}",
+                Detail = $"{i.Revenue.ClientName ?? "Client non précisé"} · {RevenueExporter.NatureName(i.Revenue.Nature)} · {i.Revenue.PaymentMethod}" + (i.PhotoPath is null ? " · sans photo" : " · photo jointe")
+            }).ToList();
+    }
+
+    private async Task Import()
+    {
+        var chosen = rows.Where(r => r.Selected).Select(r => r.Item).ToArray();
+        if (chosen.Length == 0) { error = "Cochez au moins une saisie."; return; }
+        await OnDone.InvokeAsync(chosen);
+    }
+}

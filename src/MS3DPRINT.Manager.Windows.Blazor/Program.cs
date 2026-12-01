@@ -58,6 +58,8 @@ internal static class Program
         monitor.Announced += (title, body, error) => notifications.Notify(title + " : " + body, error);
         _ = monitor.RefreshAsync(new WorkspaceLocation().Resolve());
         app.Exit += (_, _) => monitor.Dispose();
+        // The picture of the workshop for the phone, published in the exchange folder.
+        services.GetRequiredService<MobilePublisher>().Start();
         new Thread(() => { while (wake.WaitOne()) desktop.ShowPage("surveillance"); }) { IsBackground = true, Name = "Surveillance link" }.Start();
         app.Run(new MainWindow(services, showSurveillance ? "/surveillance" : "/"));
     }

@@ -5,9 +5,12 @@
 @using MS3DPRINT.Manager.Core.Storage
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Ui.Components.Purchases
+@using MS3DPRINT.Manager.Ui.Components.Mobile
+@using MS3DPRINT.Manager.Core.Mobile
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
 @inject Notifications Notifications
+@inject MobilePublisher Mobile
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -32,6 +35,7 @@
                     @foreach (var y in years) { <option value="@y">@y</option> }
                 </select>
                 <button id="purchase-export" class="btn" @onclick="OpenExport">Exporter…</button>
+                <button class="btn" @onclick="Phone">Téléphone@(waiting > 0 ? $" ({waiting})" : "")</button>
                 <button class="btn primary" @onclick="() => Open(null)"><Icon Name="plus" Size="15" />Enregistrer un achat</button>
             }
             else
@@ -140,6 +144,10 @@
         </Footer>
     </Drawer>
 }
+@if (phone is { } scan)
+{
+    <PhoneInbox Purchases="scan.Items" Problems="scan.Errors" OnDone="PhoneDone" />
+}
 @if (plan is { } p)
 {
     <ExpensePlanForm Kind="p.Kind" Original="p.Original" Save_="SavePlan" OnDone="_ => plan = null" />
@@ -210,6 +218,7 @@
             years = result.Years.Append(DateTime.Today.Year).Append(selectedYear).Distinct().OrderByDescending(y => y).ToArray();
             register = result.Year; waiting = result.Waiting; suppliers = result.Suppliers;
             context = DocumentReadingHelper.Context(root, [], suppliers);
+            Mobile.Request();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
         { register = null; loadError = e.Message; }
@@ -336,6 +345,50 @@
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
         { Notifications.Notify("Export impossible : " + e.Message, error: true); }
+    }
+
+    // ───── Phone ─────
+
+    private MobileInboxScan? phone;
+
+    private async Task Phone()
+    {
+        try { phone = await Task.Run(() => MobileInbox.Scan(root)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Notifications.Notify("Lecture du dossier d’échange impossible : " + e.Message, error: true); return; }
+        if (phone.Items.Count > 0) return;
+        Notifications.Notify(phone.Errors.Count > 0 ? "Aucune saisie importable : " + phone.Errors[0] : $"Aucune saisie du téléphone en attente. Dossier d’échange : « {MobileExchange.FolderName} » dans l’espace de travail.");
+        phone = null;
+    }
+
+    /// <summary>Imports the purchases noted on the phone. A file already imported (same id) is only filed away.</summary>
+    private async Task PhoneDone(IReadOnlyList<object>? chosen)
+    {
+        phone = null;
+        if (chosen is null) return;
+        var items = chosen.Cast<MobileInboxItem>().ToArray();
+        var imported = 0; var already = 0; var failures = new List<string>();
+        await Task.Run(() =>
+        {
+            var journal = new PurchaseJournal(root);
+            var known = journal.Years().SelectMany(y => journal.Load(y).Lines).Select(l => l.Entry.Id).ToHashSet();
+            foreach (var item in items)
+            {
+                try
+                {
+                    if (known.Contains(item.Purchase.Id)) { already++; MobileInbox.MarkProcessed(root, item); continue; }
+                    var stored = item.PhotoPath is null ? null : RevenueInvoiceArchive.StorePurchase(root, item.PhotoPath, item.Purchase.Supplier, item.Purchase.PurchasedOn.Year);
+                    journal.Append(MobileExchange.ToEntry(item.Purchase, stored));
+                    MobileInbox.MarkProcessed(root, item);
+                    imported++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+                { failures.Add($"{item.Purchase.Supplier} : {e.Message}"); }
+            }
+        });
+        if (items.Length > 0) year = items.Max(i => i.Purchase.PurchasedOn.Year);
+        await LoadAsync();
+        Mobile.Request(force: true);
+        Notifications.Notify($"{imported} achat{(imported > 1 ? "s" : "")} importé{(imported > 1 ? "s" : "")}" + (already > 0 ? $", {already} déjà présent{(already > 1 ? "s" : "")}" : "") + (failures.Count > 0 ? $", {failures.Count} en échec : {failures[0]}" : "."), error: failures.Count > 0);
     }
 
     // ───── Schedules ─────
