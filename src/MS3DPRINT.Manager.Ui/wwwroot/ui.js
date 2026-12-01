@@ -72,3 +72,12 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     window.ms3d.fullscreen(board);
 });
+
+// Ctrl+K reaches the global search from anywhere, even from a field.
+document.addEventListener("keydown", e => {
+    if (!e.ctrlKey || e.key.toLowerCase() !== "k" || document.querySelector("dialog[open]")) return;
+    const box = document.querySelector('[data-key="ctrl+k"]');
+    if (!box) return;
+    e.preventDefault();
+    box.focus(); box.select?.();
+});

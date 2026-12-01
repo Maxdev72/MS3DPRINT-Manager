@@ -73,7 +73,59 @@ internal sealed class WpfDesktop : IDesktop
         });
     }
 
-    public void Quit() => Application.Current.MainWindow?.Close();
+    /// <summary>True once the user asked to quit: the main window then really closes.</summary>
+    public bool Quitting { get; private set; }
+
+    public event Action? CloseRequested;
+    public void RaiseCloseRequested() => CloseRequested?.Invoke();
+
+    private System.Windows.Forms.NotifyIcon? _tray;
+    private static readonly WindowPlacementFile MainPlacement = new("window.json");
+
+    public void Quit()
+    {
+        Quitting = true;
+        if (_tray is not null) _tray.Visible = false;
+        Application.Current.MainWindow?.Close();
+    }
+
+    public void CloseWith(bool quit)
+    {
+        MainPlacement.CloseAction = quit ? "quit" : "tray";
+        if (quit) Quit(); else MinimizeToTray(Application.Current.MainWindow);
+    }
+
+    public void ResetCloseChoice() => MainPlacement.CloseAction = null;
+
+    /// <summary>Hides the window behind an icon of the notification area (bottom right of the taskbar).</summary>
+    public void MinimizeToTray(Window window)
+    {
+        if (_tray is null)
+        {
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            menu.Items.Add("Ouvrir MS3DPRINT Manager", null, (_, _) => RestoreFromTray());
+            menu.Items.Add("Fenêtre de surveillance", null, (_, _) => OpenWindow("fenetre/surveillance", "Surveillance · MS3DPRINT Manager"));
+            menu.Items.Add("Quitter", null, (_, _) => { RestoreFromTray(); Quit(); });
+            var icon = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app-icon.ico");
+            _tray = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = File.Exists(icon) ? new System.Drawing.Icon(icon) : System.Drawing.SystemIcons.Application,
+                Text = "MS3DPRINT Manager", ContextMenuStrip = menu
+            };
+            _tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) RestoreFromTray(); };
+        }
+        _tray.Visible = true;
+        window.Hide();
+    }
+
+    private void RestoreFromTray()
+    {
+        if (_tray is not null) _tray.Visible = false;
+        var main = Application.Current.MainWindow;
+        main.Show();
+        if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
+        main.Activate();
+    }
 
     public void Dropped(string zone, IReadOnlyList<string> paths) => FilesDropped?.Invoke(zone, paths);
 

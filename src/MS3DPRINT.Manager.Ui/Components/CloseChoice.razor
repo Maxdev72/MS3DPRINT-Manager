@@ -1,0 +1,27 @@
+@inject IDesktop Desktop
+@implements IDisposable
+
+@* The first close (ConfirmCloseWindow): reduce to the notification area or quit; the choice is kept, Paramètres can ask again. *@
+@if (asking)
+{
+    <Drawer Open="true" OnClose="() => asking = false" Title="Fermer MS3DPRINT Manager ?"
+            Description="Quitter arrête le logiciel et la synchronisation. Réduire le garde ouvert dans la zone de notification de la barre des tâches. Ce choix est mémorisé ; vous pourrez le changer dans Paramètres → Application.">
+        <Footer>
+            <button class="btn" @onclick="() => asking = false" autofocus>Annuler</button>
+            <button class="btn" @onclick="() => Choose(true)">Quitter</button>
+            <button class="btn primary" @onclick="() => Choose(false)">Réduire dans la zone de notification</button>
+        </Footer>
+    </Drawer>
+}
+
+@code {
+    private bool asking;
+
+    protected override void OnInitialized() => Desktop.CloseRequested += OnClose;
+
+    private void OnClose() => _ = InvokeAsync(() => { asking = true; StateHasChanged(); });
+
+    private void Choose(bool quit) { asking = false; Desktop.CloseWith(quit); }
+
+    public void Dispose() => Desktop.CloseRequested -= OnClose;
+}

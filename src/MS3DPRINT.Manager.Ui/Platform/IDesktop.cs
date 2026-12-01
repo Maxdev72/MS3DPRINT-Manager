@@ -47,6 +47,15 @@ public interface IDesktop
     /// <summary>The downloaded files are no longer on show: the buffer may clean them up later.</summary>
     void ReleaseDownloads(IReadOnlyList<string> paths);
 
+    /// <summary>The close button was used and no choice is remembered yet: the page asks « Réduire » or « Quitter ».</summary>
+    event Action? CloseRequested;
+
+    /// <summary>Remembers the choice, then quits or reduces to the notification area.</summary>
+    void CloseWith(bool quit);
+
+    /// <summary>Settings → Application: the next close asks again.</summary>
+    void ResetCloseChoice();
+
     /// <summary>Closes the application normally, as with the window's cross.</summary>
     void Quit();
 }

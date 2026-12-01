@@ -201,6 +201,7 @@
                         <button class="btn" @onclick="UpdateService.RequestCheck"><Icon Name="refresh" Size="15" />Rechercher une mise à jour</button>
                         <button class="btn" @onclick="() => reading = Reading.Changelog"><Icon Name="file" Size="15" />Journal des modifications</button>
                         <button class="btn" @onclick="() => reading = Reading.Licences"><Icon Name="help" Size="15" />Identité visuelle et licences</button>
+                        <button class="btn" @onclick="AskCloseAgain">Redemander à la fermeture : réduire ou quitter</button>
                     </div>
                     <p class="faint">Le logiciel recherche aussi une mise à jour au démarrage, puis régulièrement. Il demande toujours avant d’installer.</p>
                 </section>
@@ -540,6 +541,8 @@
     }
 
     // ───── Application ─────
+
+    private void AskCloseAgain() { Desktop.ResetCloseChoice(); Notifications.Notify("Le logiciel redemandera quoi faire à la fermeture."); }
 
     private void ChangePerformance(ChangeEventArgs e)
     {

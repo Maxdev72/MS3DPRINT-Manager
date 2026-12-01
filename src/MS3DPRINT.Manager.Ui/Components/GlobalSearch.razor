@@ -1,0 +1,109 @@
+@using MS3DPRINT.Manager.Core.Search
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@inject NavigationManager Nav
+@inject FileOpener Opener
+@implements IDisposable
+
+@*
+    Global search (MainWindow.Search.cs), Ctrl K: pages of the application, clients, projects and files of the workspace, as you
+    type. Up and down to choose, Entrée to open, Échap to close.
+*@
+<div class="global-search">
+    <label class="search">
+        <Icon Name="search" Size="15" />
+        <span class="sr-only">Rechercher</span>
+        <input type="search" placeholder="Rechercher ou lancer une action" data-key="ctrl+k" role="combobox" aria-expanded="@open.ToString().ToLowerInvariant()" aria-controls="search-results"
+               value="@query" @oninput="Changed" @onkeydown="Key" @onfocus="Focused" @onblur="Blur" />
+        <kbd>Ctrl K</kbd>
+    </label>
+    @if (open)
+    {
+        <div id="search-results" class="search-results" role="listbox">
+            @if (busy && results.Count == 0) { <p class="faint">Recherche…</p> }
+            else if (results.Count == 0) { <p class="faint">Aucun résultat pour « @query.Trim() ».</p> }
+            @for (var i = 0; i < results.Count; i++)
+            {
+                var index = i;
+                var r = results[i];
+                <button role="option" aria-selected="@((index == selected).ToString().ToLowerInvariant())" class="search-row @(index == selected ? "on" : "")" @onmousedown="() => Go(r)">
+                    <Icon Name="@r.Icon" Size="15" />
+                    <span class="search-texts"><strong>@r.Title</strong><span class="faint">@r.Detail</span></span>
+                    <span class="badge">@r.Kind</span>
+                </button>
+            }
+            @if (more) { <p class="faint">D’autres résultats existent : précisez la recherche.</p> }
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record Result(string Kind, string Icon, string Title, string Detail, string? Route, string? File);
+
+    private string query = "";
+    private bool open, busy, more;
+    private int selected;
+    private List<Result> results = [];
+    private CancellationTokenSource? search;
+
+    private void Focused() => open = query.Trim().Length > 0;
+
+    private async Task Changed(ChangeEventArgs e)
+    {
+        query = e.Value as string ?? "";
+        search?.Cancel();
+        var text = query.Trim();
+        open = text.Length > 0; selected = 0;
+        if (text.Length == 0) { results = []; return; }
+        var cancel = search = new CancellationTokenSource();
+        // Pages first: « lancer une action » means going where it is done.
+        var pages = Navigation.Groups.SelectMany(g => g).Concat(Navigation.Footer)
+            .Where(entry => Contains(entry.Label, text)).Select(entry => new Result("Page", entry.Icon, entry.Label, "Ouvrir la page", entry.Route, null)).ToList();
+        results = pages; busy = true;
+        try
+        {
+            await Task.Delay(200, cancel.Token);
+            var root = new WorkspaceLocation().Resolve();
+            var found = await Task.Run(() => new WorkspaceSearchReader().Search(root, text, cancel.Token), cancel.Token);
+            if (cancel.IsCancellationRequested) return;
+            more = found.Count > 40;
+            results = [.. pages, .. found.Take(40).Select(ToResult)];
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { more = false; }
+        finally { if (ReferenceEquals(search, cancel)) busy = false; }
+    }
+
+    private static Result ToResult(GlobalSearchResult r) => r.Kind switch
+    {
+        GlobalSearchResultKind.Project => new Result("Projet", "folder", r.Project?.Title() ?? r.Title, r.Project is { } p ? $"{p.Reference} · {p.ClientTitle()}" : r.Detail, "projets?fiche=" + Uri.EscapeDataString(r.Path), null),
+        GlobalSearchResultKind.Client => new Result("Client", "users", r.Client?.Title() ?? r.Title, r.Detail, "clients?fiche=" + Uri.EscapeDataString(r.Path), null),
+        _ => new Result("Fichier", "file", r.Title, r.Detail, null, r.Path)
+    };
+
+    private static bool Contains(string text, string query) =>
+        System.Globalization.CultureInfo.GetCultureInfo("fr-FR").CompareInfo.IndexOf(text, query, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+
+    private async Task Key(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown": selected = Math.Min(results.Count - 1, selected + 1); break;
+            case "ArrowUp": selected = Math.Max(0, selected - 1); break;
+            case "Escape": open = false; break;
+            case "Enter" when results.Count > 0: await Go(results[Math.Clamp(selected, 0, results.Count - 1)]); break;
+        }
+    }
+
+    private async Task Blur() { await Task.Delay(150); open = false; }
+
+    private async Task Go(Result result)
+    {
+        open = false;
+        if (result.Route is { } route) Nav.NavigateTo(route);
+        else if (result.File is { } file) await Opener.Open(file);
+    }
+
+    public void Dispose() => search?.Cancel();
+}

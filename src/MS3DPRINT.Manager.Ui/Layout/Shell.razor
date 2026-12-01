@@ -32,6 +32,7 @@ else
         }
         <div class="nav-group nav-footer">
             <UpdateWatcher />
+            <CloseChoice />
             <MS3DPRINT.Manager.Ui.Components.Models.DownloadsPanel />
             @foreach (var entry in Navigation.Footer)
             {
@@ -43,12 +44,9 @@ else
     <main class="panel">
         <div class="topbar">
             <span class="crumb">@CurrentLabel</span>
-            <label class="search">
-                <Icon Name="search" Size="15" />
-                <span class="sr-only">Rechercher</span>
-                <input type="search" placeholder="Rechercher ou lancer une action" />
-                <kbd>Ctrl K</kbd>
-            </label>
+            <button class="ibtn" title="Page précédente (Alt+←)" aria-label="Page précédente" @onclick="Back"><Icon Name="back" Size="16" /></button>
+            <button class="ibtn" title="Page suivante (Alt+→)" aria-label="Page suivante" @onclick="Forward"><Icon Name="arrow" Size="16" /></button>
+            <GlobalSearch />
             <div class="topbar-actions">
                 <button class="ibtn" @onclick="ToggleTheme" aria-label="@(dark ? "Passer au thème clair" : "Passer au thème sombre")"><Icon Name="@(dark ? "sun" : "moon")" /></button>
                 <button class="ibtn badge-host" aria-label="Notifications · @Notifications.Unread non lue(s)" title="Notifications · @Notifications.Unread non lue(s)" @onclick="() => OpenCenter(null)">
@@ -73,6 +71,10 @@ else
 @code {
     private bool dark => Preferences.Dark;
     private bool Separate => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("fenetre/", StringComparison.Ordinal);
+
+    [Inject] private IJSRuntime Js { get; set; } = default!;
+    private async Task Back() => await Js.InvokeVoidAsync("history.back");
+    private async Task Forward() => await Js.InvokeVoidAsync("history.forward");
 
     private string CurrentLabel => Navigation.Find(Nav.ToBaseRelativePath(Nav.Uri))?.Label ?? "";
 

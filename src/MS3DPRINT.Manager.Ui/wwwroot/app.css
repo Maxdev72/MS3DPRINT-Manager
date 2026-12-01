@@ -473,3 +473,12 @@ td.actions-col.nowrap { white-space: nowrap; } td.actions-col.nowrap .ibtn { dis
 .site-chip { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-size: 13px; }
 .site-chip.on { border-color: var(--accent); }
 .site-chip input { accent-color: var(--accent); margin-top: 3px; }
+
+.global-search { position: relative; flex: 0 1 460px; }
+.global-search .search { width: 100%; }
+.search-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 50; max-height: 60vh; overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+.search-results .faint { padding: 8px 10px; margin: 0; }
+.search-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.search-row.on, .search-row:hover { background: var(--raised); }
+.search-texts { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.search-texts .faint { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

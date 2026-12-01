@@ -47,6 +47,20 @@ internal sealed class MainWindow : Window
         };
         Content = view;
 
+        // Size and place kept between launches, in the files of the current version.
+        var placement = startPath == "/" ? new WindowPlacementFile("window.json") : startPath.Contains("surveillance") ? new WindowPlacementFile("surveillance-window.json") : null;
+        placement?.Restore(this);
+        Closing += (_, e) =>
+        {
+            if (startPath == "/" && !_desktop.Quitting)
+            {
+                // The close button reduces to the notification area or quits, as the user chose; the first time it asks.
+                var action = placement!.CloseAction;
+                if (action == "tray") { e.Cancel = true; _desktop.MinimizeToTray(this); return; }
+                if (action is null) { e.Cancel = true; _desktop.RaiseCloseRequested(); return; }
+            }
+            placement?.Save(this);
+        };
         SourceInitialized += (_, _) => UseDarkTitleBar(new WindowInteropHelper(this).Handle);
         if (startPath == "/") Activated += (_, _) => _desktop.RaiseActivated();
     }
