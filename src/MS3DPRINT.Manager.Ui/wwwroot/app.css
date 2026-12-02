@@ -594,3 +594,20 @@ input, textarea { caret-color: var(--accent); }
 /* A repeated row action (Restaurer): quiet outline until the row is pointed at. */
 .btn.quiet-btn { border-color: transparent; background: transparent; color: var(--muted); }
 tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line); color: var(--text); background: var(--panel); }
+/* Online workshop state: a quiet pill in the top bar, beside the theme and notifications. */
+.server-bar { display: flex; align-items: center; gap: 8px; height: 30px; margin-right: 8px; padding: 0 3px 0 12px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 12.5px; white-space: nowrap; min-width: 0; }
+.server-bar > .icon { color: var(--ok); flex: none; }
+.server-bar > span { overflow: hidden; text-overflow: ellipsis; }
+.server-bar .warn { color: var(--warn); max-width: 280px; }
+.server-bar .btn.small { height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; }
+.topbar-actions { align-items: center; min-width: 0; }
+.server-bar { flex: none; }
+.server-bar > span { max-width: 240px; }
+.search { min-width: 160px; }
+/* Narrow window: the pill keeps its icon and action, the full state stays in its tooltip. */
+@media (max-width: 1500px) { .server-bar > span:not(.warn) { display: none; } .server-bar { padding-left: 9px; } }
+/* The search gives way first: the right-hand actions never slide under it. */
+.global-search { min-width: 180px; }
+.topbar-actions { flex: 1 0 auto; }
+/* Every scrolling area (menu, tables, panels) gets the same thin, theme-coloured scrollbar. */
+.shell, .shell * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 16%, transparent) transparent; }

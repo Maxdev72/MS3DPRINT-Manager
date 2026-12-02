@@ -8,7 +8,7 @@
 .size-slider input { width: 180px; accent-color: var(--accent); }
 /* The four counters stay on one line and grow with the window: their text is sized from the strip width. */
 .stages-host { container-type: inline-size; }
-.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 1.6em; font-size: clamp(13px, 1.1cqi, 24px); }
+.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6em; font-size: clamp(13px, 1.1cqi, 24px); }
 .stage { position: relative; display: flex; flex-direction: column; gap: .4em; padding: 1.1em 1.3em; border-radius: 1em; background: var(--hover); overflow: hidden; }
 .stage::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--line); }
 .stage.info::before { background: var(--accent); }
@@ -95,3 +95,6 @@ button.pbadge { cursor: pointer; }
 .camera-full img { width: 100%; height: 100%; object-fit: contain; }
 .camera-caption { position: absolute; top: 24px; left: 24px; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.63); color: #fff; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .pcard:hover { transform: none; } }
+
+/* The four stages stay on one line and shrink with the width; two by two only when really narrow. */
+@container (max-width: 520px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -43,13 +43,13 @@ else
     </nav>
 
     <main class="panel">
-        <ServerBar />
         <div class="topbar">
             <span class="crumb">@CurrentLabel</span>
             <button class="ibtn" title="Page précédente (Alt+←)" aria-label="Page précédente" @onclick="Back"><Icon Name="back" Size="16" /></button>
             <button class="ibtn" title="Page suivante (Alt+→)" aria-label="Page suivante" @onclick="Forward"><Icon Name="arrow" Size="16" /></button>
             <GlobalSearch />
             <div class="topbar-actions">
+                <ServerBar />
                 <button class="ibtn" @onclick="ToggleTheme" aria-label="@(dark ? "Passer au thème clair" : "Passer au thème sombre")"><Icon Name="@(dark ? "sun" : "moon")" /></button>
                 <button class="ibtn badge-host" aria-label="Notifications · @Notifications.Unread non lue(s)" title="Notifications · @Notifications.Unread non lue(s)" @onclick="() => OpenCenter(null)">
                     <Icon Name="bell" />
