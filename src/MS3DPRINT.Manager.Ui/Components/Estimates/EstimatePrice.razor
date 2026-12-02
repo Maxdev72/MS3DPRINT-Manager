@@ -48,6 +48,7 @@
             </div>
             @for (var i = 0; i < amounts.Length; i++)
             {
+                if (amounts[i] == 0) continue;
                 <div class="price-line small"><span><i class="dot" style="background:@colors[i]"></i>@labels[i]</span><span>@Money(amounts[i])</span></div>
             }
         </div>
@@ -120,7 +121,7 @@
     else if (Result is not null && Inputs is not null)
     {
         <div class="recap">
-            <p class="faint">Moteur historique : aléas sur tous les coûts, majoration sur coût, forfait commercial.</p>
+            <p class="faint">Ancien mode de calcul : aléas sur tous les coûts, majoration sur coût, forfait commercial.</p>
             @if (Inputs.Quantity > 1) { @Line("Quantité", Inputs.Quantity + " pièces") }
             @foreach (var (label, value) in new[] { ("Matière", Inputs.MaterialCost), ("Machine", Inputs.MachineCost), ("Électricité", Inputs.ElectricityCost), ("Conception", Inputs.DesignCost),
                 ("Main-d’œuvre", Inputs.LaborCost), ("Post-traitement", Inputs.PostProcessingCost), ("Consommables", Inputs.ConsumablesCost), ("Emballage / expédition", Inputs.PackagingShippingCost), ("Autres coûts", Inputs.MiscCost) })

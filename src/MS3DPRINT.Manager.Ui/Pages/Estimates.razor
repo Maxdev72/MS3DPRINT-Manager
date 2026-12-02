@@ -597,13 +597,15 @@
     /// <summary>One line for the folded machine costs, so the values taken from the sheets stay readable without opening it.</summary>
     private string MachineSummary => string.Join(" · ", new[]
     {
-        Short(form.Rate) + " €/h", form.Kwh + " €/kWh",
+        Brief(form.Rate, "0.####") + " €/h", Brief(form.Kwh, "0.###") + " €/kWh",
         form.IsV2 && form.Power.Trim().Length > 0 ? form.Power + " W" : null,
-        form.IsV2 ? form.MaterialPrice + " €/kg" : null,
+        form.IsV2 ? Brief(form.MaterialPrice, "0.##") + " €/kg" : null,
     }.Where(t => t is not null));
 
     /// <summary>A rate shown with 4 decimals at most; the exact value is kept until the field is edited.</summary>
     private static string Short(string value) => EstimateForm.TryValue(value, out var amount) && Math.Round(amount, 4) != amount ? EstimateForm.Exact(Math.Round(amount, 4)) : value;
+
+    private static string Brief(string value, string format) => EstimateForm.TryValue(value, out var amount) ? amount.ToString(format, System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) : value;
 
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
 

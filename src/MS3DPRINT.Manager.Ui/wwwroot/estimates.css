@@ -72,3 +72,5 @@ div.step-head { justify-content: space-between; flex-wrap: wrap; }
 .estimate-form .field > .btn { align-self: flex-start; }
 .estimate-form .section-fold[open] > * + * { margin-top: 14px; }
 .estimate-form .section-fold[open] { padding-bottom: 8px; }
+.estimate-form > .state { margin-bottom: 28px; }
+.sub-block > .btn { align-self: flex-start; }
