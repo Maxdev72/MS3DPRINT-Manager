@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## Version 1.5.4 — 2 décembre 2026
+
+- Estimations : le devis se remplit en 4 étapes numérotées (la commande, fabrication, travail et frais, prix). Les coûts machine et matière repris des fiches sont repliés et résumés en une ligne ; les frais s’ajoutent seulement quand ils s’appliquent ; « À l’atelier / Chez un fournisseur » se choisit d’un clic ; la quantité n’est demandée qu’une fois.
+- Estimations : la colonne du prix montre le total, le résultat et la marge, sans doublons ; une erreur de saisie s’affiche sous le prix. Brouillons et devis enregistrés sont rangés dans « Mes devis ».
+- Notifications : alertes d’imprimante en orange avec « Voir sur Surveillance », messages répétés regroupés avec un compteur, filtres Non lues / Alertes / Erreurs, entrées classées par jour.
+- Surveillance : la taille des cartes ne se règle que dans la fenêtre séparée ; la fenêtre principale garde la taille standard.
+
 ## Version 1.5.3 — 2 décembre 2026
 
 - Atelier en ligne : l’état de la connexion s’affiche dans la barre du haut au lieu de se superposer au coin de la fenêtre.
