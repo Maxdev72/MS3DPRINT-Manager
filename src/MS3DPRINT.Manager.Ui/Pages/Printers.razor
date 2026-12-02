@@ -8,6 +8,7 @@
 @inject Dialogs Dialogs
 @inject Notifications Notifications
 @inject PrinterMonitor Monitor
+@implements IDisposable
 
 @* Printers page (MainWindow.Printers.cs): the machines, their hourly cost and power. *@
 <div class="page">
@@ -47,13 +48,14 @@
         else if (all.Count > 0)
         {
             <table class="table">
-                <thead><tr><th>Imprimante</th>@if (HasVolume) { <th>Volume</th> }<th>Coût horaire</th><th>Tarif</th><th>Puissance</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Imprimante</th><th>État</th>@if (HasVolume) { <th>Volume</th> }<th>Coût horaire</th><th>Tarif</th><th>Puissance</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                     @foreach (var printer in all.Skip(page * PageSize).Take(PageSize))
                     {
                         var id = "printer-" + printer.Id.ToString("N");
                         <tr>
                             <td><strong>@printer.DisplayName</strong>@if (!printer.IsActive) { <span class="badge">Inactive</span> }</td>
+                            <td>@State(printer)</td>
                             @if (HasVolume) { <td class="muted">@(string.IsNullOrWhiteSpace(printer.BuildVolume) ? "—" : printer.BuildVolume)</td> }
                             <td class="num">@PrinterCostCalculator.HourlyRate(printer).ToString("0.00") €/h</td>
                             <td class="muted">@(printer.UseManualHourlyRate || printer.PurchasePrice <= 0 ? "Saisi" : $"Amorti · {printer.PurchasePrice:0} €")</td>
@@ -108,8 +110,22 @@
     protected override async Task OnInitializedAsync()
     {
         root = new WorkspaceLocation().Resolve();
+        Monitor.Changed += OnMonitor;
         await LoadAsync();
     }
+
+    public void Dispose() => Monitor.Changed -= OnMonitor;
+    private void OnMonitor(WatchedPrinter? _) => InvokeAsync(StateHasChanged);
+
+    /// <summary>Read from the shared live link (read only): online printers lead to Surveillance.</summary>
+    private RenderFragment State(PrinterProfile printer) => __builder =>
+    {
+        var watched = Monitor.Printers.FirstOrDefault(w => w.Printer.Id == printer.Id);
+        if (watched is null) { <span class="faint" title="Aucune connexion locale renseignée dans la fiche">Non connectée</span> return; }
+        if (watched.Offline is { } why) { <span class="muted" title="@why">Hors ligne</span> return; }
+        if (watched.Status is null) { <span class="faint">Connexion…</span> return; }
+        <a class="lnk state-online" href="surveillance" title="Voir sur Surveillance"><span class="dot" aria-hidden="true"></span>En ligne</a>
+    };
 
     private async Task LoadAsync()
     {

@@ -36,7 +36,6 @@
                 </div>
                 <div class="row-actions">
                     <a class="btn primary" href="@($"estimations?projet={Uri.EscapeDataString(sheet.Reference)}")"><Icon Name="calc" Size="15" />Préparer une estimation</a>
-                    <a class="btn" href="@($"recettes?projet={Uri.EscapeDataString(sheet.Reference)}")"><Icon Name="trend" Size="15" />Enregistrer un encaissement</a>
                     <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
                     <button id="sheet-more" class="ibtn" aria-label="Autres actions du projet" title="Ouvrir le dossier, copier, dupliquer" @onclick="@(() => OpenPop(Pop.Menu, "sheet-more", sheet))"><Icon Name="more" /></button>
                 </div>
@@ -74,9 +73,14 @@
                     <div><dt>Créé le</dt><dd class="num">@created.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</dd></div>
                 }
             </dl>
-            <p class="muted notes-text">@(string.IsNullOrWhiteSpace(sheet.Profile?.Description)
-                ? sheet.Profile is null ? "Complétez la fiche pour préciser le suivi de ce projet." : "Décrivez la pièce et les attentes du client depuis Modifier."
-                : sheet.Profile.Description)</p>
+            @if (!string.IsNullOrWhiteSpace(sheet.Profile?.Description))
+            {
+                <p class="muted notes-text">@sheet.Profile.Description</p>
+            }
+            else
+            {
+                <button class="lnk notes-add" @onclick="() => Edit(sheet)"><Icon Name="plus" Size="13" />@(sheet.Profile is null ? "Compléter la fiche du projet" : "Ajouter une description")</button>
+            }
 
             <section class="note-block">
                 <div class="section-head"><h2>Note du projet</h2></div>
@@ -173,7 +177,7 @@
                     <div class="segmented" role="group" aria-label="Statut">
                         @foreach (var (label, value) in StatusFilters)
                         {
-                            <button aria-pressed="@((status == value).ToString().ToLowerInvariant())" class="@(status == value ? "on" : "")" @onclick="() => { status = value; page = 0; }">@label</button>
+                            <button aria-pressed="@((status == value).ToString().ToLowerInvariant())" class="@(status == value ? "on" : "")" title="@(value == "TODO" ? "Projets sans fiche : ni client, ni statut, ni échéance renseignés" : null)" @onclick="() => { status = value; page = 0; }">@label</button>
                         }
                     </div>
                     <div class="row-actions">
@@ -215,6 +219,7 @@
                             @for (var i = 0; i < Columns.Length; i++)
                             {
                                 var column = i;
+                                if (column == DueColumn && !ShowDue) continue;
                                 <th aria-sort="@(SortColumn == column ? (SortAscending ? "ascending" : "descending") : "none")">
                                     <button class="sort" @onclick="() => Sort(column)">@Columns[column]@(SortColumn == column ? (SortAscending ? " ↑" : " ↓") : "")</button>
                                 </th>
@@ -229,7 +234,7 @@
                             <tr>
                                 <td>
                                     <div class="project-name">
-                                        <button id="@("prio-" + key)" class="ibtn small @ProjectVisuals.PriorityClass(project.Priority)" title="@(ProjectVisuals.PriorityText(project.Priority) + " · Modifier")"
+                                        <button id="@("prio-" + key)" class="ibtn small @ProjectVisuals.PriorityClass(project.Priority) @(project.Priority == ProjectPriority.None ? "quiet-row" : "")" title="@(ProjectVisuals.PriorityText(project.Priority) + " · Modifier")"
                                                 aria-label="@(ProjectVisuals.PriorityText(project.Priority) + " · " + project.Title())" @onclick="@(() => OpenPop(Pop.Priority, "prio-" + key, project))"><Icon Name="flag" Size="15" /></button>
                                         <a class="row-link" href="@SheetUrl(project)" title="@(project.Title() + "\n" + project.Reference)"><strong>@project.Title()</strong><span class="faint num">@project.Reference</span></a>
                                     </div>
@@ -239,7 +244,7 @@
                                     <button id="@("status-" + key)" class="pill-btn" title="Changer le statut (À faire, En cours, Terminé)" aria-label="@("Changer le statut de " + project.Reference)"
                                             @onclick="@(() => OpenPop(Pop.Status, "status-" + key, project))">@StatusBadge(project)<Icon Name="chevron" Size="12" /></button>
                                 </td>
-                                <td>@DueCell(project)</td>
+                                @if (ShowDue) { <td>@DueCell(project)</td> }
                                 <td class="num muted">@(project.Profile?.CreatedAt is { } c ? c.ToLocalTime().ToString("dd/MM/yyyy") : "—")</td>
                                 <td class="actions-col wide">
                                     <button class="ibtn small quiet-row" aria-label="@("Modifier " + project.Title())" title="Modifier la fiche du projet" @onclick="() => Edit(project)"><Icon Name="edit" Size="16" /></button>
@@ -290,6 +295,10 @@
                     break;
                 case Pop.Menu:
                     <div class="pop-list" role="menu">
+                        @if (Selected is not null)
+                        {
+                            <button class="pop-item" role="menuitem" @onclick="@(() => Run(() => Nav.NavigateTo("recettes?projet=" + Uri.EscapeDataString(p.Reference))))"><Icon Name="trend" Size="14" /><span>Enregistrer un encaissement</span></button>
+                        }
                         <button class="pop-item" role="menuitem" @onclick="() => Run(() => Desktop.OpenFolder(p.ProjectPath))"><Icon Name="folder" Size="14" /><span>Ouvrir le dossier</span></button>
                         <button class="pop-item" role="menuitem" @onclick="() => Run(() => Edit(p))"><Icon Name="edit" Size="14" /><span>Modifier la fiche</span></button>
                         <hr />
@@ -325,6 +334,9 @@
 @code {
     private const int PageSize = 50, PrioritySort = 5;
     private static readonly string[] Columns = ["Projet", "Client", "Statut", "Échéance", "Créé le"];
+    private const int DueColumn = 3;
+    /// <summary>The due column only when one project shown has a date; an all « — » column says nothing.</summary>
+    private bool ShowDue => Shown.Any(p => p.Profile?.DueDate is not null);
     private static readonly (string, string)[] StatusFilters = [("Tous", ""), ("À faire", "A_FAIRE"), ("En cours", "EN_COURS"), ("Terminés", "TERMINE"), ("Archivés", "ARCHIVES"), ("À compléter", "TODO")];
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private enum Pop { None, Status, Priority, Menu }

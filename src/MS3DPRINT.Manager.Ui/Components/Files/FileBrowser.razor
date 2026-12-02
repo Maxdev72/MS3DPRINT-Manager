@@ -37,7 +37,7 @@
         <div class="row-actions">
             @if (Project is not null)
             {
-                <button class="btn small @(AllFiles ? "on" : "")" title="Afficher tous les fichiers de tous les dossiers, sans ouvrir chaque dossier" @onclick="ToggleAllFiles"><Icon Name="file" Size="14" />Tous les fichiers</button>
+                <button class="btn small @(AllFiles ? "on" : "")" title="Afficher tous les fichiers de tous les dossiers, sans ouvrir chaque dossier" @onclick="ToggleAllFiles"><Icon Name="file" Size="14" />Vue à plat</button>
             }
             <button class="btn small" @onclick="() => creatingFolder = true"><Icon Name="plus" Size="14" />Nouveau dossier</button>
             <button class="btn small" disabled="@importing" @onclick="PickAndImport"><Icon Name="download" Size="14" />Importer des fichiers</button>

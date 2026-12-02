@@ -647,9 +647,9 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 /* Toasts in the bottom-right corner: they never cover the page's header actions. */
 .toasts { top: auto; flex-direction: column-reverse; }
 /* Row menus readable at rest: the « ⋯ » dots are drawn thicker and a little brighter. */
-.ibtn[aria-label^="Actions"] { color: color-mix(in srgb, var(--text) 62%, transparent); }
-.ibtn[aria-label^="Actions"]:hover, .ibtn[aria-label^="Actions"]:focus-visible { color: var(--text); }
-.ibtn[aria-label^="Actions"] svg { stroke-width: 3.2; }
+.ibtn[aria-label^="Actions"], #sheet-more { color: color-mix(in srgb, var(--text) 62%, transparent); }
+.ibtn[aria-label^="Actions"]:hover, .ibtn[aria-label^="Actions"]:focus-visible, #sheet-more:hover { color: var(--text); }
+.ibtn[aria-label^="Actions"] svg, #sheet-more svg { stroke-width: 3.2; }
 /* First column semi-bold instead of bold; dates and amounts in the text face with aligned figures. */
 .table td strong, .table td .row-link strong { font-weight: 600; }
 .table td.num, .table td .num { font-weight: 400; }
@@ -705,3 +705,12 @@ tr:hover .point-toggle:not(.on), .point-toggle:focus-visible { border-color: var
 .render-stage { height: calc(100vh - 336px); }
 .viewer.big { height: calc(100vh - 296px); }
 @media (max-width: 1100px) { .render-stage, .viewer.big { height: 60vh; } }
+
+/* ---- Lot E (1.5.5): finishing touches ---- */
+.search-box input { width: 240px; }
+.task-row .ibtn.quiet { opacity: 0; }
+.task-row:hover .ibtn.quiet, .task-row:focus-within .ibtn.quiet { opacity: 1; }
+.notes-add { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.notes-add:hover, .notes-add:focus-visible { color: var(--text); }
+.state-online { display: inline-flex; align-items: center; gap: 7px; color: var(--text); }
+.state-online .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }

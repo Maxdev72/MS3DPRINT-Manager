@@ -25,7 +25,7 @@
     {
         <section class="kpis" aria-label="Indicateurs">
             <a class="kpi" href="projets"><span class="muted">Projets en cours</span><span class="kpi-value num">@dashboard.InProgressCount</span><span class="faint">@Plural(dashboard.QuoteCount, "devis en attente", "devis en attente")</span></a>
-            <a class="kpi" href="taches"><span class="muted">Tâches du jour</span><span class="kpi-value num">@dueTaskCount</span><span class="@(lateTasks > 0 ? "warn" : "faint")">@(lateTasks > 0 ? Plural(lateTasks, "en retard", "en retard") : "Rien en retard")</span></a>
+            <a class="kpi" href="taches"><span class="muted">Tâches du jour</span><span class="kpi-value num">@dueTaskCount</span><span class="@(lateTasks > 0 ? "warn" : "faint")">@(lateTasks == 0 ? "Rien en retard" : lateTasks >= dueTaskCount ? (lateTasks > 1 ? "toutes en retard" : "en retard") : $"dont {lateTasks} en retard")</span></a>
             <a class="kpi" href="clients"><span class="muted">Clients</span><span class="kpi-value num">@dashboard.ClientCount</span><span class="@(dashboard.IncompleteClients > 0 ? "warn" : "faint")">@(dashboard.IncompleteClients > 0 ? Plural(dashboard.IncompleteClients, "fiche à compléter", "fiches à compléter") : "Fiches complètes")</span></a>
             <a class="kpi" href="projets"><span class="muted">Projets terminés</span><span class="kpi-value num">@dashboard.CompletedCount</span><span class="faint">sur @dashboard.ProjectCount au total</span></a>
         </section>
@@ -214,7 +214,7 @@
     // Same wording as MainWindow.ProjectDeadlineLabel.
     private (string Text, bool Urgent) Deadline(ProjectSummary project)
     {
-        if (project.Profile?.DueDate is not { } due) return ("Sans échéance", false);
+        if (project.Profile?.DueDate is not { } due) return ("", false); // no date: nothing to say, rather than « Sans échéance » on every line
         var days = due.DayNumber - today.DayNumber;
         return days switch
         {

@@ -152,9 +152,9 @@
                                         }
                                     </a>
                                 </td>
-                                <td class="num accent">@(string.IsNullOrWhiteSpace(client.ClientCode) ? "—" : client.ClientCode)</td>
-                                <td><span class="badge @(client.IsProfileMissing ? "warn" : client.Kind == ClientKind.Individual ? "" : "info")">@client.ProfileLabel</span></td>
-                                <td class="@(client.ProjectCount == 0 ? "faint" : "")">@(client.ProjectCount switch { 0 => "Aucun projet", 1 => "1 projet", var n => $"{n} projets" })</td>
+                                <td class="num muted">@(string.IsNullOrWhiteSpace(client.ClientCode) ? "—" : client.ClientCode)</td>
+                                <td>@if (client.IsProfileMissing || client.Kind != ClientKind.Individual) { <span class="badge @(client.IsProfileMissing ? "warn" : "info")">@client.ProfileLabel</span> }</td>
+                                <td class="@(client.ProjectCount == 0 ? "faint" : "")">@(client.ProjectCount switch { 0 => "—", 1 => "1 projet", var n => $"{n} projets" })</td>
                                 <td class="actions-col">
                                     <button id="@("client-more-" + client.GetHashCode())" class="ibtn small" aria-label="@("Actions : " + client.Title())" title="Actions"
                                             @onclick="@(() => OpenMenu(client))"><Icon Name="more" Size="16" /></button>
