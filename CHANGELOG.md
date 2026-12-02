@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Version 1.5.10 — 2 décembre 2026
+## Version 1.5.11 — 2 décembre 2026
 
 - Les pages tiennent dans la hauteur de la fenêtre : titre, onglets et filtres restent en place, seule la liste défile, avec les titres de colonnes toujours visibles.
 - Surveillance : les cartes se dimensionnent pour que toutes les imprimantes tiennent à l’écran, en mode Détaillées comme Compactes, dans la fenêtre de surveillance et en plein écran ; le curseur « Taille » devient la taille maximale.
