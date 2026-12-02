@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Version 1.5.9 — 2 décembre 2026
+
+- Nouvelle page Calendrier : échéances des projets actifs, tâches datées et événements Google Agenda dans une grille du mois ; en fenêtre étroite, la liste des jours chargés.
+- Google Agenda dans les deux sens : vos événements s’affichent (sans être modifiés) et les échéances des projets actifs sont tenues à jour dans un agenda « MS3DPRINT » de votre compte Google, à l’ouverture puis toutes les 5 minutes. Connexion par la page de Google dans le navigateur ; identifiants gardés sur ce PC, chiffrés avec votre compte Windows.
+- Surveillance sur un écran d’atelier : dans la fenêtre de surveillance et en plein écran, la ligne de résumé grandit avec l’écran pour se lire de loin.
+
 ## Version 1.5.8 — 2 décembre 2026
 
 - Surveillance épurée : plus de halo, de liseré ni de cases autour des chiffres ; l’état s’écrit avec un petit point de couleur, les alertes en rouge ; les compteurs du haut deviennent une seule ligne (« 2 en impression · 6 alertes · 0 hors ligne · prochaine fin 17:05 »).
