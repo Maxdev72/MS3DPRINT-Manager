@@ -27,6 +27,11 @@ public sealed class CameraFeed : IDisposable
     // RTSP only: raw BGRA image waiting to be encoded.
     private VlcPlayer? _player;
     private BambuLink.RtspRelay? _relay;
+    // Nobody asked for an image for a while (window minimised, page hidden): the video stops decoding until the next request.
+    private static readonly TimeSpan IdleVideo = TimeSpan.FromSeconds(10);
+    private long _lastRequest = Environment.TickCount64;
+    private bool _videoIdle;
+    private Timer? _idleCheck;
 
     public string Url { get; }
     /// <summary>Why no image is shown (connecting, unreachable…), or null while images arrive.</summary>
@@ -48,7 +53,21 @@ public sealed class CameraFeed : IDisposable
                 Note = null;
             }, message => Note = message, _cancel.Token));
         else
+        {
             StartVideo();
+            _idleCheck = new Timer(_ => PauseWhenUnwatched(), null, IdleVideo, IdleVideo);
+        }
+    }
+
+    private void PauseWhenUnwatched()
+    {
+        lock (_gate)
+        {
+            if (_videoIdle || _player is null || Environment.TickCount64 - Interlocked.Read(ref _lastRequest) < IdleVideo.TotalMilliseconds) return;
+            _videoIdle = true;
+        }
+        StopVideo();
+        Note = "Caméra en pause : elle reprend dès que la page est affichée.";
     }
 
     private void Arrived()
@@ -63,6 +82,10 @@ public sealed class CameraFeed : IDisposable
     /// </summary>
     public async Task<byte[]?> NextAsync(string viewer)
     {
+        Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
+        bool resume;
+        lock (_gate) { resume = _videoIdle; _videoIdle = false; }
+        if (resume) { Note = "Connexion à la caméra…"; StartVideo(); }
         var seen = _viewers.GetValueOrDefault(viewer);
         var wait = Task.Delay(TimeSpan.FromSeconds(3), _cancel.Token);
         while (Frames <= seen && !wait.IsCompleted)
@@ -143,6 +166,7 @@ public sealed class CameraFeed : IDisposable
     {
         WebResources.Remove(Url);
         _cancel.Cancel();
+        _idleCheck?.Dispose();
         _arrived.TrySetResult();
         StopVideo();
     }
@@ -203,9 +227,18 @@ public sealed class CameraFeed : IDisposable
             }
         }
 
+        private const uint MaxWidth = 1280;
+
         private uint Format(ref IntPtr opaque, IntPtr chroma, ref uint width, ref uint height, ref uint pitches, ref uint lines)
         {
             Marshal.Copy("RV32"u8.ToArray(), 0, chroma, 4);
+            // VLC scales the picture down itself: every image is then encoded in JPEG for the page, and a card shows
+            // it about 420 px wide; 1280 px stays sharp in full screen and costs a quarter of a 1080p image or less.
+            if (width > MaxWidth)
+            {
+                height = (uint)(height * MaxWidth / width) & ~1u;
+                width = MaxWidth;
+            }
             lock (_gate)
             {
                 if (_buffer != IntPtr.Zero) Marshal.FreeHGlobal(_buffer);

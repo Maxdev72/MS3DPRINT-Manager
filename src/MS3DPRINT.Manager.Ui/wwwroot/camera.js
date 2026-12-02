@@ -3,11 +3,21 @@
 (() => {
     const next = (img, delay) => setTimeout(() => {
         if (!img.isConnected) return;
+        // Window minimised or hidden: no image is asked for until it is shown again.
+        if (document.hidden) { next(img, 1000); return; }
         // The host holds the request until an image this element has not shown yet arrives.
         img.dataset.viewer ||= crypto.randomUUID();
         img.src = img.dataset.camera + "?viewer=" + img.dataset.viewer + "&n=" + performance.now().toFixed(0);
     }, delay);
-    document.addEventListener("load", e => { if (e.target.dataset?.camera) next(e.target, 0); }, true);
+    // At most data-fps images a second (15 by default): enough for a live card, and the PC stays quiet.
+    document.addEventListener("load", e => {
+        const img = e.target;
+        if (!img.dataset?.camera) return;
+        const now = performance.now(), gap = 1000 / (+img.dataset.fps || 15);
+        const wait = Math.max(0, (+img.dataset.shown || 0) + gap - now);
+        img.dataset.shown = now + wait;
+        next(img, wait);
+    }, true);
     // 204 (no image yet) or a lost link: try again a little later.
     document.addEventListener("error", e => { if (e.target.dataset?.camera) next(e.target, 500); }, true);
 })();

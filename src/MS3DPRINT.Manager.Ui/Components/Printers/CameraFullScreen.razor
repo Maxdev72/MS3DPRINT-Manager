@@ -6,7 +6,7 @@
 @* One camera on the whole screen; Échap, a click or a double-click closes it (PrinterLiveCard.OpenFullScreen). *@
 <dialog @ref="element" class="camera-full" aria-label="@("Caméra de " + W.Printer.Name)" @oncancel="() => OnClose.InvokeAsync()" @oncancel:preventDefault
         @onclick="() => OnClose.InvokeAsync()">
-    <img data-camera="@feed.Url" src="@feed.Url" alt="@("Caméra de " + W.Printer.Name)" />
+    <img data-camera="@feed.Url" data-fps="30" src="@feed.Url" alt="@("Caméra de " + W.Printer.Name)" />
     <span class="camera-caption">@W.Printer.Name · Échap pour fermer</span>
 </dialog>
 

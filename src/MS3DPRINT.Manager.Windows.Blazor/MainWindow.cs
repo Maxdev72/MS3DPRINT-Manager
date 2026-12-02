@@ -46,7 +46,13 @@ internal sealed class MainWindow : Window
             e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
             // Out of sight (minimised or in the notification area), the pages give memory back; they keep running.
             var web = e.WebView.CoreWebView2;
-            void Fit() => web.MemoryUsageTargetLevel = WindowState == WindowState.Minimized || !IsVisible ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            // The page is told it is hidden too (document.hidden): cameras and animations stop until it shows again.
+            void Fit()
+            {
+                var hidden = WindowState == WindowState.Minimized || !IsVisible;
+                e.WebView.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
+                web.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            }
             StateChanged += (_, _) => Fit();
             IsVisibleChanged += (_, _) => Fit();
         };

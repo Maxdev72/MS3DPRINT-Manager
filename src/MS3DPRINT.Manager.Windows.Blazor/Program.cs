@@ -49,7 +49,13 @@ internal static class Program
         ConfigureUpdates();
 
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        app.DispatcherUnhandledException += (_, e) => ErrorLog.Write(e.Exception);
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            ErrorLog.Write(e.Exception);
+            // WebView2 rebuilds its Direct3D surface after a display change (sleep, screen off, resolution) and sometimes
+            // fails once; it draws again at the next change. Closing the application for it would lose the user's work.
+            if (e.Exception.StackTrace?.Contains("Microsoft.Web.WebView2.Wpf", StringComparison.Ordinal) == true) e.Handled = true;
+        };
         var services = MainWindow.BuildServices();
         var desktop = (WpfDesktop)services.GetRequiredService<IDesktop>();
         // The status links start with the application: the end of a print or an alert is announced from any page.
