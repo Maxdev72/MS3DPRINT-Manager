@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## Version 1.5.6 — 2 décembre 2026
+
+- Accueil reconstruit pour l’atelier : le titre donne le nombre exact de projets en cours et ceux en retard ; boutons Nouveau projet, Nouvelle estimation et Encaissement.
+- « À l’atelier » : l’état de chaque imprimante connectée (impression, pourcentage, heure de fin, alertes), en lecture seule, avec un lien vers Surveillance.
+- Quatre compteurs qui mènent à une action : tâches en retard, devis en attente, factures à encaisser avec le reste dû, encaissé ce mois-ci.
+- « À reprendre » indique le statut et la raison de chaque projet ; les tâches en retard ou du jour affichent leur projet et se cochent directement, avec « Annuler ».
+- Fenêtre étroite : compteurs sur deux colonnes, tâches avant les projets.
+
 ## Version 1.5.5 — 2 décembre 2026
 
 - Partout : les notifications apparaissent en bas à droite et ne cachent plus les boutons d’en-tête ; les menus « ⋯ » des lignes sont visibles au repos ; dates et montants en chiffres alignés dans la police du texte ; une tâche en retard n’est signalée qu’une fois par projet.
