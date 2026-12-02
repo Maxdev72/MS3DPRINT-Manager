@@ -10,6 +10,8 @@
 - Atelier en ligne MS3DForge : connexion, synchronisation des fiches et des tâches, assistant de synchronisation de l’atelier.
 - Recherche globale (Ctrl K), page précédente et suivante, miniatures des modèles 3D dans les listes de fichiers.
 - La fenêtre retrouve sa taille et sa place ; la croix réduit dans la zone de notification ou quitte, selon votre choix.
+- Surveillance plus économe : images des caméras limitées à 15 par seconde, rien n’est décodé quand la fenêtre est réduite.
+- Le logiciel ne se ferme plus après une sortie de veille ou un changement d’écran.
 
 ## Version 1.4.5 — 1er décembre 2026
 
