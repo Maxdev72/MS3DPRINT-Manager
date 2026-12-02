@@ -171,6 +171,9 @@
     private sealed record Editing(RevenueEntry? Existing, string? Pdf, (string?, string?, string?, decimal?)? Suggestion);
 
     [SupplyParameterFromQuery(Name = "projet")] public string? ProjectQuery { get; set; }
+    /// <summary>From the home page: « nouveau » opens an empty payment, « suivi » the invoice tracking.</summary>
+    [SupplyParameterFromQuery(Name = "nouveau")] public string? NewQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "suivi")] public string? TrackQuery { get; set; }
 
     private string root = "";
     private int year = DateTime.Today.Year, page, pointingFilter, waiting, batchUnreadable, trackingUnreadable;
@@ -216,6 +219,8 @@
         await LoadClients();
         await LoadAsync();
         if (ProjectQuery is { Length: > 0 } reference) await FromProject(reference);
+        else if (NewQuery is { Length: > 0 }) Open(null);
+        else if (TrackQuery is { Length: > 0 }) await Track();
     }
 
     private async Task LoadClients()

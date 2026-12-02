@@ -714,3 +714,41 @@ tr:hover .point-toggle:not(.on), .point-toggle:focus-visible { border-color: var
 .notes-add:hover, .notes-add:focus-visible { color: var(--text); }
 .state-online { display: inline-flex; align-items: center; gap: 7px; color: var(--text); }
 .state-online .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+/* ---- Accueil « atelier » (1.5.6) ---- */
+.home { gap: 36px; }
+.home-head { flex-direction: row; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px; }
+.home-head > div:first-child { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.home .page-head h1.hero { font-size: clamp(26px, 2.4vw, 32px); max-width: none; }
+/* Printers: one column each, separated by a hairline like the counters; the whole block leads to Surveillance. */
+.workshop .section-head { margin-bottom: 4px; }
+.workshop-empty { margin: 12px 0 0; font-size: 13.5px; }
+.machines { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.machines { row-gap: 8px; }
+.machine { display: flex; flex-direction: column; gap: 5px; padding: 14px 24px; border-left: 1px solid var(--line); color: inherit; text-decoration: none; min-width: 0; }
+.machine:hover .machine-name { color: var(--text); }
+.machine-name { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.machine-state { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; }
+.machine-state .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.machine-state.busy .dot { background: var(--accent); }
+.machine-state.ready .dot { background: var(--ok); }
+.machine-state.warn { color: var(--warn); }
+.machine-state.warn .dot { background: var(--warn); }
+.machine-state.off { color: var(--muted); }
+.machine-detail { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em; }
+.machine-job { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em; }
+.machine-bar { height: 3px; border-radius: 3px; background: var(--hover); overflow: hidden; margin-top: 2px; }
+.machine-bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .6s var(--ease-out); }
+.home .kpi-value.warn { color: var(--warn); }
+.li-reason { font-size: 12.5px; }
+.more-link { display: inline-block; margin-top: 12px; font-size: 13px; }
+.task-group { margin: 16px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.task-group.warn { color: var(--warn); }
+.home-task { gap: 12px; }
+.home-task .li-text { flex: 1; }
+.to-complete { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; font-size: 13px; }
+@media (max-width: 1100px) {
+  .home .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home .columns { flex-direction: column; }
+  .home .col-side { order: -1; }
+}

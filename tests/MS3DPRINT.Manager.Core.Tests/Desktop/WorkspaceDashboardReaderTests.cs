@@ -31,6 +31,9 @@ public sealed class WorkspaceDashboardReaderTests
             var dashboard = new WorkspaceDashboardReader().Load(root);
             Assert.Equal(new[] { "En retard", "Aujourd’hui haute", "Aujourd’hui basse", "Haute sans date", "Fabrication", "Sans priorité" }, dashboard.WorkQueue.Select(p => p.Profile!.ProjectName));
             Assert.Equal(new[] { "En retard", "Aujourd’hui haute", "Aujourd’hui basse" }, dashboard.Deadlines.Select(p => p.Profile!.ProjectName));
+            // Neither the completed nor the archived project counts; the headline uses these, not the length of the queue.
+            Assert.Equal(6, dashboard.ActiveCount);
+            Assert.Equal(1, dashboard.LateCount);
         }
         finally { Directory.Delete(root, true); }
     }

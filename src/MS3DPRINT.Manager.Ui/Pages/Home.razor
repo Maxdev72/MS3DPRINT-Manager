@@ -1,20 +1,37 @@
 @page "/"
 @using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Revenues
 @using MS3DPRINT.Manager.Core.Storage
 @using MS3DPRINT.Manager.Core.Tasks
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Desktop.Printers
+@using MS3DPRINT.Manager.Desktop.Tasks
 @using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Ui.Components.Projects
 @inject ServerWorkspace Server
 @inject FileOpener Opener
 @inject IDesktop Desktop
 @inject Notifications Notifications
+@inject PrinterMonitor Monitor
 @implements IDisposable
 
-<div class="page">
-    <header class="page-head">
-        <span class="faint">@DateTime.Now.ToString("dddd d MMMM", French)</span>
-        <h1 class="hero">Bonjour. <span class="faint">@Summary</span></h1>
+@*
+    Home: what to do now and what runs in the workshop. One exact sentence and the quick actions, the printers (read only),
+    four counters that each lead to an action, the projects to resume with why, the tasks late or due today (ticked here),
+    and the recent files.
+*@
+<div class="page home">
+    <header class="page-head home-head">
+        <div>
+            <span class="faint">@Capitalized(DateTime.Now.ToString("dddd d MMMM", French))</span>
+            <h1 class="hero">Bonjour. <span class="faint">@Summary</span></h1>
+        </div>
+        <div class="row-actions wrap">
+            <a class="btn" href="estimations"><Icon Name="calc" Size="15" />Nouvelle estimation</a>
+            <a class="btn" href="recettes?nouveau=1"><Icon Name="trend" Size="15" />Encaissement</a>
+            <a class="btn primary" href="projets?nouveau=1"><Icon Name="plus" Size="15" />Nouveau projet</a>
+        </div>
     </header>
 
     @if (error is not null)
@@ -23,11 +40,39 @@
     }
     else if (dashboard is not null)
     {
-        <section class="kpis" aria-label="Indicateurs">
-            <a class="kpi" href="projets"><span class="muted">Projets en cours</span><span class="kpi-value num">@dashboard.InProgressCount</span><span class="faint">@Plural(dashboard.QuoteCount, "devis en attente", "devis en attente")</span></a>
-            <a class="kpi" href="taches"><span class="muted">Tâches du jour</span><span class="kpi-value num">@dueTaskCount</span><span class="@(lateTasks > 0 ? "warn" : "faint")">@(lateTasks == 0 ? "Rien en retard" : lateTasks >= dueTaskCount ? (lateTasks > 1 ? "toutes en retard" : "en retard") : $"dont {lateTasks} en retard")</span></a>
-            <a class="kpi" href="clients"><span class="muted">Clients</span><span class="kpi-value num">@dashboard.ClientCount</span><span class="@(dashboard.IncompleteClients > 0 ? "warn" : "faint")">@(dashboard.IncompleteClients > 0 ? Plural(dashboard.IncompleteClients, "fiche à compléter", "fiches à compléter") : "Fiches complètes")</span></a>
-            <a class="kpi" href="projets"><span class="muted">Projets terminés</span><span class="kpi-value num">@dashboard.CompletedCount</span><span class="faint">sur @dashboard.ProjectCount au total</span></a>
+        <section class="workshop" aria-labelledby="workshop-title">
+            <div class="section-head"><h2 id="workshop-title">À l’atelier</h2><a class="lnk" href="surveillance">Surveillance</a></div>
+            @if (Monitor.Printers.Count == 0)
+            {
+                <p class="faint workshop-empty">Aucune imprimante connectée. <a class="lnk" href="imprimantes">Renseigner une connexion</a> pour suivre ici les impressions en cours.</p>
+            }
+            else
+            {
+                <div class="machines">
+                    @foreach (var watched in Monitor.Printers)
+                    {
+                        var (state, detail, tone, percent) = Machine(watched);
+                        var job = watched.Status?.JobName;
+                        <a class="machine" href="surveillance" title="Voir sur Surveillance">
+                            <span class="machine-name"><Icon Name="printer" Size="15" />@watched.Printer.DisplayName</span>
+                            <span class="machine-state @tone"><span class="dot" aria-hidden="true"></span>@state</span>
+                            <span class="machine-detail">@detail</span>
+                            <span class="machine-job faint" title="@job">@job</span>
+                            @if (percent is { } p)
+                            {
+                                <span class="machine-bar" role="progressbar" aria-valuenow="@p" aria-valuemin="0" aria-valuemax="100" aria-label="@("Progression de " + watched.Printer.DisplayName)"><span style="width:@(p)%"></span></span>
+                            }
+                        </a>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="kpis" aria-label="À traiter">
+            <a class="kpi" href="taches"><span class="muted">Tâches en retard</span><span class="kpi-value num @(lateTasks > 0 ? "warn" : "")">@lateTasks</span><span class="faint">@(todayTasks == 0 ? "rien de prévu aujourd’hui" : Plural(todayTasks, "autre prévue aujourd’hui", "autres prévues aujourd’hui"))</span></a>
+            <a class="kpi" href="projets?statut=A_FAIRE"><span class="muted">Devis en attente</span><span class="kpi-value num">@dashboard.QuoteCount</span><span class="faint">projets à chiffrer ou relancer</span></a>
+            <a class="kpi" href="recettes?suivi=1"><span class="muted">Factures à encaisser</span><span class="kpi-value num">@(unpaid?.Count.ToString() ?? "…")</span><span class="faint">@(unpaid is null ? "lecture des factures…" : unpaid.Count == 0 ? "tout est encaissé" : "reste " + RevenueExporter.Money(unpaid.Sum(i => i.Remaining)))</span></a>
+            <a class="kpi" href="recettes"><span class="muted">Encaissé en @MonthName</span><span class="kpi-value num">@(month is { } m ? RevenueExporter.Money(m.Total) : "…")</span><span class="faint">@(month is { } n ? (n.Count == 0 ? "aucune recette ce mois-ci" : Plural(n.Count, "recette", "recettes")) : "")</span></a>
         </section>
 
         <div class="columns">
@@ -35,55 +80,64 @@
                 <div class="section-head"><h2>À reprendre</h2><a class="lnk" href="projets">Tous les projets</a></div>
                 @if (dashboard.WorkQueue.Count == 0)
                 {
-                    <p class="empty list-empty">@(dashboard.ProjectCount == 0 ? "Votre atelier est prêt. Créez un projet pour suivre ses fichiers, son estimation et sa fabrication." : "Aucun projet actif à reprendre. Les projets terminés et archivés restent consultables dans la liste des projets.")</p>
+                    <p class="empty list-empty">@(dashboard.ProjectCount == 0 ? "Votre atelier est prêt. Créez un projet pour suivre ses fichiers, son estimation et sa fabrication." : "Aucun projet en cours. Les projets terminés et archivés restent consultables dans la liste des projets.")</p>
                 }
-                @foreach (var project in dashboard.WorkQueue)
+                @foreach (var project in dashboard.WorkQueue.Take(QueueShown))
                 {
-                    var (deadline, urgent) = Deadline(project);
+                    var (reason, urgent) = Reason(project);
+                    var (status, statusClass) = ProjectVisuals.Status(project.StatusLabel);
                     <a class="li" href="@($"projets?fiche={Uri.EscapeDataString(project.ProjectPath)}")" title="@(project.Title() + " · " + project.Reference)">
                         <div class="li-text">
                             <span class="li-title">@project.Title()</span>
                             <span class="li-sub">@project.ClientTitle() — @NextAction(project)</span>
                         </div>
-                        <span class="@(urgent ? "warn" : "muted") nowrap">@deadline</span>
+                        @if (reason.Length > 0) { <span class="@(urgent ? "warn" : "muted") nowrap li-reason">@reason</span> }
+                        <span class="badge @statusClass">@status</span>
                         <span class="go"><Icon Name="arrow" /></span>
                     </a>
+                }
+                @if (dashboard.ActiveCount > QueueShown)
+                {
+                    <a class="lnk more-link" href="projets">@(dashboard.ActiveCount - QueueShown == 1 ? "Voir l’autre projet en cours" : $"Voir les {dashboard.ActiveCount - QueueShown} autres projets en cours")</a>
                 }
             </section>
 
             <section class="col-side">
-                <div class="section-head"><h2>Aujourd’hui</h2><a class="lnk" href="taches">Tâches</a></div>
+                <div class="section-head"><h2>Tâches</h2><a class="lnk" href="taches">Toutes les tâches</a></div>
                 @if (dueTasks.Count == 0)
                 {
-                    <p class="empty list-empty">Aucune tâche pour aujourd’hui.</p>
+                    <p class="empty list-empty">Rien en retard ni prévu aujourd’hui.</p>
                 }
-                @foreach (var task in dueTasks)
+                @foreach (var group in dueTasks.GroupBy(t => t.DueDate < today))
                 {
-                    var late = task.DueDate < today;
-                    <a class="li" href="@($"taches?tache={task.Id}")">
-                        <div class="li-text">
-                            <span class="li-title">@task.Title</span>
-                            <span class="li-sub">@(late ? $"Prévue le {task.DueDate:dd/MM}" : "Aujourd’hui")</span>
+                    <h3 class="task-group @(group.Key ? "warn" : "")">@(group.Key ? "En retard" : "Aujourd’hui")</h3>
+                    @foreach (var task in group)
+                    {
+                        <div class="li home-task" @key="(task.Id, taskVersion)">
+                            <input type="checkbox" class="task-check" aria-label="@("Terminer : " + task.Title)" @onchange="e => Tick(task, e.Value is true)" />
+                            <a class="li-text row-link" href="@($"taches?tache={task.Id}")">
+                                <span class="li-title">@task.Title</span>
+                                <span class="li-sub">@(ProjectName(task) is { } name ? name + " · " : "")@(group.Key ? $"prévue le {task.DueDate:dd/MM}" : "aujourd’hui")</span>
+                            </a>
                         </div>
-                    </a>
+                    }
                 }
-
-                @{ var queued = dashboard.WorkQueue.Select(p => p.Reference).ToHashSet(StringComparer.OrdinalIgnoreCase); }
-                @foreach (var project in dashboard.Deadlines.Where(p => !queued.Contains(p.Reference)))
+                @if (dueTaskCount > dueTasks.Count)
                 {
-                    var (deadline, urgent) = Deadline(project);
-                    <a class="li" href="@($"projets?fiche={Uri.EscapeDataString(project.ProjectPath)}")">
-                        <div class="li-text"><span class="li-title">@project.Title()</span><span class="li-sub">@project.Reference</span></div>
-                        <span class="@(urgent ? "warn" : "muted") nowrap">@deadline</span>
-                    </a>
+                    <a class="lnk more-link" href="taches">@($"Voir les {dueTaskCount - dueTasks.Count} autres tâches")</a>
                 }
-                @if (dashboard.IncompleteProjects > 0)
+                @if (dashboard.IncompleteClients > 0 || dashboard.IncompleteProjects > 0)
                 {
-                    <a class="lnk" href="projets?statut=TODO">@(dashboard.IncompleteProjects == 1 ? "1 projet à compléter" : $"{dashboard.IncompleteProjects} projets à compléter")</a>
-                }
-                @if (dashboard.IncompleteClients > 0)
-                {
-                    <a class="lnk" href="@($"clients?type={Uri.EscapeDataString("Fiche à compléter")}")">@(dashboard.IncompleteClients == 1 ? "1 fiche client à compléter" : $"{dashboard.IncompleteClients} fiches client à compléter")</a>
+                    <div class="to-complete">
+                        @if (dashboard.IncompleteProjects > 0)
+                        {
+                            <a class="lnk" href="projets?statut=TODO">@(dashboard.IncompleteProjects == 1 ? "1 projet à compléter" : $"{dashboard.IncompleteProjects} projets à compléter")</a>
+                        }
+                        @if (dashboard.IncompleteClients > 0)
+                        {
+                            <a class="lnk" href="@($"clients?type={Uri.EscapeDataString("Fiche à compléter")}")">@(dashboard.IncompleteClients == 1 ? "1 fiche client à compléter" : $"{dashboard.IncompleteClients} fiches client à compléter")</a>
+                        }
+                    </div>
                 }
 
                 <div class="section-head recent-head"><h2>Fichiers récents</h2></div>
@@ -102,7 +156,7 @@
                             <span class="li-title">@Path.GetFileName(item.Path)</span>
                             <span class="li-sub">@(item.Available ? item.Entry.OpenedAt.ToLocalTime().ToString("dd/MM à HH:mm") : "Indisponible · déplacé ou supprimé")</span>
                         </button>
-                        <button class="ibtn small" disabled="@(!item.Safe)" title="Voir le dossier du fichier" aria-label="@("Voir le dossier de " + Path.GetFileName(item.Path))" @onclick="() => ShowFolder(item.Path)"><Icon Name="folder" Size="15" /></button>
+                        <button class="ibtn" disabled="@(!item.Safe)" title="Voir le dossier du fichier" aria-label="@("Voir le dossier de " + Path.GetFileName(item.Path))" @onclick="() => ShowFolder(item.Path)"><Icon Name="folder" Size="15" /></button>
                     </div>
                 }
                 @if (recent.Count > recentShown)
@@ -115,50 +169,112 @@
 </div>
 
 @code {
+    private const int QueueShown = 5, TasksShown = 6;
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
     private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+    private string root = "";
     private WorkspaceDashboard? dashboard;
+    private TaskSheet? sheet;
     private IReadOnlyList<WorkTask> dueTasks = [];
-    private int dueTaskCount, lateTasks;
+    private int dueTaskCount, lateTasks, todayTasks;
     private string? error, recentError;
     private IReadOnlyList<(RecentFile Entry, string Path, bool Available, bool Safe)> recent = [];
     private int recentShown = 4;
+    private IReadOnlyList<InvoiceReceivable>? unpaid;
+    private (decimal Total, int Count)? month;
+    private bool disposed;
 
     protected override async Task OnInitializedAsync()
     {
+        root = new WorkspaceLocation().Resolve();
         Server.DataChanged -= OnServerData;
         Server.DataChanged += OnServerData;
+        Monitor.Changed += OnMonitor;
         await LoadDashboard();
+        _ = LoadMoneyAsync();
     }
 
     private void OnServerData() => _ = InvokeAsync(async () => { await LoadDashboard(); StateHasChanged(); });
+    private void OnMonitor(WatchedPrinter? printer) => _ = InvokeAsync(StateHasChanged);
 
     private async Task LoadDashboard()
     {
         // Same read as the Avalonia dashboard (MainWindow.PreloadAsync): read-only, off the interface thread.
-        var root = new WorkspaceLocation().Resolve();
         try
         {
             if (!Directory.Exists(root)) { error = $"L’atelier est introuvable : {root}"; return; }
             dashboard = await Task.Run(() => new WorkspaceDashboardReader().Load(root));
-            dueTasks = dashboard.Tasks.Where(t => !t.IsCompleted && t.DueDate <= today)
-                .OrderBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).Take(5).ToArray();
-            dueTaskCount = dashboard.Tasks.Count(t => !t.IsCompleted && t.DueDate <= today);
-            lateTasks = dashboard.Tasks.Count(t => !t.IsCompleted && t.DueDate < today);
+            var loading = new TaskSheet(root);
+            await loading.LoadAsync();
+            sheet = loading;
+            CountTasks();
             await LoadRecentAsync();
+            Opener.RecentChanged -= OnRecentChanged;
             Opener.RecentChanged += OnRecentChanged;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             error = "Impossible de lire l’espace de travail.";
         }
     }
 
+    /// <summary>Changes on every tick or undo, so a task brought back by « Annuler » gets a fresh, unticked box.</summary>
+    private int taskVersion;
+
+    private void CountTasks()
+    {
+        taskVersion++;
+        var open = (sheet?.Tasks ?? []).Where(t => !t.IsDeleted && !t.IsCompleted && t.DueDate <= today).ToArray();
+        dueTaskCount = open.Length;
+        lateTasks = open.Count(t => t.DueDate < today);
+        todayTasks = dueTaskCount - lateTasks;
+        dueTasks = open.OrderBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).Take(TasksShown).ToArray();
+    }
+
+    /// <summary>The month's takings come fast; unpaid invoices need every invoice PDF of the workshop read, so they follow.</summary>
+    private async Task LoadMoneyAsync()
+    {
+        try
+        {
+            month = await Task.Run(() =>
+            {
+                var lines = new RevenueJournal(root).Load(today.Year).Lines.Where(l => !l.IsCancelled && l.Entry.ReceivedOn.Month == today.Month).ToArray();
+                return (lines.Sum(l => l.Entry.Amount), lines.Length);
+            });
+            if (!disposed) await InvokeAsync(StateHasChanged);
+            unpaid = await Task.Run(() =>
+            {
+                var scan = InvoiceCatalog.Scan(root);
+                return InvoiceReceivables.Build(scan.Candidates, new RevenueJournal(root).LoadInvoiceLines()).Where(i => i.Remaining > 0).ToArray();
+            });
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            unpaid ??= [];
+            Notifications.Notify("Recettes illisibles sur l’accueil : " + e.Message, error: true);
+        }
+        if (!disposed) await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task Tick(WorkTask task, bool completed)
+    {
+        if (!completed || sheet is null) return;
+        if (await sheet.ChangeAsync(task.Id, t => t with { CompletedAt = DateTimeOffset.UtcNow }) is { } failure) { Notifications.Notify(failure, error: true); return; }
+        CountTasks();
+        Notifications.Notify($"« {task.Title} » terminée.", action: ("Annuler", () => _ = InvokeAsync(async () =>
+        {
+            if (await sheet.ChangeAsync(task.Id, t => t with { CompletedAt = null }) is { } error) Notifications.Notify(error, error: true);
+            CountTasks();
+            StateHasChanged();
+        })));
+    }
+
+    private string? ProjectName(WorkTask task) => sheet?.Project(task.ProjectId)?.Title();
+
     private void OnRecentChanged() => _ = InvokeAsync(async () => { await LoadRecentAsync(); StateHasChanged(); });
 
     private async Task LoadRecentAsync()
     {
-        var root = new WorkspaceLocation().Resolve();
         try
         {
             recent = await Task.Run(() =>
@@ -183,23 +299,48 @@
         else Notifications.Notify("Le dossier de ce fichier est indisponible.", error: true);
     }
 
-    public void Dispose() { Opener.RecentChanged -= OnRecentChanged; Server.DataChanged -= OnServerData; }
+    public void Dispose()
+    {
+        disposed = true;
+        Opener.RecentChanged -= OnRecentChanged;
+        Server.DataChanged -= OnServerData;
+        Monitor.Changed -= OnMonitor;
+    }
 
+    // ───── Wording ─────
+
+    /// <summary>« 9 projets en cours, dont 2 en retard. » from every active project, not from the length of the list below.</summary>
     private string Summary
     {
         get
         {
             if (dashboard is null) return "";
-            var late = dashboard.WorkQueue.Count(p => p.Profile?.DueDate < today);
-            var parts = new List<string>();
-            if (late > 0) parts.Add(Plural(late, "projet est en retard", "projets sont en retard"));
-            parts.Add(dashboard.WorkQueue.Count == 0 ? "aucun projet à reprendre" : Plural(dashboard.WorkQueue.Count, "projet attend votre attention", "projets attendent votre attention"));
-            var text = string.Join(" et ", parts) + ".";
-            return char.ToUpper(text[0], French) + text[1..];
+            if (dashboard.ActiveCount == 0) return "Aucun projet en cours.";
+            var text = Plural(dashboard.ActiveCount, "projet en cours", "projets en cours");
+            return text + (dashboard.LateCount > 0 ? $", dont {dashboard.LateCount} en retard." : ".");
         }
     }
 
+    private string MonthName => today.ToDateTime(TimeOnly.MinValue).ToString("MMMM", French);
+    private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpper(text[0], French) + text[1..];
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
+
+    /// <summary>What a printer is doing, from the read-only live link: never a command.</summary>
+    private static (string State, string Detail, string Tone, int? Percent) Machine(WatchedPrinter watched)
+    {
+        if (watched.Offline is { } why) return ("Hors ligne", why, "off", null);
+        if (watched.Status is not { } status) return ("Connexion…", "", "off", null);
+        var alerts = status.ErrorCount > 0 ? $"{status.ErrorCount} alerte{(status.ErrorCount > 1 ? "s" : "")}" : null;
+        if (status.IsPrinting)
+        {
+            var end = status.RemainingMinutes is { } minutes ? "Fin vers " + DateTime.Now.AddMinutes(minutes).ToString("HH:mm") : null;
+            return (status.StateLabel + (status.Percent is { } p ? $" · {p} %" : ""), Join(end, alerts), status.ErrorCount > 0 || status.State == "PAUSE" ? "warn" : "busy", status.Percent);
+        }
+        var finished = status.State == "FINISH" && watched.FinishedAt is { } at ? $" à {at:HH:mm}" : "";
+        return (status.StateLabel + finished, Join(status.State == "IDLE" ? "Disponible" : null, alerts), status.ErrorCount > 0 || status.State == "FAILED" ? "warn" : "ready", null);
+    }
+
+    private static string Join(params string?[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p)));
 
     private string NextAction(ProjectSummary project)
     {
@@ -211,18 +352,22 @@
             : project.Status == ProjectStatus.InProgress ? "Poursuivre la fabrication" : "Préparer le projet";
     }
 
-    // Same wording as MainWindow.ProjectDeadlineLabel.
-    private (string Text, bool Urgent) Deadline(ProjectSummary project)
+    /// <summary>Why the project is in the list: its date when close (same wording as MainWindow.ProjectDeadlineLabel), else its priority.</summary>
+    private (string Text, bool Urgent) Reason(ProjectSummary project)
     {
-        if (project.Profile?.DueDate is not { } due) return ("", false); // no date: nothing to say, rather than « Sans échéance » on every line
-        var days = due.DayNumber - today.DayNumber;
-        return days switch
+        if (project.Profile?.DueDate is { } due)
         {
-            < 0 => ($"En retard de {-days} j", true),
-            0 => ("Aujourd’hui", true),
-            1 => ("Demain", true),
-            <= 7 => ($"Dans {days} j", true),
-            _ => ($"{due:dd/MM/yyyy}", false)
-        };
+            var days = due.DayNumber - today.DayNumber;
+            var text = days switch
+            {
+                < 0 => $"En retard de {-days} j",
+                0 => "Aujourd’hui",
+                1 => "Demain",
+                <= 7 => $"Dans {days} j",
+                _ => $"{due:dd/MM/yyyy}"
+            };
+            return (text, days <= 7);
+        }
+        return project.Priority == ProjectPriority.High ? ("Haute priorité", false) : ("", false);
     }
 }

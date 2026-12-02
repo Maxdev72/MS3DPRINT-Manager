@@ -18,6 +18,10 @@ public sealed record WorkspaceDashboard(
 {
     public IReadOnlyList<ProjectSummary> WorkQueue { get; init; } = [];
     public IReadOnlyList<WorkTask> Tasks { get; init; } = [];
+    /// <summary>Projects neither completed nor archived: the work queue only lists the first ones.</summary>
+    public int ActiveCount { get; init; }
+    /// <summary>Active projects past their due date.</summary>
+    public int LateCount { get; init; }
 }
 
 /// <summary>Reads the existing workspace without changing its files or metadata.</summary>
@@ -65,6 +69,8 @@ public sealed class WorkspaceDashboardReader
             clients.Count(client => client.Profile is null))
         {
             WorkQueue = workQueue,
+            ActiveCount = projects.Count(project => !project.IsArchived && project.Status != ProjectStatus.Completed),
+            LateCount = projects.Count(project => !project.IsArchived && project.Status != ProjectStatus.Completed && project.Profile?.DueDate < today),
             // Checklists not yet moved out of their project sheet still count until the « Tâches » page moves them.
             Tasks = new TaskStore(paths).LoadActive().Concat(projects.Where(p => p.Profile is not null).SelectMany(p => TaskMigration.Legacy(p.Profile!))).DistinctBy(t => t.Id).ToArray()
         };
