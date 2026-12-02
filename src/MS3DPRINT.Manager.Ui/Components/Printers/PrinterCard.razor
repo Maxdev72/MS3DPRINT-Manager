@@ -11,17 +11,14 @@
     then temperatures and AMS (not in compact mode). Every card keeps the same size whatever its state. Read only.
 *@
 <article class="pcard @Tone" aria-label="@("Imprimante " + W.Printer.Name)">
-    <div class="pcard-halo"></div>
     <div class="pcard-body">
-        <div class="pcard-strip"></div>
         <header class="pcard-head">
-            <span class="pcard-chip"><Icon Name="printer" Size="18" /></span>
             <strong class="pcard-name">@W.Printer.Name</strong>
             @if (Alerts.Count > 0)
             {
                 <button id="@("alerts-" + key)" @ref="alertsButton" class="pbadge danger" aria-expanded="@alertsOpen.ToString().ToLowerInvariant()" title="Lire les alertes de l’imprimante" aria-label="@($"{AlertsText} : lire le détail")" @onclick="ShowAlerts"><Icon Name="alert" Size="12" />@AlertsText</button>
             }
-            <span class="pbadge @Tone">@if (Tone == "info") { <Icon Name="play" Size="12" /> }@Badge</span>
+            <span class="pstate"><i aria-hidden="true"></i>@Badge</span>
         </header>
 
         <div class="pcard-camera" @ondblclick="() => OnFullScreen.InvokeAsync(W)">
@@ -41,7 +38,7 @@
         </div>
 
         <section class="pcard-section">
-            <div class="pcard-job @(Printing ? "" : "muted")"><Icon Name="cube" Size="16" /><span>@JobText</span></div>
+            <div class="pcard-job @(Printing ? "" : "muted")"><span>@JobText</span></div>
             <div class="pcard-progress" style="@(Offline ? "opacity:0" : null)">
                 <div class="pcard-track">
                     <div class="pcard-fill @(Finished ? "done" : "")" style="width:@(Fraction.ToString("0.###", CultureInfo.InvariantCulture))%"></div>
@@ -81,13 +78,13 @@
         @if (!Compact)
         {
             <section class="pcard-section pcard-details" style="@(StatePanel ? "opacity:.35" : null)">
-                <h4><Icon Name="thermo" Size="14" />Températures</h4>
+                <h4>Températures</h4>
                 <div class="pcard-row">
                     @Tile(S?.HasTwoNozzles == true ? "Buses D · G" : "Buse", "nozzle", NozzleValue, Target(S?.NozzleTarget), S?.HasTwoNozzles == true ? " °C" : null, Gauge(S?.Nozzle, S?.NozzleTarget))
                     @Tile("Plateau", "heat", Degrees(S?.Bed), Target(S?.BedTarget), null, Gauge(S?.Bed, S?.BedTarget))
                     @Tile("Enceinte", "cube", BambuLink.HasJpegCamera(W.Printer.Model) ? "—" : Degrees(S?.Chamber), BambuLink.HasJpegCamera(W.Printer.Model) ? "non mesurée" : null, null, null)
                 </div>
-                <h4><Icon Name="spool" Size="14" />AMS</h4>
+                <h4>AMS</h4>
                 <div class="pcard-trays">
                     @foreach (var tray in Trays)
                     {
@@ -175,13 +172,9 @@
     private static RenderFragment Tile(string label, string icon, string value, string? note, string? suffix, double? gauge) => __builder =>
     {
         <div class="ptile" aria-label="@($"{label} : {value}{suffix} {note}".Trim())">
-            <span class="ptile-label"><span class="ptile-icon"><Icon Name="@icon" Size="14" /></span>@label</span>
+            <span class="ptile-label">@label</span>
             <span class="ptile-value">@value@if (suffix is not null) { <small>@suffix</small> }</span>
             <span class="ptile-note">@(note ?? " ")</span>
-            @if (gauge is { } g)
-            {
-                <i class="ptile-gauge" style="width:@((g * 100).ToString("0.#", CultureInfo.InvariantCulture))%"></i>
-            }
         </div>
     };
 

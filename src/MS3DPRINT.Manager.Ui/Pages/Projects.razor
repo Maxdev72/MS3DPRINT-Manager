@@ -32,7 +32,24 @@
             <div class="sheet-head">
                 <div>
                     <h1>@sheet.Title()</h1>
-                    <span class="muted"><span class="num">@sheet.Reference</span> · @sheet.ClientTitle()</span>
+                    @* Everything that describes the project sits under its name, editable in place; the side keeps the working notes. *@
+                    <div class="sheet-meta">
+                        <span class="muted"><span class="num">@sheet.Reference</span> · @sheet.ClientTitle()</span>
+                        <button id="sheet-status" class="pill-btn" aria-label="@("Statut : " + ProjectVisuals.Status(sheet.StatusLabel).Item1 + " · Modifier")" @onclick="@(() => OpenPop(Pop.Status, "sheet-status", sheet))">@StatusBadge(sheet)<Icon Name="chevron" Size="12" /></button>
+                        <button id="sheet-priority" class="pill-btn" aria-label="@(ProjectVisuals.PriorityText(sheet.Priority) + " · Modifier")" @onclick="@(() => OpenPop(Pop.Priority, "sheet-priority", sheet))"><span class="@ProjectVisuals.PriorityClass(sheet.Priority)"><Icon Name="flag" Size="14" /></span>@ProjectVisuals.PriorityText(sheet.Priority)</button>
+                        @if (sheet.Profile?.DueDate is { } due)
+                        {
+                            <button class="pill-btn" title="Modifier l’échéance" @onclick="() => Edit(sheet)"><Icon Name="calendar" Size="14" />@DueCell(sheet)</button>
+                        }
+                        else
+                        {
+                            <button class="pill-btn quiet-meta" @onclick="() => Edit(sheet)"><Icon Name="calendar" Size="14" />Ajouter une échéance</button>
+                        }
+                        @if (sheet.Profile is { } created)
+                        {
+                            <span class="faint">Créé le <span class="num">@created.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</span></span>
+                        }
+                    </div>
                 </div>
                 <div class="row-actions">
                     <a class="btn primary" href="@($"estimations?projet={Uri.EscapeDataString(sheet.Reference)}")"><Icon Name="calc" Size="15" />Préparer une estimation</a>
@@ -64,15 +81,6 @@
             @if (Folder is null)
             {
             <aside class="project-side">
-            <dl class="facts sheet-facts">
-                <div><dt>Statut</dt><dd><button id="sheet-status" class="pill-btn" @onclick="@(() => OpenPop(Pop.Status, "sheet-status", sheet))">@StatusBadge(sheet)<Icon Name="chevron" Size="12" /></button></dd></div>
-                <div><dt>Priorité</dt><dd><button id="sheet-priority" class="pill-btn" @onclick="@(() => OpenPop(Pop.Priority, "sheet-priority", sheet))"><span class="@ProjectVisuals.PriorityClass(sheet.Priority)"><Icon Name="flag" Size="15" /></span>@ProjectVisuals.PriorityText(sheet.Priority)</button></dd></div>
-                <div><dt>Échéance</dt><dd><button class="pill-btn" @onclick="() => Edit(sheet)">@(sheet.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "Définir")</button></dd></div>
-                @if (sheet.Profile is { } created)
-                {
-                    <div><dt>Créé le</dt><dd class="num">@created.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</dd></div>
-                }
-            </dl>
             @if (!string.IsNullOrWhiteSpace(sheet.Profile?.Description))
             {
                 <p class="muted notes-text">@sheet.Profile.Description</p>
@@ -96,7 +104,10 @@
                 var tasks = projectTasks;
                 var open = tasks.Where(t => !t.IsCompleted).OrderBy(t => t.DueDate is null).ThenBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).ThenBy(t => t.Order).ToArray();
                 <section>
-                    <div class="section-head"><h2>Tâches</h2><span class="faint">@tasks.Count(t => t.IsCompleted) / @tasks.Count faites</span></div>
+                    <div class="section-head"><h2>Tâches</h2>@if (tasks.Count > 0)
+                        {
+                            <span class="faint num">@tasks.Count(t => t.IsCompleted) / @tasks.Count faites</span>
+                        }</div>
                     @if (open.Length == 0)
                     {
                         <p class="empty list-empty">@(tasks.Count > 0 ? "Toutes les tâches sont terminées." : "Aucune tâche pour ce projet.")</p>
@@ -138,16 +149,19 @@
     }
     else
     {
-        <header class="page-head list-head">
-            <div class="tasks-title">
+        <header class="proj-head">
+            <div class="proj-title">
                 <h1>Projets</h1>
-                <span class="faint">@Subtitle</span>
+                <span class="muted">@Subtitle</span>
             </div>
-            <div class="row-actions">
-                <div class="segmented" role="group" aria-label="Vue">
-                    <button aria-pressed="@((!calendar).ToString().ToLowerInvariant())" class="@(!calendar ? "on" : "")" @onclick="() => calendar = false"><Icon Name="grid" Size="14" />Liste</button>
-                    <button aria-pressed="@calendar.ToString().ToLowerInvariant()" class="@(calendar ? "on" : "")" @onclick="() => calendar = true"><Icon Name="calendar" Size="14" />Calendrier</button>
-                </div>
+            <div class="proj-tools">
+                @if (all is { Count: > 0 })
+                {
+                    <label class="search-box">
+                        <Icon Name="search" Size="15" />
+                        <input type="search" placeholder="Nom, référence ou client" aria-label="Filtrer les projets" @bind="search" @bind:event="oninput" @bind:after="() => page = 0" />
+                    </label>
+                }
                 <button class="btn primary" @onclick="() => Create()"><Icon Name="plus" Size="15" />Nouveau projet</button>
             </div>
         </header>
@@ -171,34 +185,31 @@
         }
         else if (all is not null)
         {
-            @if (!calendar || calendarFilters)
-            {
-                <div class="filters">
-                    <div class="segmented" role="group" aria-label="Statut">
-                        @foreach (var (label, value) in StatusFilters)
+            <div class="proj-bar">
+                <div class="tabs" role="group" aria-label="Statut">
+                    @foreach (var (label, value) in StatusFilters)
+                    {
+                        var count = all.Count(p => MatchesStatus(p, value));
+                        if (value == "TODO" && count == 0 && status != value) continue;
+                        var on = status == value || (value == "" && status is "A_FAIRE" or "EN_COURS");
+                        <button aria-pressed="@on.ToString().ToLowerInvariant()" class="tab @(on ? "on" : "")" title="@(value == "TODO" ? "Projets sans fiche : ni client, ni statut, ni échéance renseignés" : null)" @onclick="() => { status = value; page = 0; }">@label<span class="tab-count num">@count</span></button>
+                    }
+                </div>
+                <div class="proj-bar-end">
+                    <select class="select quiet @(priorityFilter.Length > 0 ? "on" : "")" aria-label="Filtrer les projets par priorité" @bind="priorityFilter" @bind:after="() => page = 0">
+                        <option value="">Toutes priorités</option>
+                        @foreach (var level in ProjectVisuals.Priorities)
                         {
-                            <button aria-pressed="@((status == value).ToString().ToLowerInvariant())" class="@(status == value ? "on" : "")" title="@(value == "TODO" ? "Projets sans fiche : ni client, ni statut, ni échéance renseignés" : null)" @onclick="() => { status = value; page = 0; }">@label</button>
+                            <option value="@level">@ProjectVisuals.PriorityText(level)</option>
                         }
-                    </div>
-                    <div class="row-actions">
-                        <select class="select" aria-label="Filtrer les projets par priorité" @bind="priorityFilter">
-                            <option value="">Toutes les priorités</option>
-                            @foreach (var level in ProjectVisuals.Priorities)
-                            {
-                                <option value="@level">@ProjectVisuals.PriorityText(level)</option>
-                            }
-                        </select>
-                        @if (!calendar)
-                        {
-                            <button class="btn @(SortColumn == PrioritySort ? "on" : "")" @onclick="() => Sort(PrioritySort)"><Icon Name="flag" Size="14" />@(SortColumn == PrioritySort ? SortAscending ? "Priorité : haute d’abord" : "Priorité : basse d’abord" : "Trier par priorité")</button>
-                        }
-                        <label class="search-box">
-                            <Icon Name="search" Size="15" />
-                            <input type="search" placeholder="Filtrer les projets…" aria-label="Filtrer les projets" @bind="search" @bind:event="oninput" @bind:after="() => page = 0" />
-                        </label>
+                    </select>
+                    <div class="segmented" role="group" aria-label="Vue">
+                        <button aria-pressed="@((!calendar).ToString().ToLowerInvariant())" class="@(!calendar ? "on" : "")" title="Liste" @onclick="() => calendar = false"><Icon Name="grid" Size="14" /><span class="seg-label">Liste</span></button>
+                        <button aria-pressed="@calendar.ToString().ToLowerInvariant()" class="@(calendar ? "on" : "")" title="Calendrier des échéances" @onclick="() => calendar = true"><Icon Name="calendar" Size="14" /><span class="seg-label">Calendrier</span></button>
                     </div>
                 </div>
-            }
+            </div>
+
             @if (Shown.Count == 0)
             {
                 <div class="state">
@@ -213,47 +224,59 @@
             }
             else
             {
+                @* The columns give way one by one as the list narrows; what they held moves under the project name. *@
+                <div class="proj-list">
                 <table class="table projects">
                     <thead>
                         <tr>
+                            <th class="col-flag" aria-sort="@(SortColumn == PrioritySort ? (SortAscending ? "ascending" : "descending") : "none")">
+                                <button class="sort" aria-label="Trier par priorité" title="Trier par priorité (haute ou basse d’abord)" @onclick="() => Sort(PrioritySort)"><Icon Name="flag" Size="13" />@(SortColumn == PrioritySort ? (SortAscending ? "↑" : "↓") : "")</button>
+                            </th>
                             @for (var i = 0; i < Columns.Length; i++)
                             {
                                 var column = i;
-                                if (column == DueColumn && !ShowDue) continue;
-                                <th aria-sort="@(SortColumn == column ? (SortAscending ? "ascending" : "descending") : "none")">
+                                if (column is 2 or 4 || (column == DueColumn && !ShowDue)) continue;
+                                <th class="@ColumnClass[column]" aria-sort="@(SortColumn == column ? (SortAscending ? "ascending" : "descending") : "none")">
                                     <button class="sort" @onclick="() => Sort(column)">@Columns[column]@(SortColumn == column ? (SortAscending ? " ↑" : " ↓") : "")</button>
                                 </th>
                             }
-                            <th class="actions-col wide"><span class="sr-only">Actions</span></th>
+                            <th class="actions-col"><span class="sr-only">Actions</span></th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var project in Shown.Skip(page * PageSize).Take(PageSize))
+                        @{ bool? group = null; var rows = Shown; }
+                        @foreach (var project in rows.Skip(page * PageSize).Take(PageSize))
                         {
                             var key = Key(project);
+                            if (Grouped && group != Running(project))
+                            {
+                                group = Running(project);
+                                <tr class="group-row"><th colspan="5" scope="colgroup">@(group == true ? "En cours" : "À faire")<span class="num">@rows.Count(p => Running(p) == group)</span></th></tr>
+                            }
                             <tr>
-                                <td>
-                                    <div class="project-name">
-                                        <button id="@("prio-" + key)" class="ibtn small @ProjectVisuals.PriorityClass(project.Priority) @(project.Priority == ProjectPriority.None ? "quiet-row" : "")" title="@(ProjectVisuals.PriorityText(project.Priority) + " · Modifier")"
-                                                aria-label="@(ProjectVisuals.PriorityText(project.Priority) + " · " + project.Title())" @onclick="@(() => OpenPop(Pop.Priority, "prio-" + key, project))"><Icon Name="flag" Size="15" /></button>
-                                        <a class="row-link" href="@SheetUrl(project)" title="@(project.Title() + "\n" + project.Reference)"><strong>@project.Title()</strong><span class="faint num">@project.Reference</span></a>
-                                    </div>
+                                <td class="col-flag">
+                                    <button id="@("prio-" + key)" class="ibtn small @ProjectVisuals.PriorityClass(project.Priority) @(project.Priority == ProjectPriority.None ? "quiet-row" : "")" title="@(ProjectVisuals.PriorityText(project.Priority) + " · Modifier")"
+                                            aria-label="@(ProjectVisuals.PriorityText(project.Priority) + " · " + project.Title())" @onclick="@(() => OpenPop(Pop.Priority, "prio-" + key, project))"><Icon Name="flag" Size="15" /></button>
                                 </td>
-                                <td class="clip-cell" title="@project.ClientTitle()">@project.ClientTitle()</td>
-                                <td>
-                                    <button id="@("status-" + key)" class="pill-btn" title="Changer le statut (À faire, En cours, Terminé)" aria-label="@("Changer le statut de " + project.Reference)"
-                                            @onclick="@(() => OpenPop(Pop.Status, "status-" + key, project))">@StatusBadge(project)<Icon Name="chevron" Size="12" /></button>
+                                <td class="col-name">
+                                    <a class="row-link" href="@SheetUrl(project)" title="@(project.Title() + "\n" + project.Reference)">
+                                        <strong>@project.Title()</strong>
+                                        <span class="sub"><span class="num">@project.Reference</span><span class="sub-client"> · @project.ClientTitle()</span>@if (project.Profile?.DueDate is not null)
+                                            {
+                                                <span class="sub-due"> · @DueCell(project)</span>
+                                            }</span>
+                                    </a>
                                 </td>
-                                @if (ShowDue) { <td>@DueCell(project)</td> }
-                                <td class="num muted">@(project.Profile?.CreatedAt is { } c ? c.ToLocalTime().ToString("dd/MM/yyyy") : "—")</td>
-                                <td class="actions-col wide">
-                                    <button class="ibtn small quiet-row" aria-label="@("Modifier " + project.Title())" title="Modifier la fiche du projet" @onclick="() => Edit(project)"><Icon Name="edit" Size="16" /></button>
+                                <td class="col-client clip-cell" title="@project.ClientTitle()">@project.ClientTitle()</td>
+                                @if (ShowDue) { <td class="col-due">@DueCell(project)</td> }
+                                <td class="actions-col">
                                     <button id="@("more-" + key)" class="ibtn small" aria-label="@("Actions : " + project.Title())" title="Actions" @onclick="@(() => OpenPop(Pop.Menu, "more-" + key, project))"><Icon Name="more" Size="16" /></button>
                                 </td>
                             </tr>
                         }
                     </tbody>
                 </table>
+                </div>
                 @if (Shown.Count > PageSize)
                 {
                     <nav class="pager" aria-label="Pages">
@@ -299,6 +322,14 @@
                         {
                             <button class="pop-item" role="menuitem" @onclick="@(() => Run(() => Nav.NavigateTo("recettes?projet=" + Uri.EscapeDataString(p.Reference))))"><Icon Name="trend" Size="14" /><span>Enregistrer un encaissement</span></button>
                         }
+                        @if (Selected is null)
+                        {
+                            @foreach (var (s, label, _) in ProjectVisuals.Statuses.Where(x => x.Status != ProjectVisuals.StatusOf(p)))
+                            {
+                                <button class="pop-item" role="menuitem" @onclick="() => Run(() => SetStatus(p, s))"><Icon Name="check" Size="14" /><span>@("Passer à « " + label + " »")</span></button>
+                            }
+                            <hr />
+                        }
                         <button class="pop-item" role="menuitem" @onclick="() => Run(() => Desktop.OpenFolder(p.ProjectPath))"><Icon Name="folder" Size="14" /><span>Ouvrir le dossier</span></button>
                         <button class="pop-item" role="menuitem" @onclick="() => Run(() => Edit(p))"><Icon Name="edit" Size="14" /><span>Modifier la fiche</span></button>
                         <hr />
@@ -334,10 +365,14 @@
 @code {
     private const int PageSize = 50, PrioritySort = 5;
     private static readonly string[] Columns = ["Projet", "Client", "Statut", "Échéance", "Créé le"];
+    private static readonly string[] ColumnClass = ["col-name", "col-client", "col-status", "col-due", "col-created"];
     private const int DueColumn = 3;
     /// <summary>The due column only when one project shown has a date; an all « — » column says nothing.</summary>
     private bool ShowDue => Shown.Any(p => p.Profile?.DueDate is not null);
-    private static readonly (string, string)[] StatusFilters = [("Tous", ""), ("À faire", "A_FAIRE"), ("En cours", "EN_COURS"), ("Terminés", "TERMINE"), ("Archivés", "ARCHIVES"), ("À compléter", "TODO")];
+    private static readonly (string, string)[] StatusFilters = [("Actifs", ""), ("Terminés", "TERMINE"), ("Archivés", "ARCHIVES"), ("À compléter", "TODO")];
+    /// <summary>The active list reads in two groups, what is running first; no status column.</summary>
+    private bool Grouped => status is "" && !calendar;
+    private static bool Running(ProjectSummary project) => project.StatusLabel == "EN_COURS";
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private enum Pop { None, Status, Priority, Menu }
     private sealed record FormState(ProjectForm.FormKind Kind, ProjectSummary? Project, ClientSummary? FixedClient = null);
@@ -369,7 +404,7 @@
 
     private string root = "", status = "", search = "", note = "", priorityFilter = "";
     private string? loadError, loadedSheet;
-    private bool calendar, calendarFilters, agenda, estimatesUnreadable;
+    private bool calendar, agenda, estimatesUnreadable;
     private int page;
     private DateOnly month = new(DateTime.Today.Year, DateTime.Today.Month, 1), day = DateOnly.FromDateTime(DateTime.Today);
     private IReadOnlyList<ProjectSummary>? all;
@@ -440,12 +475,12 @@
 
     // ───────────── List ─────────────
 
-    /// <summary>An archived project only shows under « Archivés »; every other filter, « Tous » included, lists the active ones.</summary>
+    /// <summary>An archived project only shows under « Archivés »; « Actifs » leaves the finished ones to their own tab.</summary>
     private static bool MatchesStatus(ProjectSummary project, string filter) => filter switch
     {
         "ARCHIVES" => project.IsArchived,
         _ when project.IsArchived => false,
-        "" => true,
+        "" => project.StatusLabel != "TERMINE",
         "TODO" => project.Profile is null,
         var s => project.StatusLabel == s
     };
@@ -459,7 +494,14 @@
                 .Where(p => priorityFilter.Length == 0 || p.Priority.ToString() == priorityFilter)
                 .Where(p => text.Length == 0 || $"{p.Reference} {p.ProjectName} {p.ClientFolderName}".Contains(text, StringComparison.CurrentCultureIgnoreCase))
                 .ToArray();
-            var (column, ascending) = Preferences.ProjectSort;
+            var sorted = Sorted(projects);
+            return Grouped ? sorted.OrderBy(p => Running(p) ? 0 : 1).ToArray() : sorted;
+        }
+    }
+
+    private IReadOnlyList<ProjectSummary> Sorted(ProjectSummary[] projects)
+    {
+        var (column, ascending) = Preferences.ProjectSort;
             if (column == PrioritySort)
                 return projects.OrderBy(p => p.Priority == ProjectPriority.None ? 3 : ascending ? 3 - (int)p.Priority : (int)p.Priority - 1)
                     .ThenBy(p => p.Reference, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -473,7 +515,6 @@
                 _ => projects.OrderBy(p => p.Title(), StringComparer.CurrentCultureIgnoreCase)
             };
             return (ascending ? ordered : ordered.Reverse()).ToArray();
-        }
     }
 
     private string Subtitle
@@ -481,11 +522,9 @@
         get
         {
             if (all is null) return "Chargement des projets…";
-            var archived = all.Count(p => p.IsArchived);
-            var scope = status == "ARCHIVES" ? archived : all.Count - archived;
+            var scope = all.Count(p => MatchesStatus(p, status));
             var shown = Shown.Count;
-            return (shown == scope ? scope switch { 0 => "Aucun projet", 1 => "1 projet", var n => $"{n} projets" } : $"{shown} sur {scope} projets")
-                + (status != "ARCHIVES" && archived > 0 ? $" · {archived} archivé{(archived > 1 ? "s" : "")}" : "");
+            return shown == scope ? scope switch { 0 => "Aucun projet", 1 => "1 projet", var n => $"{n} projets" } : $"{shown} sur {scope} projets";
         }
     }
 
@@ -538,7 +577,8 @@
 
     private RenderFragment Calendar(IReadOnlyList<ProjectSummary> projects) => __builder =>
     {
-        var filtersActive = status.Length > 0 || priorityFilter.Length > 0;
+        // Nothing dated yet: the projects to plan come first, the empty month below.
+        var noneDated = projects.All(p => p.Profile?.DueDate is null);
         <div class="calendar-head">
             @if (!agenda)
             {
@@ -553,7 +593,6 @@
                     <button class="@(!agenda ? "on" : "")" aria-label="Vue mensuelle des échéances" @onclick="() => agenda = false">Mois</button>
                     <button class="@(agenda ? "on" : "")" aria-label="Vue à venir des échéances" @onclick="() => agenda = true">À venir</button>
                 </div>
-                <button class="btn small @(filtersActive || calendarFilters ? "on" : "")" @onclick="() => calendarFilters = !calendarFilters">@(filtersActive ? "Filtres actifs" : "Filtres")</button>
                 <button class="btn small" @onclick="Today">Aujourd’hui</button>
                 @if (!agenda)
                 {
@@ -562,6 +601,10 @@
                 }
             </div>
         </div>
+        @if (noneDated)
+        {
+            @Unplanned(projects)
+        }
         @if (agenda)
         {
             var dates = ProjectCalendar.Agenda(projects);
@@ -597,17 +640,25 @@
                     </button>
                 }
             </div>
-            <h3 class="day-title">@day.ToString("dddd d MMMM yyyy", French)</h3>
+            <h3 class="day-title">@French.TextInfo.ToTitleCase(day.ToString("dddd", French)) @day.ToString("d MMMM yyyy", French)</h3>
             var selected = ProjectCalendar.Agenda(projects).Where(p => p.Profile!.DueDate == day).ToArray();
             @if (selected.Length == 0)
             {
-                <p class="faint">Aucune échéance ce jour. Planifiez un projet depuis « À planifier » ci-dessous.</p>
+                <p class="faint">Aucune échéance ce jour. Planifiez un projet depuis « À planifier ».</p>
             }
             @foreach (var project in selected)
             {
                 @CalendarProject(project)
             }
         }
+        @if (!noneDated)
+        {
+            @Unplanned(projects)
+        }
+    };
+
+    private RenderFragment Unplanned(IReadOnlyList<ProjectSummary> projects) => __builder =>
+    {
         var unplanned = projects.Where(p => p.Profile?.DueDate is null).ToArray();
         <details class="section-fold" open="@(unplanned.Length > 0 && projects.All(p => p.Profile?.DueDate is null))">
             <summary>À planifier · @unplanned.Length projet@(unplanned.Length == 1 ? "" : "s") <span class="faint">Choisissez une date pour ces projets. Aucun fichier ne sera déplacé.</span></summary>

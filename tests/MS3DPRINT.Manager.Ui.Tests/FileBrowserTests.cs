@@ -70,7 +70,7 @@ public sealed class FileBrowserTests : BunitContext, IDisposable
         var browser = Browser();
 
         Assert.Equal(["Dossier", "piece.stl", "plan.pdf"], browser.FindAll(".file-texts strong").Select(e => e.TextContent));
-        Assert.Equal("2 fichier(s) · 1 dossier(s)", browser.Find(".status").TextContent);
+        Assert.Equal("2 fichiers · 1 dossier", browser.Find(".status").TextContent);
 
         browser.Find("input[type=search]").Input("plan");
         browser.WaitForAssertion(() => Assert.Equal(["plan.pdf"], browser.FindAll(".file-texts strong").Select(e => e.TextContent)));
@@ -82,7 +82,7 @@ public sealed class FileBrowserTests : BunitContext, IDisposable
         var browser = Browser();
 
         browser.Find(".file-table").KeyDown(new KeyboardEventArgs { Key = "a", CtrlKey = true });
-        browser.WaitForAssertion(() => Assert.Contains("2 fichier(s) sélectionné(s)", browser.Find(".selection-bar").TextContent));
+        browser.WaitForAssertion(() => Assert.Contains("2 fichiers sélectionnés", browser.Find(".selection-bar").TextContent));
 
         browser.Find(".file-table").KeyDown(new KeyboardEventArgs { Key = "Escape" });
         browser.WaitForAssertion(() => Assert.Empty(browser.FindAll(".selection-bar")));

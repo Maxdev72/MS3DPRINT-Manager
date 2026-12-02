@@ -1,4 +1,4 @@
-/* Surveillance (design v1.0.51): same size in every state, thin accent line with a dot, few colours. */
+/* Surveillance (direction A, 2 décembre 2026): same size in every state, thin accent line with a dot, few colours. */
 .page.wide { max-width: none; }
 .overline { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .board { display: flex; flex-direction: column; gap: 24px; background: var(--panel); }
@@ -12,43 +12,41 @@
 .board-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-left: auto; }
 .size-slider { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .size-slider input { width: 180px; accent-color: var(--accent); }
-/* The four counters stay on one line and grow with the window: their text is sized from the strip width. */
-.stages-host { container-type: inline-size; }
-.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6em; font-size: clamp(14px, 1.2cqi, 24px); }
-/* Same material as the printer cards below, so the page reads as one surface. */
-.stage { position: relative; display: flex; flex-direction: column; gap: .4em; padding: 1.1em 1.3em; border-radius: 16px; background: var(--raised); border: 1px solid var(--line); overflow: hidden; }
-.stage-title { display: flex; align-items: center; gap: .6em; font-size: .93em; color: var(--muted); }
-.stage-icon { display: grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: .6em; background: var(--accent-soft); color: var(--accent); }
-.stage.warn .stage-icon, .stage.warn strong { color: var(--warn); }
-.stage.danger .stage-icon, .stage.danger strong { color: var(--danger); }
-.stage strong { color: var(--text); line-height: 1.1; font-family: inherit; font-variant-numeric: tabular-nums; font-size: 2.15em; font-weight: 500; letter-spacing: -.03em; }
-.stage-note { font-size: max(12px, .9em); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The summary is a sentence, not four boxes: figures in the text colour, words muted, red only for alerts. */
+.board-summary { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; font-size: 14.5px; color: var(--muted); }
+.sum { white-space: nowrap; }
+/* The dot ends a part, so a wrapped line never starts with one. */
+.sum:not(:last-child)::after { content: "·"; margin: 0 12px; color: var(--faint); }
+.sum strong { color: var(--text); font-weight: 600; }
+.sum.danger, .sum.danger strong { color: var(--danger); }
+.sum.warn strong { color: var(--warn); }
+.sum .faint { margin-left: 4px; }
 .cards { display: grid; gap: 24px; align-items: start; }
 
-.pcard { --tone: var(--line); position: relative; container-type: inline-size; border-radius: 16px; border: 1px solid var(--line); background: var(--raised); overflow: hidden;
-         transition: border-color .16s; }
+.pcard { --tone: var(--muted); position: relative; container-type: inline-size; border-radius: 14px; border: 1px solid var(--line); background: var(--raised); overflow: hidden; }
 .pcard.info { --tone: var(--accent); }
 .pcard.warn { --tone: var(--warn); }
 .pcard.danger { --tone: var(--danger); }
 .pcard.ok { --tone: var(--ok); }
-/* The card opens nothing: hovering only marks the one under the pointer, no lift. */
-.pcard:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-.pcard-halo { position: absolute; inset: 0 0 auto 0; height: 120px; pointer-events: none; background: linear-gradient(to bottom, color-mix(in srgb, var(--tone) 16%, transparent), transparent); animation: pcard-breathe 3s ease-in-out infinite alternate; }
-.pcard:not(.info):not(.warn):not(.danger):not(.ok) .pcard-halo { display: none; }
+
 @keyframes pcard-breathe { to { opacity: .45; } }
 /* Laid out for a 400 px card and scaled with it: text grows on a large screen, never below half size. */
 .pcard-body { position: relative; font-size: max(7px, 3.5cqi); padding-bottom: .3em; }
-.pcard-strip { height: 3px; background: var(--tone); }
-.pcard-head { display: flex; align-items: center; gap: .57em; padding: 1.14em; }
-.pcard-chip { display: grid; place-items: center; width: 2.3em; height: 2.3em; border-radius: .6em; background: var(--accent-soft); color: var(--accent); flex: none; }
+
+.pcard-head { display: flex; align-items: center; gap: .8em; padding: 1em 1.14em; }
+
 .pcard .icon { width: 1.15em; height: 1.15em; }
 .pcard-name { flex: 1; min-width: 0; font-size: 1.07em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pbadge { display: inline-flex; align-items: center; gap: .3em; height: 1.85em; padding: 0 .65em; border: 0; border-radius: .5em; background: var(--hover); color: var(--muted); font: inherit; font-size: .8em; font-weight: 600; white-space: nowrap; }
-.pbadge.info { color: var(--accent); background: var(--accent-soft); }
+/* The state in words with a small dot of its colour: the only colour on a running card besides the progress line. */
+.pstate { display: inline-flex; align-items: center; gap: .45em; font-size: .86em; color: var(--muted); white-space: nowrap; }
+.pstate i { width: .5em; height: .5em; border-radius: 50%; background: var(--tone); }
+.pbadge { display: inline-flex; align-items: center; gap: .3em; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: .86em; font-weight: 600; white-space: nowrap; }
+.pbadge.info { color: var(--accent); }
 .pbadge.warn { color: var(--warn); }
 .pbadge.danger { color: var(--danger); }
 .pbadge.ok { color: var(--ok); }
-button.pbadge { cursor: pointer; }
+button.pbadge { cursor: pointer; border-radius: 6px; }
+button.pbadge:hover { text-decoration: underline; }
 .pcard-camera { position: relative; aspect-ratio: 16 / 9; background: linear-gradient(#0E1626, #04070D); overflow: hidden; }
 .pcard-camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .pcard-waiting { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .85em; padding: 0 1.7em; text-align: center; white-space: pre-line;
@@ -57,37 +55,37 @@ button.pbadge { cursor: pointer; }
 .pcard-live { position: absolute; top: .57em; left: .57em; display: inline-flex; align-items: center; gap: .3em; padding: .28em .57em; border-radius: 99px; background: rgba(0,0,0,.6); color: #fff; font-size: .78em; font-weight: 600; }
 .pcard-live i { width: .5em; height: .5em; border-radius: 50%; background: #FF4D4D; animation: pcard-breathe 1.2s ease-in-out infinite alternate; }
 .pcard-full { position: absolute; top: .57em; right: .57em; display: grid; place-items: center; width: 2.3em; height: 2.3em; border: 0; border-radius: .6em; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
-.pcard-section { display: flex; flex-direction: column; gap: 1.14em; padding: 1.3em 1.14em 1.14em; }
-.pcard-job { display: flex; gap: .57em; align-items: flex-start; min-height: 2.86em; font-weight: 600; }
+.pcard-section { display: flex; flex-direction: column; gap: 1em; padding: 1.1em 1.14em 1.14em; }
+.pcard-job { display: flex; gap: .57em; align-items: flex-start; min-height: 2.86em; color: var(--muted); }
 .pcard-job span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pcard-job.muted { color: var(--muted); font-weight: 400; }
+.pcard-job.muted { color: var(--faint); }
 .pcard-progress { display: flex; align-items: center; gap: 1.14em; height: 1.43em; transition: opacity .3s; }
-.pcard-track { position: relative; flex: 1; height: .43em; border-radius: 99px; background: var(--hover); }
-.pcard-fill { height: 100%; border-radius: 99px; background: var(--accent); box-shadow: 0 0 .7em var(--accent-soft); transition: width .7s cubic-bezier(.33,1,.68,1); }
+.pcard-track { position: relative; flex: 1; height: .28em; border-radius: 99px; background: var(--hover); }
+.pcard-fill { height: 100%; border-radius: 99px; background: var(--accent); transition: width .7s cubic-bezier(.33,1,.68,1); }
 .pcard-fill.done { background: var(--ok); }
-.pcard-dot { position: absolute; top: 50%; width: 1em; height: 1em; margin: -.5em 0 0 -.5em; border-radius: 50%; background: var(--accent); border: .21em solid var(--raised); transition: left .7s cubic-bezier(.33,1,.68,1); }
+.pcard-dot { position: absolute; top: 50%; width: .85em; height: .85em; margin: -.425em 0 0 -.425em; border-radius: 50%; background: var(--accent); border: .2em solid var(--raised); transition: left .7s cubic-bezier(.33,1,.68,1); }
 .pcard-check { position: absolute; top: 50%; display: grid; place-items: center; width: 1.57em; height: 1.57em; margin: -.79em 0 0 -.79em; border-radius: 50%; background: var(--ok); border: .21em solid var(--raised); color: #fff; animation: pcard-pop .42s ease-out; }
 .pcard-check .icon { width: .86em; height: .86em; stroke-width: 3; }
 @keyframes pcard-pop { from { transform: scale(.4); } }
-.pcard-percent { font-variant-numeric: tabular-nums; min-width: 4em; text-align: right; font-size: 1.28em; font-weight: 600; }
+.pcard-percent { font-variant-numeric: tabular-nums; min-width: 3.6em; text-align: right; font-size: 1.14em; font-weight: 600; }
 .pcard-percent small { font-size: .62em; color: var(--muted); font-weight: 400; }
 .pcard-facts { position: relative; padding: 0 1.14em 1.14em; }
 .pcard-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .86em; transition: opacity .3s; }
 .pcard.ok .pcard-state { color: var(--ok); }
-.pcard-state { position: absolute; inset: 0 1.14em 1.14em; display: flex; align-items: center; justify-content: center; gap: 1.14em; border-radius: .7em; background: var(--hover); color: var(--accent); }
+.pcard-state { position: absolute; inset: 0 1.14em 1.14em; display: flex; align-items: center; gap: .9em; color: var(--muted); }
 .pcard-state div { display: flex; flex-direction: column; gap: .3em; color: var(--text); }
-.pcard-state strong { font-size: 1.28em; font-weight: 600; }
-.pcard-state .icon { width: 2em; height: 2em; }
-.ptile { position: relative; display: flex; flex-direction: column; gap: .57em; padding: .86em; border-radius: .7em; background: var(--hover); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; min-width: 0; }
-.ptile-label { display: flex; align-items: center; gap: .57em; font-size: .86em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ptile-icon { display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: .6em; background: var(--accent-soft); color: var(--accent); flex: none; }
-.ptile-icon .icon { width: 1em; height: 1em; }
+.pcard-state strong { font-size: 1.14em; font-weight: 600; }
+.pcard-state .icon { width: 1.6em; height: 1.6em; }
+/* Facts as plain figures under a small label: no box, no icon. */
+.ptile { position: relative; display: flex; flex-direction: column; gap: .3em; min-width: 0; padding: .2em 0; }
+.ptile-label { font-size: .8em; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 .ptile-value { font-variant-numeric: tabular-nums; font-size: 1.28em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ptile-value small { font-size: .67em; font-weight: 400; color: var(--muted); }
-.ptile-note { font-size: .86em; color: var(--faint); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.ptile-gauge { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); opacity: .6; transition: width .7s; }
-.pcard-details { padding-top: .6em; transition: opacity .3s; }
-.pcard-details h4 { display: flex; align-items: center; gap: .57em; margin: 0; font-size: .78em; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); opacity: .85; }
+.ptile-note { font-size: .8em; color: var(--faint); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+
+.pcard-details { padding-top: .4em; border-top: 1px solid var(--line); margin: 0 1.14em; padding-left: 0; padding-right: 0; transition: opacity .3s; }
+.pcard-details h4 { margin: 0; font-size: .8em; font-weight: 500; color: var(--faint); }
 .pcard-trays { display: flex; flex-wrap: wrap; gap: .57em; min-height: 3.7em; align-items: center; }
 .pcard-tray { display: flex; flex-direction: column; align-items: center; gap: .3em; width: 3.7em; }
 .pcard-tray i { width: 2em; height: 2em; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); }
@@ -100,7 +98,5 @@ button.pbadge { cursor: pointer; }
 .camera-full:not([open]) { display: none; }
 .camera-full img { width: 100%; height: 100%; object-fit: contain; }
 .camera-caption { position: absolute; top: 24px; left: 24px; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.63); color: #fff; font-size: 14px; }
-@media (prefers-reduced-motion: reduce) { .pcard-halo, .pcard-live i, .pcard-check { animation: none; } .pcard-fill, .pcard-dot { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pcard-live i, .pcard-check { animation: none; } .pcard-fill, .pcard-dot { transition: none; } }
 
-/* The four stages stay on one line and shrink with the width; two by two once their notes would be cut. */
-@container (max-width: 680px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

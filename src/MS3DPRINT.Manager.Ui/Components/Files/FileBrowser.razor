@@ -35,12 +35,12 @@
             }
         </div>
         <div class="row-actions">
+            <button class="btn small primary" disabled="@importing" @onclick="PickAndImport"><Icon Name="download" Size="14" />Importer des fichiers</button>
+            <button class="btn small" @onclick="() => creatingFolder = true"><Icon Name="plus" Size="14" />Nouveau dossier</button>
             @if (Project is not null)
             {
                 <button class="btn small @(AllFiles ? "on" : "")" title="Afficher tous les fichiers de tous les dossiers, sans ouvrir chaque dossier" @onclick="ToggleAllFiles"><Icon Name="file" Size="14" />Vue à plat</button>
             }
-            <button class="btn small" @onclick="() => creatingFolder = true"><Icon Name="plus" Size="14" />Nouveau dossier</button>
-            <button class="btn small" disabled="@importing" @onclick="PickAndImport"><Icon Name="download" Size="14" />Importer des fichiers</button>
             <button class="ibtn" aria-label="Actualiser les fichiers" title="Actualiser les fichiers" @onclick="LoadAsync"><Icon Name="refresh" Size="17" /></button>
         </div>
     </div>
@@ -67,7 +67,7 @@
     @if (selected.Count > 0)
     {
         <div class="selection-bar">
-            <span aria-live="polite">@selected.Count fichier(s) sélectionné(s)</span>
+            <span aria-live="polite">@Plural(selected.Count, "fichier") @(selected.Count > 1 ? "sélectionnés" : "sélectionné")</span>
             <button class="btn small" aria-label="Joindre la sélection à un e-mail Thunderbird" @onclick="() => Mail(selected.ToArray())">Joindre à un e-mail</button>
             <button class="btn small" aria-label="Déplacer la sélection" disabled="@busy" @onclick="() => moving = new Moving(selected.ToArray(), null)">Déplacer</button>
             <button class="btn small danger" aria-label="Mettre la sélection à la corbeille" disabled="@busy" @onclick="() => TrashBatch(selected.ToArray())">Corbeille</button>
@@ -183,7 +183,7 @@
 @if (moving is { } move)
 {
     <FolderPicker Root="@Root" Start="@Directory" Excluded="@move.Excluded"
-                  Title="@(move.Paths.Count == 1 ? "Déplacer « " + Path.GetFileName(move.Paths[0]) + " »" : $"Déplacer {move.Paths.Count} fichier(s)")" OnDone="d => Move(move, d)" />
+                  Title="@(move.Paths.Count == 1 ? "Déplacer « " + Path.GetFileName(move.Paths[0]) + " »" : $"Déplacer {move.Paths.Count} fichiers")" OnDone="d => Move(move, d)" />
 }
 @if (importPlan is { } plan)
 {
@@ -293,9 +293,12 @@
             var files = matches.Count(e => !e.IsDirectory);
             var filtered = query.Length > 0 || family != FileFamily.All;
             return matches.Count == 0 ? (entries.Count == 0 ? "Ce dossier est vide." : "Aucun résultat dans ce dossier.")
-                : $"{files:N0} fichier(s) · {matches.Count - files:N0} dossier(s)" + (filtered ? $" · sur {entries.Count:N0} éléments" : "");
+                : $"{Plural(files, "fichier")} · {Plural(matches.Count - files, "dossier")}" + (filtered ? $" · sur {entries.Count:N0} éléments" : "");
         }
     }
+
+    /// <summary>"0 fichier", "1 fichier", "2 fichiers" (French: singular below two).</summary>
+    public static string Plural(int count, string word) => $"{count:N0} {word}{(count > 1 ? "s" : "")}";
 
     private static string Hint(string path) => ThreeDFileSupport.IsPreviewable(path) ? "Aperçu 3D"
         : PreviewFileSupport.GetKind(path) != PreviewFileKind.None ? "Afficher le document" : "Ouvrir dans l’application associée";
@@ -443,8 +446,9 @@
         try
         {
             var result = await Task.Run(() => new FileBatchService().Execute(Root, Directory, paths, action, destination));
-            var verb = action == FileBatchOperation.Move ? "déplacé(s)" : "envoyé(s) à la corbeille";
-            Notifications.Notify($"{result.Completed.Count} fichier(s) {verb} · {result.Failures.Count} échec(s).", error: result.Failures.Count > 0,
+            var s = result.Completed.Count > 1 ? "s" : "";
+            var verb = action == FileBatchOperation.Move ? "déplacé" + s : "envoyé" + s + " à la corbeille";
+            Notifications.Notify($"{Plural(result.Completed.Count, "fichier")} {verb} · {Plural(result.Failures.Count, "échec")}.", error: result.Failures.Count > 0,
                 detail: result.Failures.Count == 0 ? null : "Le lot ne s’arrête pas au premier échec ; aucun fichier existant n’est écrasé." + Environment.NewLine + Environment.NewLine
                     + string.Join(Environment.NewLine + Environment.NewLine, result.Failures.Select(f => Path.GetFileName(f.Path) + Environment.NewLine + f.Message)));
             ClearSelection();

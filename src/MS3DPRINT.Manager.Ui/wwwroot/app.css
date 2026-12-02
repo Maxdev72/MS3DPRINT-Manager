@@ -500,7 +500,7 @@ td.actions-col.nowrap { white-space: nowrap; } td.actions-col.nowrap .ibtn { dis
    Motion explains, it never makes anyone wait: pages arrive with a short rise, lists in a capped cascade, the side menu's
    marker travels to the page chosen, drawers slide in from where they live. Reduced motion keeps the fades, drops the travel. */
 :root { --ease-out: cubic-bezier(.16, 1, .3, 1); --t-fast: 120ms; --t: 200ms; --t-slow: 320ms; --rise: 10px; --press: .97; }
-@media (prefers-reduced-motion: reduce) { :root { --rise: 0px; --press: 1; } .pcard-halo { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { :root { --rise: 0px; --press: 1; } }
 
 /* More room: wider pages, looser rhythm, airier rows. */
 .page { max-width: 1600px; gap: 40px; padding: clamp(28px, 4vw, 64px) clamp(24px, 4.5vw, 88px) 72px; }
@@ -752,3 +752,62 @@ tr:hover .point-toggle:not(.on), .point-toggle:focus-visible { border-color: var
   .home .columns { flex-direction: column; }
   .home .col-side { order: -1; }
 }
+
+/* Page titles take the focus after navigation (screen readers) without drawing a frame: a title is not a control. */
+h1:focus { outline: none; }
+
+/* ───── Projets, liste: title and the two things one does here (find, create); status tabs with their counts; a list whose
+   columns give way one by one as it narrows, what they held moving under the project name. ───── */
+.proj-head { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
+.proj-title { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+.proj-title h1 { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: -.035em; }
+.proj-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 1 1 380px; }
+.proj-tools .search-box { flex: 1; max-width: 340px; }
+.proj-tools .search-box input { width: 100%; }
+.proj-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-top: -12px; }
+.tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; transition: background var(--t-fast, .15s), color var(--t-fast, .15s); }
+.tab:hover { color: var(--text); }
+.tab.on { color: var(--text); background: var(--hover); font-weight: 500; }
+.tab-count { font-size: 12px; color: var(--faint); font-weight: 400; }
+.proj-bar-end { display: flex; align-items: center; gap: 10px; }
+.select.quiet { border-color: transparent; background: none; color: var(--muted); }
+.select.quiet:hover, .select.quiet.on { background: var(--hover); color: var(--text); }
+.proj-list { container-type: inline-size; margin-top: -12px; }
+.projects .col-flag { width: 40px; padding-right: 0; }
+.projects th.col-flag .sort { display: inline-flex; align-items: center; gap: 2px; padding-left: 7px; }
+.projects tbody tr { position: relative; }
+/* The whole row opens the sheet; its own buttons stay above that link. */
+.projects .row-link::after { content: ""; position: absolute; inset: 0; }
+.projects td button { position: relative; z-index: 1; }
+.projects .row-link strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.projects .sub { font-size: 12.5px; color: var(--faint); }
+.projects .sub-client, .projects .sub-due { display: none; }
+.projects .col-client { color: var(--muted); }
+/* Group headings: a quiet label with its count, no band of colour. */
+.projects .group-row th { padding: 22px 12px 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: left; border-bottom: 1px solid var(--line); background: none; }
+.projects .group-row th .num { margin-left: 8px; font-weight: 500; color: var(--faint); }
+.projects tbody .group-row:first-child th { padding-top: 10px; }
+.projects .pill-btn > .icon:last-child { opacity: 0; transition: opacity var(--t-fast, .15s); }
+.projects tr:hover .pill-btn > .icon:last-child, .projects .pill-btn:focus-visible > .icon:last-child { opacity: 1; }
+@container (max-width: 760px) { .projects .col-client { display: none; } .projects .sub-client { display: inline; } }
+@container (max-width: 560px) { .projects .col-due { display: none; } .projects .sub-due { display: inline; } }
+@media (max-width: 760px) { .seg-label { display: none; } }
+
+/* ───── Projets, fiche: what describes the project under its name, editable in place; files, then the working notes. ───── */
+.sheet-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.sheet-meta .pill-btn { margin-left: 0; height: 28px; padding: 0 8px; font-size: 13.5px; background: var(--hover); }
+.sheet-meta .pill-btn:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.sheet-meta .pill-btn .badge { background: none; padding: 0; height: auto; }
+.sheet-meta .quiet-meta { color: var(--muted); }
+.sheet-meta > .muted { margin-right: 4px; }
+/* Title and actions share the line while there is room; the actions then go under the title, never squeezed. */
+.sheet-head { flex-wrap: wrap; row-gap: 16px; }
+.sheet-head > div:first-child { flex: 1 1 420px; min-width: 0; gap: 12px; }
+.sheet-head > .row-actions { flex-wrap: nowrap; flex-shrink: 0; }
+@media (max-width: 1100px) {
+  .project-layout { grid-template-columns: minmax(0, 1fr); }
+  .project-side { order: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px 40px; align-items: start; padding-top: 24px; border-top: 1px solid var(--line); }
+}
+/* An empty date field shows its jj/mm/aaaa pattern as a hint, not as a value. */
+.field input[type="date"].empty::-webkit-datetime-edit { color: var(--faint); }

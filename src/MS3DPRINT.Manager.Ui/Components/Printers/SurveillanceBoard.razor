@@ -67,14 +67,13 @@
     }
     else
     {
-        <div class="stages-host">
-            <div class="stages">
-                @foreach (var stage in Counters(Monitor.Printers, DateTime.Now))
-                {
-                    @Stage(stage)
-                }
-            </div>
-        </div>
+        @* One line of words: what runs, what needs a look, what does not answer, what ends next. *@
+        <p class="board-summary">
+            @foreach (var stage in Counters(Monitor.Printers, DateTime.Now))
+            {
+                @Stage(stage)
+            }
+        </p>
 
         <div class="cards" style="grid-template-columns:repeat(auto-fill, minmax(min(100%, @(CardWidth)px), 1fr))">
             @foreach (var watched in Monitor.Printers)
@@ -130,11 +129,17 @@
 
     private static RenderFragment Stage(Counter c) => __builder =>
     {
-        <div class="stage @c.Tone">
-            <span class="stage-title"><span class="stage-icon"><Icon Name="@c.Icon" Size="15" /></span>@c.Title</span>
-            <strong>@c.Value</strong>
-            <span class="stage-note" title="@c.Note">@c.Note</span>
-        </div>
+        <span class="sum @c.Tone" title="@c.Note">
+            @if (c.Title == "Prochaine fin")
+            {
+                @("prochaine fin ")<strong class="num">@c.Value</strong>
+                @if (c.Value != "—") { <span class="faint">@c.Note.Split(" · ").Last()</span> }
+            }
+            else
+            {
+                <strong class="num">@c.Value</strong>@(" " + (c.Title == "Alertes" ? (c.Value is "0" or "1" ? "alerte" : "alertes") : c.Title.ToLowerInvariant()))
+            }
+        </span>
     };
 
     protected override async Task OnInitializedAsync()

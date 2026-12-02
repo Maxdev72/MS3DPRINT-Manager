@@ -15,7 +15,7 @@
                               Hint="@(FixedClient is null ? "Saisissez un nom ou un code, puis choisissez le client dans les résultats." : "Le projet est créé pour ce client.")" />
                 <label class="field"><span>Nom du projet</span><input placeholder="ex. Support de casque" @bind="v.Name" @bind:event="oninput" autofocus="@(FixedClient is not null)" /></label>
                 @Priority()
-                <label class="field"><span>Échéance de traitement</span><input type="date" @bind="v.Due" />
+                <label class="field"><span>Échéance</span><input type="date" class="@(v.Due is null ? "empty" : null)" @bind="v.Due" />
                     <span class="faint">Facultatif. Le projet apparaît au calendrier et dans les alertes.</span></label>
                 break;
             case FormKind.Edit:
@@ -29,7 +29,7 @@
                         }
                     </select>
                 </label>
-                <label class="field"><span>Échéance</span><input type="date" @bind="v.Due" /><span class="faint">Vide pour aucune échéance.</span></label>
+                <label class="field"><span>Échéance</span><input type="date" class="@(v.Due is null ? "empty" : null)" @bind="v.Due" /><span class="faint">Vide pour aucune échéance.</span></label>
                 @Priority()
                 <label class="field"><span>Description</span><textarea @bind="v.Description"></textarea></label>
                 <label class="field"><span>Notes internes</span><textarea @bind="v.Notes"></textarea></label>
@@ -43,7 +43,7 @@
                 <p class="muted">Les devis enregistrés restent liés au projet d’origine. Si vous copiez les fichiers, tous les documents du dossier seront repris ; les originaux sont conservés.</p>
                 break;
             case FormKind.Deadline:
-                <label class="field"><span>Date d’échéance du projet</span><input type="date" @bind="v.Due" autofocus /></label>
+                <label class="field"><span>Date d’échéance du projet</span><input type="date" class="@(v.Due is null ? "empty" : null)" @bind="v.Due" autofocus /></label>
                 <p class="muted">Cette date est partagée avec la fiche projet et le tableau de bord.</p>
                 break;
             case FormKind.Move:
