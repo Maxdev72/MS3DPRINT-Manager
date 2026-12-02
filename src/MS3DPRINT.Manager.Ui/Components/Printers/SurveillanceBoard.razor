@@ -36,10 +36,13 @@
                 <button aria-pressed="@((!Compact).ToString().ToLowerInvariant())" class="@(!Compact ? "on" : "")" title="Cartes détaillées : caméra, avancement, températures et AMS" @onclick="() => SetCompact(false)"><Icon Name="grid" Size="14" />Détaillées</button>
                 <button aria-pressed="@Compact.ToString().ToLowerInvariant()" class="@(Compact ? "on" : "")" title="Cartes compactes : caméra, état, avancement et fin prévue, sans températures ni AMS" @onclick="() => SetCompact(true)"><Icon Name="cube" Size="14" />Compactes</button>
             </div>
-            <label class="size-slider" title="Petites cartes : plus d’imprimantes par ligne ; grandes cartes : écran éloigné ou télévision">
-                <span class="faint">Taille</span>
-                <input type="range" min="280" max="900" step="20" aria-label="Taille des cartes" value="@CardWidth" @oninput="SetWidth" />
-            </label>
+            @if (Separate)
+            {
+                <label class="size-slider" title="Petites cartes : plus d’imprimantes par ligne ; grandes cartes : écran éloigné ou télévision">
+                    <span class="faint">Taille</span>
+                    <input type="range" min="280" max="900" step="20" aria-label="Taille des cartes" value="@CardWidth" @oninput="SetWidth" />
+                </label>
+            }
             <button class="btn small" title="Afficher la surveillance sur tout l’écran (F11 ; Échap pour quitter)" @onclick="FullScreen"><Icon Name="expand" Size="14" />Plein écran</button>
             @if (!Separate)
             {
@@ -78,7 +81,8 @@
     private WatchedPrinter? full;
 
     private bool Compact => Preferences.Surveillance.Compact;
-    private int CardWidth => Preferences.Surveillance.CardWidth;
+    // The size is a setting of the separate window (other screen, TV); in the main window the cards keep the standard width.
+    private int CardWidth => Separate ? Preferences.Surveillance.CardWidth : new SurveillanceView().CardWidth;
     private int Printing => Monitor.Printers.Count(p => p.Status?.IsPrinting == true);
     private int Offline => Monitor.Printers.Count(p => p.Status is null);
 
