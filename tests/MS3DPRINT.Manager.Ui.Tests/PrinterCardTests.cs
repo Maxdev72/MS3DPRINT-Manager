@@ -87,4 +87,30 @@ public sealed class PrinterCardTests : BunitContext
         var now = new DateTime(2026, 12, 1, 10, 0, 0);
         Assert.Equal(expected, PrinterCard.FinishDay(now.AddDays(days), now));
     }
+
+    [Fact]
+    public void Alerts_panel_closes_with_escape()
+    {
+        var card = Card(Printer(Running()));
+        card.Find("button.pbadge").Click();
+        Assert.Equal("true", card.Find("button.pbadge").GetAttribute("aria-expanded"));
+        card.Find(".pcard-alerts").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        Assert.Empty(card.FindAll(".pcard-alerts"));
+    }
+
+    [Fact]
+    public void Counters_name_pauses_alerts_connecting_printers_and_the_next_end()
+    {
+        var now = new DateTime(2026, 12, 2, 14, 0, 0);
+        var paused = Running() with { State = "PAUSE", RemainingMinutes = 30 };
+        var printers = new[] { Printer(Running()), Printer(paused), Printer(null, "Injoignable"), Printer(null) };
+        var c = SurveillanceBoard.Counters(printers, now).ToDictionary(x => x.Title);
+        Assert.Equal(("2", "dont 1 en pause"), (c["En impression"].Value, c["En impression"].Note));
+        Assert.Equal(("2", "danger"), (c["Alertes"].Value, c["Alertes"].Tone));
+        Assert.Equal(("1", "1 en connexion", "warn"), (c["Hors ligne"].Value, c["Hors ligne"].Note, c["Hors ligne"].Tone));
+        Assert.Equal(("14:30", "aujourd’hui · Bambu Lab H2D"), (c["Prochaine fin"].Value, c["Prochaine fin"].Note));
+        var calm = SurveillanceBoard.Counters([Printer(new BambuStatus("IDLE", null, null, null, null, null, 0, 0, 0, 0, 0, [], []))], now).ToDictionary(x => x.Title);
+        Assert.Equal(("0", "Aucune alerte", ""), (calm["Alertes"].Value, calm["Alertes"].Note, calm["Alertes"].Tone));
+        Assert.Equal("Toutes répondent", calm["Hors ligne"].Note);
+    }
 }

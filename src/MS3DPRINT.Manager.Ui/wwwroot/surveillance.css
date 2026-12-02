@@ -3,32 +3,36 @@
 .overline { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .board { display: flex; flex-direction: column; gap: 24px; background: var(--panel); }
 .board:fullscreen { padding: 24px; overflow-y: auto; }
-.board-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+/* Title and buttons share one line; the buttons go under the title only when the window is narrow. */
+.board-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+.board-title { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.board-title .muted { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.board-live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+.board-bar h1 { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: -.035em; }
+.board-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-left: auto; }
 .size-slider { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .size-slider input { width: 180px; accent-color: var(--accent); }
 /* The four counters stay on one line and grow with the window: their text is sized from the strip width. */
 .stages-host { container-type: inline-size; }
-.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6em; font-size: clamp(13px, 1.1cqi, 24px); }
-.stage { position: relative; display: flex; flex-direction: column; gap: .4em; padding: 1.1em 1.3em; border-radius: 1em; background: var(--hover); overflow: hidden; }
-.stage::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--line); }
-.stage.info::before { background: var(--accent); }
-.stage.warn::before { background: var(--warn); }
-.stage.ok::before { background: var(--ok); }
+.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6em; font-size: clamp(14px, 1.2cqi, 24px); }
+/* Same material as the printer cards below, so the page reads as one surface. */
+.stage { position: relative; display: flex; flex-direction: column; gap: .4em; padding: 1.1em 1.3em; border-radius: 16px; background: var(--raised); border: 1px solid var(--line); overflow: hidden; }
 .stage-title { display: flex; align-items: center; gap: .6em; font-size: .93em; color: var(--muted); }
 .stage-icon { display: grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: .6em; background: var(--accent-soft); color: var(--accent); }
-.stage.warn .stage-icon { color: var(--warn); }
-.stage.ok .stage-icon { color: var(--ok); }
-.stage strong { color: var(--text); font-family: inherit; font-variant-numeric: tabular-nums; font-size: 2.15em; font-weight: 500; letter-spacing: -.03em; }
-.stage .faint { font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage.warn .stage-icon, .stage.warn strong { color: var(--warn); }
+.stage.danger .stage-icon, .stage.danger strong { color: var(--danger); }
+.stage strong { color: var(--text); line-height: 1.1; font-family: inherit; font-variant-numeric: tabular-nums; font-size: 2.15em; font-weight: 500; letter-spacing: -.03em; }
+.stage-note { font-size: max(12px, .9em); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cards { display: grid; gap: 24px; align-items: start; }
 
 .pcard { --tone: var(--line); position: relative; container-type: inline-size; border-radius: 16px; border: 1px solid var(--line); background: var(--raised); overflow: hidden;
-         transition: transform .16s, border-color .16s, box-shadow .16s; }
+         transition: border-color .16s; }
 .pcard.info { --tone: var(--accent); }
 .pcard.warn { --tone: var(--warn); }
 .pcard.danger { --tone: var(--danger); }
 .pcard.ok { --tone: var(--ok); }
-.pcard:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 0 18px var(--accent-soft); }
+/* The card opens nothing: hovering only marks the one under the pointer, no lift. */
+.pcard:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .pcard-halo { position: absolute; inset: 0 0 auto 0; height: 120px; pointer-events: none; background: linear-gradient(to bottom, color-mix(in srgb, var(--tone) 16%, transparent), transparent); animation: pcard-breathe 3s ease-in-out infinite alternate; }
 .pcard:not(.info):not(.warn):not(.danger):not(.ok) .pcard-halo { display: none; }
 @keyframes pcard-breathe { to { opacity: .45; } }
@@ -53,7 +57,7 @@ button.pbadge { cursor: pointer; }
 .pcard-live { position: absolute; top: .57em; left: .57em; display: inline-flex; align-items: center; gap: .3em; padding: .28em .57em; border-radius: 99px; background: rgba(0,0,0,.6); color: #fff; font-size: .78em; font-weight: 600; }
 .pcard-live i { width: .5em; height: .5em; border-radius: 50%; background: #FF4D4D; animation: pcard-breathe 1.2s ease-in-out infinite alternate; }
 .pcard-full { position: absolute; top: .57em; right: .57em; display: grid; place-items: center; width: 2.3em; height: 2.3em; border: 0; border-radius: .6em; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
-.pcard-section { display: flex; flex-direction: column; gap: 1.14em; padding: 1.7em 1.14em 1.14em; }
+.pcard-section { display: flex; flex-direction: column; gap: 1.14em; padding: 1.3em 1.14em 1.14em; }
 .pcard-job { display: flex; gap: .57em; align-items: flex-start; min-height: 2.86em; font-weight: 600; }
 .pcard-job span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pcard-job.muted { color: var(--muted); font-weight: 400; }
@@ -69,11 +73,12 @@ button.pbadge { cursor: pointer; }
 .pcard-percent small { font-size: .62em; color: var(--muted); font-weight: 400; }
 .pcard-facts { position: relative; padding: 0 1.14em 1.14em; }
 .pcard-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .86em; transition: opacity .3s; }
+.pcard.ok .pcard-state { color: var(--ok); }
 .pcard-state { position: absolute; inset: 0 1.14em 1.14em; display: flex; align-items: center; justify-content: center; gap: 1.14em; border-radius: .7em; background: var(--hover); color: var(--accent); }
 .pcard-state div { display: flex; flex-direction: column; gap: .3em; color: var(--text); }
 .pcard-state strong { font-size: 1.28em; font-weight: 600; }
 .pcard-state .icon { width: 2em; height: 2em; }
-.ptile { position: relative; display: flex; flex-direction: column; gap: .57em; padding: .86em; border-radius: .7em; background: var(--hover); border: 1px solid rgba(255,255,255,.07); overflow: hidden; min-width: 0; }
+.ptile { position: relative; display: flex; flex-direction: column; gap: .57em; padding: .86em; border-radius: .7em; background: var(--hover); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; min-width: 0; }
 .ptile-label { display: flex; align-items: center; gap: .57em; font-size: .86em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ptile-icon { display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: .6em; background: var(--accent-soft); color: var(--accent); flex: none; }
 .ptile-icon .icon { width: 1em; height: 1em; }
@@ -85,16 +90,17 @@ button.pbadge { cursor: pointer; }
 .pcard-details h4 { display: flex; align-items: center; gap: .57em; margin: 0; font-size: .78em; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); opacity: .85; }
 .pcard-trays { display: flex; flex-wrap: wrap; gap: .57em; min-height: 3.7em; align-items: center; }
 .pcard-tray { display: flex; flex-direction: column; align-items: center; gap: .3em; width: 3.7em; }
-.pcard-tray i { width: 2em; height: 2em; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); }
+.pcard-tray i { width: 2em; height: 2em; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); }
 .pcard-tray small { font-size: .8em; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pcard-alerts { position: absolute; top: 3.5em; right: .8em; z-index: 3; width: min(380px, calc(100% - 1.6em)); max-height: 420px; overflow-y: auto; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); box-shadow: 0 16px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+.pcard-alerts:focus { outline: none; }
 .pcard-alerts header { display: flex; justify-content: space-between; align-items: center; }
 .pcard-alert { display: flex; flex-direction: column; gap: 4px; }
 .camera-full { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; cursor: zoom-out; }
 .camera-full:not([open]) { display: none; }
 .camera-full img { width: 100%; height: 100%; object-fit: contain; }
 .camera-caption { position: absolute; top: 24px; left: 24px; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.63); color: #fff; font-size: 14px; }
-@media (prefers-reduced-motion: reduce) { .pcard:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pcard-halo, .pcard-live i, .pcard-check { animation: none; } .pcard-fill, .pcard-dot { transition: none; } }
 
-/* The four stages stay on one line and shrink with the width; two by two only when really narrow. */
-@container (max-width: 520px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* The four stages stay on one line and shrink with the width; two by two once their notes would be cut. */
+@container (max-width: 680px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

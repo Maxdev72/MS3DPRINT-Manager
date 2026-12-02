@@ -8,9 +8,9 @@
     (another screen), this page shows none: the cameras are received and drawn once.
 *@
 <div class="page wide">
-    <header class="page-head"><h1>Surveillance</h1></header>
     @if (Desktop.IsWindowOpen(WindowPath))
     {
+        <header class="page-head"><h1>Surveillance</h1></header>
         <div class="state">
             <strong>La surveillance est ouverte dans sa fenêtre</strong>
             <p class="muted">Les cartes et les caméras s’affichent dans la fenêtre séparée, sur votre autre écran. Elles ne sont pas répétées ici, pour garder le logiciel léger.</p>
@@ -22,7 +22,7 @@
     }
     else
     {
-        <SurveillanceBoard />
+        <SurveillanceBoard Title="Surveillance" />
     }
 </div>
 

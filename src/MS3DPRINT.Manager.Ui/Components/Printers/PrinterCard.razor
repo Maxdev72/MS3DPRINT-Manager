@@ -19,7 +19,7 @@
             <strong class="pcard-name">@W.Printer.Name</strong>
             @if (Alerts.Count > 0)
             {
-                <button id="@("alerts-" + key)" class="pbadge danger" title="Lire les alertes de l’imprimante" aria-label="@($"{AlertsText} : lire le détail")" @onclick="ShowAlerts"><Icon Name="alert" Size="12" />@AlertsText</button>
+                <button id="@("alerts-" + key)" @ref="alertsButton" class="pbadge danger" aria-expanded="@alertsOpen.ToString().ToLowerInvariant()" title="Lire les alertes de l’imprimante" aria-label="@($"{AlertsText} : lire le détail")" @onclick="ShowAlerts"><Icon Name="alert" Size="12" />@AlertsText</button>
             }
             <span class="pbadge @Tone">@if (Tone == "info") { <Icon Name="play" Size="12" /> }@Badge</span>
         </header>
@@ -104,8 +104,8 @@
 
     @if (alertsOpen)
     {
-        <div class="pcard-alerts" role="dialog" aria-label="Alertes de l’imprimante">
-            <header><strong>@AlertsText</strong><button class="ibtn small" aria-label="Fermer" @onclick="() => alertsOpen = false"><Icon Name="close" Size="14" /></button></header>
+        <div class="pcard-alerts" role="dialog" aria-label="@("Alertes de " + W.Printer.Name)" tabindex="-1" @ref="alertsPanel" @onkeydown="AlertsKey">
+            <header><strong>@AlertsText</strong><button class="ibtn small" aria-label="Fermer" @onclick="CloseAlerts"><Icon Name="close" Size="14" /></button></header>
             @foreach (var alert in Alerts.OrderByDescending(a => a.Since))
             {
                 <div class="pcard-alert">
@@ -204,7 +204,31 @@
         Cameras.Release(W.Printer.Id);
     }
 
-    private void ShowAlerts() => alertsOpen = !alertsOpen;
+    private ElementReference alertsButton, alertsPanel;
+    private bool focusAlerts;
+
+    // The panel takes the focus when it opens (read at once by a screen reader), Échap closes it and gives the focus back to the badge.
+    private async Task ShowAlerts()
+    {
+        if (alertsOpen) { await CloseAlerts(); return; }
+        alertsOpen = focusAlerts = true;
+    }
+
+    private async Task CloseAlerts()
+    {
+        alertsOpen = false;
+        StateHasChanged();
+        try { await alertsButton.FocusAsync(); } catch (Exception e) when (e is JSException or InvalidOperationException) { } // badge gone with the alerts
+    }
+
+    private Task AlertsKey(KeyboardEventArgs e) => e.Key == "Escape" ? CloseAlerts() : Task.CompletedTask;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusAlerts) return;
+        focusAlerts = false;
+        await alertsPanel.FocusAsync();
+    }
 
     public void Dispose() { if (feed is not null) StopCamera(); }
 }

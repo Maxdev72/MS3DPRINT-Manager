@@ -12,6 +12,42 @@
     Compactes, card size (columns follow the width), full screen, a separate window to leave on a workshop screen.
 *@
 <div class="board" @ref="board">
+    @if (Title is not null || (Monitor.ReadError is null && Monitor.Printers.Count > 0))
+    {
+    <div class="board-bar">
+        @if (Title is not null)
+        {
+            <div class="board-title">
+                <h1>@Title</h1>
+                @if (Monitor.Printers.Count > 0)
+                {
+                    <span class="muted"><i class="board-live" aria-hidden="true"></i>@Monitor.Printers.Count imprimante@(Monitor.Printers.Count > 1 ? "s" : "") suivie@(Monitor.Printers.Count > 1 ? "s" : "") en direct · lecture seule</span>
+                }
+            </div>
+        }
+        @if (Monitor.ReadError is null && Monitor.Printers.Count > 0)
+        {
+        <div class="board-tools">
+            <div class="segmented" role="group" aria-label="Affichage des cartes">
+                <button aria-pressed="@((!Compact).ToString().ToLowerInvariant())" class="@(!Compact ? "on" : "")" title="Cartes détaillées : caméra, avancement, températures et AMS" @onclick="() => SetCompact(false)"><Icon Name="grid" Size="14" />Détaillées</button>
+                <button aria-pressed="@Compact.ToString().ToLowerInvariant()" class="@(Compact ? "on" : "")" title="Cartes compactes : caméra, état, avancement et fin prévue, sans températures ni AMS" @onclick="() => SetCompact(true)"><Icon Name="cube" Size="14" />Compactes</button>
+            </div>
+            @if (Separate)
+            {
+                <label class="size-slider" title="Petites cartes : plus d’imprimantes par ligne ; grandes cartes : écran éloigné ou télévision">
+                    <span class="faint">Taille</span>
+                    <input type="range" min="280" max="900" step="20" aria-label="Taille des cartes" value="@CardWidth" @oninput="SetWidth" />
+                </label>
+            }
+            <button class="btn small" title="Afficher la surveillance sur tout l’écran (F11 ; Échap pour quitter)" @onclick="FullScreen"><Icon Name="expand" Size="14" />Plein écran</button>
+            @if (!Separate)
+            {
+                <button class="btn small" title="Ouvrir la surveillance dans sa propre fenêtre" @onclick="OpenWindow"><Icon Name="camera" Size="14" />Fenêtre de surveillance</button>
+            }
+        </div>
+        }
+    </div>
+    }
     @if (Monitor.ReadError is { } readError)
     {
         <div class="state">
@@ -31,31 +67,12 @@
     }
     else
     {
-        <div class="board-bar">
-            <div class="segmented" role="group" aria-label="Affichage des cartes">
-                <button aria-pressed="@((!Compact).ToString().ToLowerInvariant())" class="@(!Compact ? "on" : "")" title="Cartes détaillées : caméra, avancement, températures et AMS" @onclick="() => SetCompact(false)"><Icon Name="grid" Size="14" />Détaillées</button>
-                <button aria-pressed="@Compact.ToString().ToLowerInvariant()" class="@(Compact ? "on" : "")" title="Cartes compactes : caméra, état, avancement et fin prévue, sans températures ni AMS" @onclick="() => SetCompact(true)"><Icon Name="cube" Size="14" />Compactes</button>
-            </div>
-            @if (Separate)
-            {
-                <label class="size-slider" title="Petites cartes : plus d’imprimantes par ligne ; grandes cartes : écran éloigné ou télévision">
-                    <span class="faint">Taille</span>
-                    <input type="range" min="280" max="900" step="20" aria-label="Taille des cartes" value="@CardWidth" @oninput="SetWidth" />
-                </label>
-            }
-            <button class="btn small" title="Afficher la surveillance sur tout l’écran (F11 ; Échap pour quitter)" @onclick="FullScreen"><Icon Name="expand" Size="14" />Plein écran</button>
-            @if (!Separate)
-            {
-                <button class="btn small" title="Ouvrir la surveillance dans sa propre fenêtre" @onclick="OpenWindow"><Icon Name="camera" Size="14" />Fenêtre de surveillance</button>
-            }
-        </div>
-
         <div class="stages-host">
             <div class="stages">
-                @Stage("Imprimantes", "printer", Monitor.Printers.Count.ToString(), "Suivies en direct", "", false)
-                @Stage("En impression", "play", Printing.ToString(), Printing == 0 ? "Aucune impression en cours" : "Avancement sur chaque carte", "info", Printing > 0)
-                @Stage("Hors ligne", "alert", Offline.ToString(), Offline > 0 ? "Injoignables ou en connexion" : "Toutes répondent", "warn", Offline > 0)
-                @Stage("Prochaine fin", "clock", NextEnd.Value, NextEnd.Note, "ok", NextEnd.Value != "—")
+                @foreach (var stage in Counters(Monitor.Printers, DateTime.Now))
+                {
+                    @Stage(stage)
+                }
             </div>
         </div>
 
@@ -76,6 +93,8 @@
 @code {
     /// <summary>In the separate window: no « Fenêtre de surveillance » button.</summary>
     [Parameter] public bool Separate { get; set; }
+    /// <summary>The page title, on the line of the buttons (the separate window has none).</summary>
+    [Parameter] public string? Title { get; set; }
 
     private ElementReference board;
     private WatchedPrinter? full;
@@ -83,20 +102,38 @@
     private bool Compact => Preferences.Surveillance.Compact;
     // The size is a setting of the separate window (other screen, TV); in the main window the cards keep the standard width.
     private int CardWidth => Separate ? Preferences.Surveillance.CardWidth : new SurveillanceView().CardWidth;
-    private int Printing => Monitor.Printers.Count(p => p.Status?.IsPrinting == true);
-    private int Offline => Monitor.Printers.Count(p => p.Status is null);
+    public sealed record Counter(string Title, string Icon, string Value, string Note, string Tone);
 
-    private (string Value, string Note) NextEnd =>
-        Monitor.Printers.Where(p => p.Status is { IsPrinting: true, RemainingMinutes: > 0 }).MinBy(p => p.Status!.RemainingMinutes) is { } next
-            ? (DateTime.Now.AddMinutes(next.Status!.RemainingMinutes!.Value).ToString("HH:mm"), $"{PrinterCard.FinishDay(DateTime.Now.AddMinutes(next.Status.RemainingMinutes.Value))} · {next.Printer.Name}")
-            : ("—", "Aucune fin prévue");
-
-    private static RenderFragment Stage(string title, string icon, string value, string note, string tone, bool active) => __builder =>
+    /// <summary>
+    /// What the workshop needs at a glance: prints running (pauses named), alerts and where, printers that do not answer
+    /// (still connecting apart), the next end. Colour only when there is something to see.
+    /// </summary>
+    public static IReadOnlyList<Counter> Counters(IReadOnlyList<WatchedPrinter> printers, DateTime now)
     {
-        <div class="stage @(active ? tone : "")">
-            <span class="stage-title"><span class="stage-icon"><Icon Name="@icon" Size="15" /></span>@title</span>
-            <strong>@value</strong>
-            <span class="faint">@note</span>
+        var printing = printers.Count(p => p.Status?.IsPrinting == true);
+        var paused = printers.Count(p => p.Status?.State == "PAUSE");
+        var withAlerts = printers.Where(p => p.Status?.Alerts.Count > 0).ToList();
+        var alerts = withAlerts.Sum(p => p.Status!.Alerts.Count);
+        var offline = printers.Count(p => p.Offline is not null);
+        var connecting = printers.Count(p => p.Offline is null && p.Status is null);
+        var next = printers.Where(p => p.Status is { IsPrinting: true, RemainingMinutes: > 0 }).MinBy(p => p.Status!.RemainingMinutes);
+        var end = next is null ? (DateTime?)null : now.AddMinutes(next.Status!.RemainingMinutes!.Value);
+        var of = $"sur {printers.Count} imprimante{(printers.Count > 1 ? "s" : "")}";
+        return
+        [
+            new("En impression", "play", printing.ToString(), printing == 0 ? "Aucune impression en cours" : paused > 0 ? $"dont {paused} en pause" : of, ""),
+            new("Alertes", "alert", alerts.ToString(), alerts == 0 ? "Aucune alerte" : string.Join(" · ", withAlerts.Select(p => p.Printer.Name)), alerts > 0 ? "danger" : ""),
+            new("Hors ligne", "printer", offline.ToString(), connecting > 0 ? $"{connecting} en connexion" : offline > 0 ? "Nouvel essai automatique" : "Toutes répondent", offline > 0 ? "warn" : ""),
+            new("Prochaine fin", "clock", end?.ToString("HH:mm") ?? "—", end is { } e ? $"{PrinterCard.FinishDay(e, now)} · {next!.Printer.Name}" : "Aucune fin prévue", ""),
+        ];
+    }
+
+    private static RenderFragment Stage(Counter c) => __builder =>
+    {
+        <div class="stage @c.Tone">
+            <span class="stage-title"><span class="stage-icon"><Icon Name="@c.Icon" Size="15" /></span>@c.Title</span>
+            <strong>@c.Value</strong>
+            <span class="stage-note" title="@c.Note">@c.Note</span>
         </div>
     };
 
