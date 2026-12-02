@@ -24,7 +24,8 @@
         <span class="task-chip">@(Block.Open switch { 0 => "Tout est fait", 1 => "1 à faire", _ => $"{Block.Open} à faire" })</span>
         @if (Block.Late)
         {
-            <span class="task-chip warn">En retard</span>
+            var late = Block.Tasks.Count(t => !t.IsCompleted && t.DueDate < Today);
+            <span class="task-chip warn">@(late > 1 ? $"{late} en retard" : "En retard")</span>
         }
         else if (Block.Next is { } next)
         {
