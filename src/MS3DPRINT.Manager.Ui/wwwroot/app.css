@@ -591,3 +591,6 @@ input, textarea { caret-color: var(--accent); }
 /* List headers: the actions drop under the title when they no longer fit beside it. */
 .list-head { flex-wrap: wrap; row-gap: 16px; }
 .list-head > :last-child:not(:first-child) { flex-shrink: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+/* A repeated row action (Restaurer): quiet outline until the row is pointed at. */
+.btn.quiet-btn { border-color: transparent; background: transparent; color: var(--muted); }
+tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line); color: var(--text); background: var(--panel); }

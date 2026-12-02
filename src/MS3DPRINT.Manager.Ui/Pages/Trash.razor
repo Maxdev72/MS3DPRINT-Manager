@@ -44,15 +44,17 @@
         else if (entries.Count > 0)
         {
             <table class="table">
-                <thead><tr><th>Élément</th><th>Supprimé le</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Élément</th><th>Type</th><th>Supprimé le</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                     @foreach (var entry in entries)
                     {
                         var pending = restoring.Contains(entry.Id);
                         <tr>
-                            <td><strong>@entry.Label</strong></td>
+                            @{ var (kind, name) = Describe(entry.Label); }
+                            <td title="@entry.Label"><strong>@name</strong></td>
+                            <td class="muted">@kind</td>
                             <td class="num">@entry.LocalDeletedAt.ToString("dd/MM/yyyy HH:mm")</td>
-                            <td class="actions-col"><button class="btn small" disabled="@pending" aria-label="@("Restaurer " + entry.Label)" @onclick="() => Restore(entry)">@(pending ? "Restauration…" : "Restaurer")</button></td>
+                            <td class="actions-col"><button class="btn small quiet-btn" disabled="@pending" aria-label="@("Restaurer " + entry.Label)" @onclick="() => Restore(entry)">@(pending ? "Restauration…" : "Restaurer")</button></td>
                         </tr>
                     }
                 </tbody>
@@ -108,5 +110,15 @@
         { Notifications.Notify(e.Message, error: true); }
         finally { restoring.Remove(entry.Id); }
         await LoadAsync();
+    }
+
+    /// <summary>« Projet : MF-2026-008 » → (Projet, MF-2026-008); a file name → (Fichier, name). The label itself is unchanged in the trash.</summary>
+    public static (string Kind, string Name) Describe(string label)
+    {
+        if (label.StartsWith("Fournisseur ", StringComparison.Ordinal)) return ("Fournisseur", label["Fournisseur ".Length..]);
+        var colon = label.IndexOf(" : ", StringComparison.Ordinal);
+        if (colon is > 0 and < 24) return (label[..colon], label[(colon + 3)..]);
+        var ext = Path.GetExtension(label);
+        return ext.Length is > 1 and <= 6 ? ("Fichier " + ext.TrimStart('.').ToUpperInvariant(), label) : ("Élément", label);
     }
 }
