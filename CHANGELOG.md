@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## Version 1.5.2 — 2 décembre 2026
+
+- Recettes : les plafonds du régime micro et de la franchise de TVA s’affichent en jauges, orange à 80 %, rouge une fois atteints.
+- Recettes et Achats : les boutons Corriger, Historique et Annuler n’apparaissent qu’au survol de la ligne ; l’icône du justificatif reste visible.
+- Imprimantes : volume d’impression et origine du tarif horaire (saisi ou amorti).
+- Modèles 3D : sites cochés plus discrets.
+- Pages encore un peu plus larges ; les champs de recherche affichent leur texte en entier.
+
 ## Version 1.5.1 — 2 décembre 2026
 
 - Pages plus larges et plus aérées, avec des animations discrètes : entrée des pages et des listes, repère qui suit la page dans le menu, boutons qui réagissent au clic.
