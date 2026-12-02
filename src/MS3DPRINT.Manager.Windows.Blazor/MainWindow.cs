@@ -44,6 +44,11 @@ internal sealed class MainWindow : Window
             e.WebView.CoreWebView2.WebMessageReceived += (_, message) => OnMessage(message);
             // An element shown full screen (Surveillance): the window fills the screen while it lasts.
             e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
+            // Out of sight (minimised or in the notification area), the pages give memory back; they keep running.
+            var web = e.WebView.CoreWebView2;
+            void Fit() => web.MemoryUsageTargetLevel = WindowState == WindowState.Minimized || !IsVisible ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            StateChanged += (_, _) => Fit();
+            IsVisibleChanged += (_, _) => Fit();
         };
         Content = view;
 
