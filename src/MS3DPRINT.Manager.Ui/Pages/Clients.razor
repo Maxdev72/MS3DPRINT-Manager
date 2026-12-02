@@ -24,7 +24,7 @@
             <div class="sheet-head">
                 <div>
                     <h1>@sheet.Title()</h1>
-                    <span class="muted">@sheet.ProfileLabel · <span class="num">@sheet.ClientCode</span> · @Plural(sheet.ProjectCount, "projet", "projets")</span>
+                    <span class="muted">@sheet.ProfileLabel · <span class="num">@sheet.ClientCode</span> · @Plural(clientProjects?.Count ?? sheet.ProjectCount, "projet", "projets")</span>
                 </div>
                 <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
             </div>
@@ -64,7 +64,7 @@
                         @foreach (var project in clientProjects)
                         {
                             <tr>
-                                <td><a class="row-link" href="@("projets?fiche=" + Uri.EscapeDataString(project.ProjectPath))"><span class="faint num">@project.Reference</span> · <strong>@project.Title()</strong></a></td>
+                                <td><a class="row-link" href="@("projets?fiche=" + Uri.EscapeDataString(project.ProjectPath))"><strong>@project.Title()</strong><span class="faint num">@project.Reference</span></a></td>
                                 <td><span class="badge @StatusClass(project)">@StatusLabel(project)</span></td>
                                 <td class="num">@(project.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "—")</td>
                             </tr>

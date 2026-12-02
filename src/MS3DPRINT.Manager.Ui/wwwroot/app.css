@@ -202,7 +202,7 @@ body { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 .field-error { margin: -20px 0 0; color: var(--danger); font-size: 13px; }
 .task-sheet { display: flex; flex-direction: column; }
 .task-project { display: flex; align-items: center; gap: 8px; margin: 20px 0 4px; padding: 10px 8px; border-radius: 12px; background: var(--hover); }
-.task-project.late { box-shadow: inset 3px 0 0 var(--warn); }
+/* late is already said by the « En retard » badge: no coloured edge (PRODUCT.md). */
 .task-project-name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .task-project-name strong { font-size: 16px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-project-name .faint { font-size: 12.5px; }
@@ -246,7 +246,7 @@ div.task-project-name { cursor: default; padding-left: 4px; }
 .table .sort { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
 .table .sort:hover { color: var(--text); }
 .table .actions-col { width: 48px; text-align: right; }
-.table .actions-col .ibtn { vertical-align: middle; }
+.table .actions-col .ibtn { display: inline-grid; vertical-align: middle; }
 .table .accent { color: var(--accent); }
 .row-link { display: flex; flex-direction: column; gap: 3px; color: inherit; text-decoration: none; }
 .row-link .faint { font-size: 12.5px; }
@@ -579,3 +579,15 @@ input, textarea { caret-color: var(--accent); }
 .site-chip:hover { border-color: color-mix(in srgb, var(--text) 18%, transparent); }
 /* Toolbar search boxes keep their whole placeholder. */
 .page .search { flex: 0 1 320px; min-width: 240px; }
+/* Projet sheet: a roomier side column, facts two by two, task dates aligned, readable amounts. */
+.project-layout { grid-template-columns: minmax(0, 1fr) clamp(320px, 22vw, 420px); gap: clamp(40px, 3vw, 64px); }
+.project-side .sheet-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; }
+.project-side .li { display: flex; align-items: baseline; gap: 12px; }
+.project-side .li-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.balance dd { font-size: 17px; font-variant-numeric: tabular-nums; }
+/* Tables: amounts, dates and references never break; headers keep the text font. */
+.table td.num, .table td .num { white-space: nowrap; }
+.table th.num { font-family: inherit; }
+/* List headers: the actions drop under the title when they no longer fit beside it. */
+.list-head { flex-wrap: wrap; row-gap: 16px; }
+.list-head > :last-child:not(:first-child) { flex-shrink: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
