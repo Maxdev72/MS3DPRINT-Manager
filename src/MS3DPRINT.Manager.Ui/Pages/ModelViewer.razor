@@ -28,9 +28,9 @@
             }
         </div>
         <div class="row-actions wrap">
-            <button class="btn" @onclick="Pick"><Icon Name="file" Size="15" />Ouvrir un fichier</button>
             @if (mesh is not null)
             {
+                <button class="btn" @onclick="Pick"><Icon Name="file" Size="15" />Ouvrir un autre fichier</button>
                 <button class="btn" @onclick="OpenSlicer">Ouvrir dans le trancheur</button>
                 <a class="btn" href="@($"rendu?modele={Uri.EscapeDataString(path!)}")"><Icon Name="cube" Size="15" />Rendu produit</a>
                 <button class="btn primary" disabled="@(mass is null)" @onclick="CreateEstimate"><Icon Name="calc" Size="15" />Créer une estimation</button>
@@ -45,7 +45,7 @@
             {
                 <div class="viewer-empty">
                     <span>@(error ?? "Déposez ici un fichier STL, OBJ ou 3MF")</span>
-                    <button class="btn" @onclick="Pick">Choisir un fichier…</button>
+                    <button class="btn primary" @onclick="Pick"><Icon Name="file" Size="15" />Ouvrir un fichier</button>
                 </div>
             }
             @if (measuring)

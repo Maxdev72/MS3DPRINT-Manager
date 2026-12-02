@@ -22,6 +22,16 @@
     Choices, colours, each part's orientation and cameras are kept between visits (same render.json as the current version).
 *@
 <div class="page wide render-page">
+    <header class="page-head list-head">
+        <div class="tasks-title">
+            <h1>Rendu produit</h1>
+            @if (model is not null)
+            {
+                <span class="file-chip" title="@model"><Icon Name="file" Size="15" /> @ModelName</span>
+                <button class="btn small" @onclick="Browse">Changer de modèle…</button>
+            }
+        </div>
+    </header>
     <div class="render-layout">
         <section class="render-stage-col">
             <div class="render-stage @(model is null ? "empty" : "")" data-drop="rendu" @ref="stage">
@@ -76,9 +86,6 @@
                 @switch (tab)
                 {
                     case 0:
-                        <div class="field"><span>Modèle</span>
-                            <div class="inline-pick"><span class="path-chip" title="@model">@(model is null ? "Aucun modèle" : ModelName)</span><button class="btn" @onclick="Browse">Ouvrir…</button></div>
-                        </div>
                         @if (loaded is not null)
                         {
                             <p class="faint">@orientationNote</p>
@@ -484,7 +491,7 @@
         await FindBlender();
         Desktop.FilesDropped += OnDropped;
         if (ModelQuery is { Length: > 0 } requested) await LoadModel(requested);
-        else ShowStatus(blender is null ? "" : "Ouvrez ou déposez un modèle pour commencer.");
+        else ShowStatus(""); // the empty stage already says to open or drop a model
     }
 
     /// <summary>Another model asked from the viewer or a file list while the page is open.</summary>

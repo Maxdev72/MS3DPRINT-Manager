@@ -690,3 +690,18 @@ tr:hover .point-toggle:not(.on), .point-toggle:focus-visible { border-color: var
 .card > .value-row + .value-row { margin-top: -12px; }
 .settings-cards { max-width: 960px; }
 @media (max-width: 700px) { .value-row { grid-template-columns: 1fr; } .value-row > .row-actions { justify-self: start; } }
+
+/* ---- Lot D (1.5.5): 3D tools ---- */
+.search-box.big input { flex: 1; width: auto; min-width: 0; }
+.sites-fold { margin-top: 8px; border-top: 1px solid var(--line); }
+.sites-fold > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; }
+.sites-fold > summary::-webkit-details-marker { display: none; }
+.sites-fold > summary svg { transform: rotate(-90deg); transition: transform var(--t-fast) var(--ease-out); color: var(--muted); }
+.sites-fold[open] > summary svg { transform: none; }
+.sites-fold > summary:hover strong { color: var(--text); }
+.sites-fold[open] > * + * { margin-top: 12px; }
+.sites-fold h2.settings-group { font-size: 13px; font-weight: 600; margin-top: 22px; }
+/* The stage fits the window under the page title, with its status line. */
+.render-stage { height: calc(100vh - 336px); }
+.viewer.big { height: calc(100vh - 296px); }
+@media (max-width: 1100px) { .render-stage, .viewer.big { height: 60vh; } }

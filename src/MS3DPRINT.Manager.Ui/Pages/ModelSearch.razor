@@ -20,14 +20,19 @@
         <button class="btn primary" disabled="@(query.Trim().Length == 0)" @onclick="Search">Rechercher</button>
     </div>
     @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+    <details class="sites-fold">
+        <summary>
+            <Icon Name="chevron" Size="15" />
+            <strong>Sites cherchés</strong>
+            <span class="faint">@SitesSummary</span>
+        </summary>
     <div class="row-actions wrap">
-        <span class="faint">@selected.Count site@(selected.Count > 1 ? "s" : "") coché@(selected.Count > 1 ? "s" : "")</span>
         <button class="btn small" @onclick="() => All(true)">Tout cocher</button>
         <button class="btn small" @onclick="() => All(false)">Tout décocher</button>
     </div>
     @foreach (var group in ModelSearchSite.Defaults.GroupBy(s => s.Category))
     {
-        <h3 class="settings-group">@group.Key</h3>
+        <h2 class="settings-group">@group.Key</h2>
         <div class="site-chips">
             @foreach (var site in group)
             {
@@ -38,6 +43,7 @@
             }
         </div>
     }
+    </details>
 </div>
 
 @code {
@@ -56,6 +62,17 @@
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         if (selected.Count == 0) selected = ModelSearchSite.Defaults.Where(s => s.Enabled).Select(s => s.Name).ToHashSet();
+    }
+
+    /// <summary>« 15 sur 15 · Thangs, Yeggi, Printables… »: what a search will open, without unfolding the list.</summary>
+    private string SitesSummary
+    {
+        get
+        {
+            var names = ModelSearchSite.Defaults.Where(s => selected.Contains(s.Name)).Select(s => s.Name).ToArray();
+            if (names.Length == 0) return "aucun site coché";
+            return $"{names.Length} sur {ModelSearchSite.Defaults.Count} · " + string.Join(", ", names.Take(3)) + (names.Length > 3 ? "…" : "");
+        }
     }
 
     private void Toggle(string name, bool on) { if (on) selected.Add(name); else selected.Remove(name); Save(); }

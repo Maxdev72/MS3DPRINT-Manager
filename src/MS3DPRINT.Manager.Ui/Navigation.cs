@@ -35,6 +35,14 @@ public static class Navigation
         new("Paramètres", "parametres", "sliders"),
     ];
 
+    /// <summary>Pages reached from another page rather than from the menu.</summary>
+    private static readonly IReadOnlyList<Entry> Other =
+    [
+        new("Visionneuse 3D", "visionneuse", "cube"),
+        new("Visionneuse 3D", "essai-3d", "cube"),
+        new("Dossiers", "dossiers", "folder"),
+    ];
+
     public static Entry? Find(string route) =>
-        Groups.SelectMany(g => g).Concat(Footer).FirstOrDefault(e => e.Route == route.Split('?', '#')[0].Trim('/'));
+        Groups.SelectMany(g => g).Concat(Footer).Concat(Other).FirstOrDefault(e => e.Route == route.Split('?', '#')[0].Trim('/'));
 }
