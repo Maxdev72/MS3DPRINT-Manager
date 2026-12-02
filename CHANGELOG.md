@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## Version 1.5.8 — 2 décembre 2026
+
+- Surveillance épurée : plus de halo, de liseré ni de cases autour des chiffres ; l’état s’écrit avec un petit point de couleur, les alertes en rouge ; les compteurs du haut deviennent une seule ligne (« 2 en impression · 6 alertes · 0 hors ligne · prochaine fin 17:05 »).
+- Projets : onglets Actifs, Terminés et Archivés ; les projets actifs sont groupés « En cours » puis « À faire » ; plus de colonnes Statut et Créé le, le statut se change depuis le menu « ⋯ » ; en fenêtre étroite, le client puis l’échéance passent sous le nom.
+- Fiche projet : statut, priorité et échéance dans l’en-tête ; calendrier sans panneau de filtres.
+- Fichiers : « Importer des fichiers » en premier, pluriels corrigés ; les dates vides s’affichent comme vides.
+
 ## Version 1.5.7 — 2 décembre 2026
 
 - Surveillance : les compteurs donnent les impressions en cours (pauses comprises et nommées), les alertes et les imprimantes concernées, les imprimantes hors ligne (celles en connexion à part) et la prochaine fin ; plus de bandeaux colorés, deux colonnes en fenêtre étroite.
