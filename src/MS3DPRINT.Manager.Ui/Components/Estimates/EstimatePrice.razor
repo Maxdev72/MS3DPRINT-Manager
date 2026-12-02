@@ -28,14 +28,12 @@
         <div class="price-result">
             <span class="muted">Résultat estimé</span>
             <strong class="@(v2.EstimatedResult < 0 ? "warn" : "ok")">@Money(v2.EstimatedResult)</strong>
-            <div class="price-line"><span class="muted">Marge réelle</span><span>@v2.ActualMarginPercent.ToString("0.00", French) %</span></div>
+            <span class="muted">marge @v2.ActualMarginPercent.ToString("0.0", French) %</span>
         </div>
-        <p class="price-status @(v2.BelowBreakEven ? "warn" : "")">@(v2.BelowBreakEven ? "Sous le prix plancher : commande potentiellement déficitaire." : "Coûts et charges retenus couverts.")</p>
-        <details class="section-fold">
-            <summary>Comprendre le prix</summary>
-            <div class="price-line"><span class="muted">Prix plancher</span><strong>@Money(v2.FloorPrice)</strong></div>
-            <div class="price-line"><span class="muted">Prix conseillé</span><strong>@Money(v2.RecommendedPrice)</strong></div>
-        </details>
+        @if (v2.BelowBreakEven)
+        {
+            <p class="price-status warn">Sous le prix plancher (@Money(v2.FloorPrice)) : commande potentiellement déficitaire.</p>
+        }
 
         var (amounts, labels, colors) = Breakdown(v2);
         var total = Result!.ExpectedCost;
@@ -110,6 +108,11 @@
                     @Line("Prix avant remise", Money(before))
                     @Line($"Remise ({Inputs.DiscountPercent:0.##} %)", "− " + Money(before - Result.FinalPrice))
                 }
+                @if (Notes is not null)
+                {
+                    <h4>Réglages appliqués</h4>
+                    <p class="faint pre">@Notes</p>
+                }
                 <p class="faint">Coûts de production affichés avant provision pour échecs. Le résultat tient compte des charges activées ; il ne constitue pas un bénéfice net fiscal.</p>
             </div>
         </details>
@@ -141,6 +144,8 @@
     [Parameter] public EstimateInputs? Inputs { get; set; }
     [Parameter] public EstimateResult? Result { get; set; }
     [Parameter] public bool Pending { get; set; }
+    /// <summary>The charges and workshop values behind the price, shown at the end of the detail.</summary>
+    [Parameter] public string? Notes { get; set; }
 
     private EstimateProfitability? P => Result?.V2;
 

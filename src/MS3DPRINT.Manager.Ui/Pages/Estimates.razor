@@ -23,20 +23,23 @@
     estimates below it. The whole calculation is EstimateForm, shared with the current version. A draft is kept while typing.
 *@
 <div class="page wide estimates">
-    <div class="estimate-layout">
-        <section class="estimate-form" data-drop="trancheur">
-            <header class="list-head">
-                <div class="tasks-title"><h1>@(form.Loaded is null || form.IsDuplicate ? "Préparer votre devis" : "Modifier le devis")</h1></div>
-                <div class="row-actions">
-                    <button class="ibtn" title="Comprendre les champs" aria-label="Aide des champs du devis" @onclick="() => helping = true"><Icon Name="help" Size="17" /></button>
-                    <a class="btn" href="parametres?section=atelier" title="Taux horaire, charges, échecs et valeurs proposées dans chaque devis"><Icon Name="sliders" Size="15" />Réglages de l’atelier</a>
-                    <button class="btn" @onclick="New"><Icon Name="plus" Size="15" />Nouveau devis</button>
-                </div>
-            </header>
+    <header class="estimate-head">
+        <div class="estimate-title">
+            <h1>@(form.Loaded is null || form.IsDuplicate ? "Préparer votre devis" : "Modifier le devis")</h1>
             @if (draftStatus is not null)
             {
                 <p class="faint">@draftStatus</p>
             }
+        </div>
+        <div class="row-actions">
+            <button class="ibtn" title="Comprendre les champs" aria-label="Aide des champs du devis" @onclick="() => helping = true"><Icon Name="help" Size="17" /></button>
+            <a class="ibtn" href="parametres?section=atelier" title="Réglages de l’atelier : taux horaire, charges, échecs et valeurs proposées dans chaque devis" aria-label="Réglages de l’atelier"><Icon Name="sliders" Size="17" /></a>
+            <button class="btn" @onclick="() => browsing = true"><Icon Name="file" Size="15" />Mes devis<span class="tab-count num">@history.Estimates.Count</span>@if (OtherDrafts.Count > 0) { <span class="faint">· @OtherDrafts.Count brouillon@(OtherDrafts.Count > 1 ? "s" : "")</span> }</button>
+            <button class="btn" @onclick="New"><Icon Name="plus" Size="15" />Nouveau devis</button>
+        </div>
+    </header>
+    <div class="estimate-layout">
+        <section class="estimate-form" data-drop="trancheur">
             @if (loadError is not null)
             {
                 <p class="field-error" role="alert">@loadError</p>
@@ -44,279 +47,331 @@
             @if (form.Loaded is not null && !form.IsV2)
             {
                 <div class="state compact">
-                    <p class="muted">Ce devis a été enregistré avec le moteur historique. Son prix est conservé. La conversion en V2 recalculera le prix avant l’enregistrement.</p>
-                    <button class="btn small" @onclick="ConvertToV2">Convertir ce devis en V2</button>
+                    <p class="muted">Ce devis a été enregistré avec l’ancien mode de calcul. Son prix est conservé. La conversion recalcule le prix avant l’enregistrement.</p>
+                    <button class="btn small" @onclick="ConvertToV2">Convertir au calcul actuel</button>
                 </div>
             }
 
-            <div class="form-row">
-                <label class="field"><span>Nom du devis</span><input @bind="form.Name" @bind:after="Changed" /></label>
-                <div class="field"><span>Projet associé</span>
-                    <div class="inline-pick">
-                        <select aria-label="Projet associé" value="@(form.Project?.ProjectPath ?? "")" @onchange="ChooseProject">
-                            <option value="">Aucun projet</option>
-                            @foreach (var p in projects)
-                            {
-                                <option value="@p.ProjectPath">@p.Title() · @p.Reference · @p.ClientTitle()</option>
-                            }
-                        </select>
-                        <button class="btn" title="Créer un projet et l’associer à ce devis" @onclick="StartProject"><Icon Name="plus" Size="14" />Créer un projet</button>
+            @* ───── 1. The order: what, for whom, how many ───── *@
+            <section class="step">
+                <h2 class="step-head"><span class="step-n">1</span>La commande</h2>
+                <div class="form-row">
+                    <label class="field"><span>Nom du devis</span><input @bind="form.Name" @bind:after="Changed" /></label>
+                    <div class="field"><span>Projet associé</span>
+                        <div class="inline-pick">
+                            <select aria-label="Projet associé" value="@(form.Project?.ProjectPath ?? "")" @onchange="ChooseProject">
+                                <option value="">Aucun projet</option>
+                                @foreach (var p in projects)
+                                {
+                                    <option value="@p.ProjectPath">@p.Title() · @p.Reference · @p.ClientTitle()</option>
+                                }
+                            </select>
+                            <button class="ibtn" title="Créer un projet et l’associer à ce devis" aria-label="Créer un projet" @onclick="StartProject"><Icon Name="plus" Size="15" /></button>
+                        </div>
                     </div>
                 </div>
-            </div>
-            <div class="field">
-                <span>Type de prestation</span>
-                <div class="segmented">
-                    @foreach (var (label, value) in new[] { ("Impression", 0), ("Modélisation seule", 1), ("Impression + modélisation", 2) })
+                <div class="form-row">
+                    <div class="field scope"><span>Type de prestation</span>
+                        <div class="segmented">
+                            @foreach (var (label, value) in new[] { ("Impression", 0), ("Modélisation seule", 1), ("Impression + modélisation", 2) })
+                            {
+                                <button class="@(form.Scope == value ? "on" : "")" @onclick="() => { form.Scope = value; Changed(); }">@label</button>
+                            }
+                        </div>
+                    </div>
+                    @if (Fabrication)
                     {
-                        <button class="@(form.Scope == value ? "on" : "")" @onclick="() => { form.Scope = value; Changed(); }">@label</button>
+                        @Num("Quantité", "pièces", () => form.Quantity, v => form.Quantity = v)
                     }
                 </div>
-            </div>
-            @if (form.IsV2 && form.Scope != 1)
-            {
-                <label class="check"><input type="checkbox" checked="@form.Outsourced" @onchange="e => { form.Outsourced = e.Value is true; Changed(); }" /> Fabrication confiée à un fournisseur</label>
-            }
-            @if (form.IsOutsourced)
-            {
-                <div class="sub-block">
-                    <p class="muted">Reportez le devis fournisseur pour toute la commande. Il remplace vos coûts d’impression internes, sans ajouter leurs aléas. Si le transport est déjà inclus dans l’achat, laissez-le à 0.</p>
-                    <div class="form-row">
-                        <label class="field"><span>Fournisseur (facultatif)</span><input @bind="form.Supplier" @bind:after="Changed" /></label>
-                        @Num("Quantité", "pièces", () => form.Quantity, v => form.Quantity = v)
-                    </div>
-                    <div class="form-row">
-                        @Num("Coût d’achat total", "€", () => form.Purchase, v => form.Purchase = v)
-                        @Num("Transport fournisseur", "€", () => form.Transport, v => form.Transport = v)
-                    </div>
-                    <p class="faint">Votre préparation, vos finitions et la livraison au client se renseignent dans « Interventions et frais ». Ne comptez chaque dépense qu’une fois.</p>
-                </div>
-            }
+            </section>
 
-            @if (form.InternalPrinting)
+            @* ───── 2. Fabrication: the slicer data, or the supplier's quote ───── *@
+            @if (Fabrication)
             {
-                <h2 class="zone"><Icon Name="printer" Size="16" />Impression</h2>
-                <div class="form-row">
-                    <label class="field"><span>Filament</span>
-                        <select value="@(form.Filament?.Id.ToString() ?? "")" @onchange="ChooseFilament">
-                            @if (form.Filament is null) { <option value="">Aucun filament : ajoutez-en un</option> }
-                            @foreach (var f in filaments)
-                            {
-                                <option value="@f.Id">@f.Brand @f.Name · @f.Material · @f.PricePerKg.ToString("0.00") €/kg</option>
-                            }
-                        </select>
-                    </label>
-                    <div class="field shrink"><span>&nbsp;</span><button class="btn" @onclick="() => addingFilament = true"><Icon Name="plus" Size="14" />Nouveau filament</button></div>
-                </div>
-                @if (form.IsV2)
-                {
-                    <label class="field"><span>Imprimante utilisée</span>
-                        <select disabled="@(!form.ReferenceRateUsed)" value="@(form.Printer?.Id.ToString() ?? "")" @onchange="ChoosePrinter">
-                            <option value="">Moyenne pondérée du parc</option>
-                            @foreach (var p in PrinterChoices)
-                            {
-                                <option value="@p.Id">@p.Name@(p.IsActive ? "" : " (inactive)")</option>
-                            }
-                        </select>
-                    </label>
-                }
-                <div class="form-row">
-                    @Num("Quantité de pièces", null, () => form.Quantity, v => form.Quantity = v)
-                    @Num("Forfait minimum par pièce", "€", () => form.Fee, v => form.Fee = v)
-                </div>
-                <label class="field"><span>Poids et durée saisis</span>
-                    <select value="@form.DataMode" @onchange="e => { form.DataMode = int.Parse((string)e.Value!); Changed(); }">
-                        <option value="0">Pour une pièce</option>
-                        <option value="1">Pour un plateau ou toute la commande</option>
-                    </select>
-                    <span class="faint">@BasisHint</span>
-                </label>
-                <div class="slicer-read">
-                    <button class="btn small" @onclick="PickSlicer"><Icon Name="file" Size="14" />Lire le fichier du slicer</button>
-                    <span class="faint">G-code (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) ou 3MF tranché : le poids et la durée sont remplis. Vous pouvez aussi déposer le fichier sur le formulaire.</span>
-                </div>
-                @if (form.IsV2 && form.DataMode == 1)
-                {
-                    @Num("Pièces par plateau", "pièces", () => form.Capacity, v => form.Capacity = v, "0 = toute la commande")
-                }
-                <div class="form-row">
-                    @Num(WeightLabel, "g", () => form.Weight, v => { form.Weight = v; form.PrintDataEntered = true; })
-                    <div class="field">
-                        <span>@DurationLabel</span>
-                        <span class="unit-input">
-                            <input inputmode="numeric" aria-label="Heures" value="@form.DurationHours" @onchange="e => SetDuration(e, true)" /><span class="faint">h</span>
-                            <input inputmode="numeric" aria-label="Minutes" value="@form.DurationMinutes" @onchange="e => SetDuration(e, false)" /><span class="faint">min</span>
-                        </span>
-                        @if (form.DurationInvalid)
+                <section class="step">
+                    <div class="step-head">
+                        <h2><span class="step-n">2</span>Fabrication</h2>
+                        @if (form.IsV2)
                         {
-                            <span class="field-error">Saisissez des heures entières et des minutes inférieures à 60.</span>
-                        }
-                    </div>
-                </div>
-                <div class="form-row">
-                    @Num("Amortissement machine (fiche imprimante)", "€/h", () => form.Rate, v => form.Rate = v, disabled: !form.ReferenceRateUsed)
-                    @Num("Prix de l’électricité", "€/kWh", () => form.Kwh, v => form.Kwh = v)
-                </div>
-                @Num(form.ElectricityLabel, "€", () => form.Electricity, v => form.Electricity = v, disabled: form.ElectricityAutomatic)
-                @if (form.IsV2)
-                {
-                    <div class="form-row">
-                        @Num("Prix du filament", "€/kg", () => form.MaterialPrice, v => form.MaterialPrice = v)
-                        @Num("Maintenance", "€/h", () => form.Maintenance, v => form.Maintenance = v, disabled: !form.ReferenceRateUsed)
-                        @Num("Puissance", "W", () => form.Power, v => form.Power = v, disabled: !form.ReferenceRateUsed)
-                    </div>
-                    <details class="section-fold">
-                        <summary>Production et consommations <span class="faint">Ajouter des supports ou purges non compris dans le poids</span></summary>
-                        <p class="faint">Ensemble : 0 pièce par plateau signifie que les données couvrent toute la commande. Sinon, poids et durée décrivent un plateau complet, même le dernier partiellement rempli.</p>
-                        <label class="check"><input type="checkbox" checked="@form.WeightIncludesSupports" @onchange="e => { form.WeightIncludesSupports = e.Value is true; Changed(); }" /> Le poids du slicer inclut déjà les supports et purges</label>
-                        @Num("Supports et purges supplémentaires par pièce / ensemble", "g", () => form.ExtraGrams, v => form.ExtraGrams = v, disabled: form.WeightIncludesSupports)
-                    </details>
-                    <details class="section-fold" open="@(form.Machines.Count > 0)">
-                        <summary>Répartition sur plusieurs machines <span class="faint">Affecter les heures à chaque imprimante mobilisée</span></summary>
-                        <p class="faint">Ajoutez chaque machine mobilisée. Les heures sont les totaux de la commande, avant échecs ; leur somme doit égaler durée saisie × passages. Ces affectations remplacent le taux de référence ci-dessus.</p>
-                        @foreach (var machine in form.Machines)
-                        {
-                            <div class="sub-block">
-                                <label class="field"><span>Reprendre les paramètres d’une imprimante</span>
-                                    <select @onchange="e => TakePrinter(machine, (string?)e.Value)"><option value="">Choisir…</option>@foreach (var p in printers) { <option value="@p.Id">@p.Name</option> }</select>
-                                </label>
-                                <label class="field"><span>Machine / libellé</span><input @bind="machine.Name" @bind:after="Changed" /></label>
-                                <div class="form-row">
-                                    @Num("Total d’heures", "h", () => machine.Hours, v => machine.Hours = v)
-                                    @Num("Amortissement", "€/h", () => machine.Rate, v => machine.Rate = v)
-                                </div>
-                                <div class="form-row">
-                                    @Num("Maintenance", "€/h", () => machine.Maintenance, v => machine.Maintenance = v)
-                                    @Num("Puissance (optionnelle)", "W", () => machine.Power, v => machine.Power = v)
-                                </div>
-                                <button class="btn small" @onclick="() => RemoveMachine(machine)">Retirer cette affectation</button>
+                            <div class="segmented small" role="group" aria-label="Où les pièces sont fabriquées">
+                                <button class="@(form.Outsourced ? "" : "on")" @onclick="() => { form.Outsourced = false; Changed(); }">À l’atelier</button>
+                                <button class="@(form.Outsourced ? "on" : "")" @onclick="() => { form.Outsourced = true; Changed(); }">Chez un fournisseur</button>
                             </div>
                         }
-                        <button class="btn small" @onclick="AddMachine">Ajouter une affectation machine</button>
-                    </details>
-                }
+                    </div>
+                    @if (form.IsOutsourced)
+                    {
+                        <p class="faint">Le devis fournisseur de toute la commande remplace vos coûts d’impression. Votre préparation, vos finitions et la livraison au client se comptent à l’étape suivante.</p>
+                        <label class="field"><span>Fournisseur (facultatif)</span><input @bind="form.Supplier" @bind:after="Changed" /></label>
+                        <div class="form-row">
+                            @Num("Coût d’achat total", "€", () => form.Purchase, v => form.Purchase = v)
+                            @Num("Transport fournisseur", "€", () => form.Transport, v => form.Transport = v, "0 si inclus dans l’achat")
+                        </div>
+                    }
+                    @if (form.InternalPrinting)
+                    {
+                        <div class="slicer-drop">
+                            <button class="btn primary" @onclick="PickSlicer"><Icon Name="file" Size="15" />Lire le fichier du slicer</button>
+                            <span class="faint">ou déposez ici un G-code ou un 3MF tranché : le poids et la durée sont remplis.</span>
+                        </div>
+                        <div class="form-row">
+                            <label class="field basis"><span>Le poids et la durée décrivent</span>
+                                <select value="@form.DataMode" @onchange="e => { form.DataMode = int.Parse((string)e.Value!); Changed(); }">
+                                    <option value="0">Une pièce</option>
+                                    <option value="1">Un plateau ou toute la commande</option>
+                                </select>
+                            </label>
+                            @if (form.IsV2 && form.DataMode == 1)
+                            {
+                                @Num("Pièces par plateau", "pièces", () => form.Capacity, v => form.Capacity = v, "0 = toute la commande")
+                            }
+                        </div>
+                        <div class="form-row">
+                            @Num(WeightLabel, "g", () => form.Weight, v => { form.Weight = v; form.PrintDataEntered = true; })
+                            <div class="field">
+                                <span>@DurationLabel</span>
+                                <span class="unit-input">
+                                    <input inputmode="numeric" aria-label="Heures" value="@form.DurationHours" @onchange="e => SetDuration(e, true)" /><span class="faint">h</span>
+                                    <input inputmode="numeric" aria-label="Minutes" value="@form.DurationMinutes" @onchange="e => SetDuration(e, false)" /><span class="faint">min</span>
+                                </span>
+                                @if (form.DurationInvalid)
+                                {
+                                    <span class="field-error">Saisissez des heures entières et des minutes inférieures à 60.</span>
+                                }
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="field"><span>Filament</span>
+                                <div class="inline-pick">
+                                    <select aria-label="Filament" value="@(form.Filament?.Id.ToString() ?? "")" @onchange="ChooseFilament">
+                                        @if (form.Filament is null) { <option value="">Aucun filament : ajoutez-en un</option> }
+                                        @foreach (var f in filaments)
+                                        {
+                                            <option value="@f.Id">@f.Brand @f.Name · @f.Material · @f.PricePerKg.ToString("0.00") €/kg</option>
+                                        }
+                                    </select>
+                                    <button class="ibtn" title="Ajouter un filament" aria-label="Nouveau filament" @onclick="() => addingFilament = true"><Icon Name="plus" Size="15" /></button>
+                                </div>
+                            </div>
+                            @if (form.IsV2)
+                            {
+                                <label class="field"><span>Imprimante</span>
+                                    <select disabled="@(!form.ReferenceRateUsed)" value="@(form.Printer?.Id.ToString() ?? "")" @onchange="ChoosePrinter">
+                                        <option value="">Moyenne de vos imprimantes</option>
+                                        @foreach (var p in PrinterChoices)
+                                        {
+                                            <option value="@p.Id">@p.Name@(p.IsActive ? "" : " (inactive)")</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                        </div>
+                        <details class="section-fold">
+                            <summary>Coûts machine et matière <span class="faint">@MachineSummary</span></summary>
+                            <p class="faint">Repris des fiches imprimante et filament. Modifiez une valeur seulement pour ce devis.</p>
+                            <div class="form-row">
+                                @Num("Amortissement machine", "€/h", () => Short(form.Rate), v => form.Rate = v, disabled: !form.ReferenceRateUsed)
+                                @if (form.IsV2)
+                                {
+                                    @Num("Maintenance", "€/h", () => form.Maintenance, v => form.Maintenance = v, disabled: !form.ReferenceRateUsed)
+                                }
+                            </div>
+                            <div class="form-row">
+                                @if (form.IsV2)
+                                {
+                                    @Num("Puissance", "W", () => form.Power, v => form.Power = v, disabled: !form.ReferenceRateUsed)
+                                }
+                                @Num("Prix de l’électricité", "€/kWh", () => form.Kwh, v => form.Kwh = v)
+                            </div>
+                            <div class="form-row">
+                                @Num(form.ElectricityLabel, "€", () => form.Electricity, v => form.Electricity = v, disabled: form.ElectricityAutomatic)
+                                @if (form.IsV2)
+                                {
+                                    @Num("Prix du filament", "€/kg", () => form.MaterialPrice, v => form.MaterialPrice = v)
+                                }
+                            </div>
+                        </details>
+                        @if (form.IsV2)
+                        {
+                            <details class="section-fold">
+                                <summary>Supports et purges <span class="faint">@(form.WeightIncludesSupports ? "Compris dans le poids du slicer" : "En plus du poids : " + form.ExtraGrams + " g")</span></summary>
+                                <label class="check"><input type="checkbox" checked="@form.WeightIncludesSupports" @onchange="e => { form.WeightIncludesSupports = e.Value is true; Changed(); }" /> Le poids du slicer inclut déjà les supports et purges</label>
+                                @Num("Supports et purges supplémentaires par pièce / ensemble", "g", () => form.ExtraGrams, v => form.ExtraGrams = v, disabled: form.WeightIncludesSupports)
+                            </details>
+                            <details class="section-fold" open="@(form.Machines.Count > 0)">
+                                <summary>Plusieurs imprimantes <span class="faint">@(form.Machines.Count == 0 ? "Une seule imprimante" : Plural(form.Machines.Count, "affectation", "affectations"))</span></summary>
+                                <p class="faint">Ajoutez chaque machine mobilisée. Les heures sont les totaux de la commande, avant échecs ; leur somme doit égaler durée saisie × passages. Ces affectations remplacent l’imprimante choisie plus haut.</p>
+                                @foreach (var machine in form.Machines)
+                                {
+                                    <div class="sub-block">
+                                        <label class="field"><span>Reprendre les paramètres d’une imprimante</span>
+                                            <select @onchange="e => TakePrinter(machine, (string?)e.Value)"><option value="">Choisir…</option>@foreach (var p in printers) { <option value="@p.Id">@p.Name</option> }</select>
+                                        </label>
+                                        <label class="field"><span>Machine / libellé</span><input @bind="machine.Name" @bind:after="Changed" /></label>
+                                        <div class="form-row">
+                                            @Num("Total d’heures", "h", () => machine.Hours, v => machine.Hours = v)
+                                            @Num("Amortissement", "€/h", () => Short(machine.Rate), v => machine.Rate = v)
+                                        </div>
+                                        <div class="form-row">
+                                            @Num("Maintenance", "€/h", () => machine.Maintenance, v => machine.Maintenance = v)
+                                            @Num("Puissance (optionnelle)", "W", () => machine.Power, v => machine.Power = v)
+                                        </div>
+                                        <button class="btn small" @onclick="() => RemoveMachine(machine)">Retirer cette affectation</button>
+                                    </div>
+                                }
+                                <button class="btn small" @onclick="AddMachine"><Icon Name="plus" Size="14" />Ajouter une imprimante</button>
+                            </details>
+                        }
+                    }
+                </section>
             }
 
-            <h2 class="zone"><Icon Name="edit" Size="16" />Interventions et frais</h2>
-            @if (OptionalCount > 0)
-            {
-                <p class="faint">@OptionalCount poste@(OptionalCount > 1 ? "s" : "") renseigné@(OptionalCount > 1 ? "s" : "") · inclus dans le calcul.</p>
-            }
-            <div class="form-row">
-                @Num(CostLabel("Conception"), "€", () => form.Design, v => form.Design = v)
-                @Num(CostLabel("Main-d’œuvre"), "€", () => form.Labor, v => form.Labor = v)
-            </div>
-            <div class="form-row">
-                @Num(CostLabel("Finitions"), "€", () => form.PostProcessing, v => form.PostProcessing = v)
-                @Num(CostLabel("Consommables"), "€", () => form.Consumables, v => form.Consumables = v)
-            </div>
-            <div class="form-row">
-                @Num(CostLabel("Emballage / livraison"), "€", () => form.Packaging, v => form.Packaging = v)
-                @Num(CostLabel("Autres frais"), "€", () => form.Misc, v => form.Misc = v)
-            </div>
-            @if (form.IsV2)
-            {
-                <details class="section-fold" open="@(form.Costs.Count > 0)">
-                    <summary>Prestations supplémentaires <span class="faint">Scan, préparation, assemblage ou contrôle</span></summary>
+            @* ───── 3. Work and costs: only the lines in use ───── *@
+            <section class="step">
+                <h2 class="step-head"><span class="step-n">@(Fabrication ? 3 : 2)</span>Travail et frais<span class="step-note faint">@WorkSummary</span></h2>
+                @{ var shown = WorkLines.Where(l => l.Shown).ToArray(); }
+                @for (var i = 0; i < shown.Length; i += 2)
+                {
+                    var pair = shown.Skip(i).Take(2).ToArray();
+                    <div class="form-row">
+                        @foreach (var line in pair)
+                        {
+                            @Num(CostLabel(line.Label), "€", line.Get, line.Set)
+                        }
+                    </div>
+                }
+                @if (form.IsV2)
+                {
                     @foreach (var cost in form.Costs)
                     {
                         <div class="sub-block">
-                            <label class="field"><span>Poste</span><input @bind="cost.Name" @bind:after="Changed" /></label>
-                            @Num("Montant total de la commande", "€", () => cost.Amount, v => cost.Amount = v)
-                            <label class="check"><input type="checkbox" checked="@cost.RepeatOnFailure" @onchange="e => { cost.RepeatOnFailure = e.Value is true; Changed(); }" /> À refaire si l’impression échoue</label>
-                            <label class="check"><input type="checkbox" checked="@cost.Enabled" @onchange="e => { cost.Enabled = e.Value is true; Changed(); }" /> Inclure ce poste</label>
-                            <button class="btn small" @onclick="() => RemoveCost(cost)">Retirer ce poste</button>
+                            <div class="form-row">
+                                <label class="field"><span>Poste</span><input @bind="cost.Name" @bind:after="Changed" placeholder="Scan, préparation, contrôle…" /></label>
+                                @Num("Montant pour la commande", "€", () => cost.Amount, v => cost.Amount = v)
+                            </div>
+                            <div class="row-actions wrap">
+                                <label class="check"><input type="checkbox" checked="@cost.RepeatOnFailure" @onchange="e => { cost.RepeatOnFailure = e.Value is true; Changed(); }" /> À refaire si l’impression échoue</label>
+                                <label class="check"><input type="checkbox" checked="@cost.Enabled" @onchange="e => { cost.Enabled = e.Value is true; Changed(); }" /> Inclure ce poste</label>
+                                <button class="btn small quiet-btn" @onclick="() => RemoveCost(cost)">Retirer ce poste</button>
+                            </div>
                         </div>
                     }
-                    <button class="btn small" @onclick="AddCost">Ajouter un poste (scan, préparation, contrôle…)</button>
-                </details>
-            }
+                }
+                <div class="add-lines" role="group" aria-label="Ajouter un poste">
+                    @foreach (var line in WorkLines.Where(l => !l.Shown))
+                    {
+                        <button class="chip" @onclick="() => addedLines.Add(line.Key)"><Icon Name="plus" Size="13" />@line.Label</button>
+                    }
+                    @if (form.IsV2)
+                    {
+                        <button class="chip" @onclick="AddCost"><Icon Name="plus" Size="13" />Autre poste</button>
+                    }
+                </div>
+            </section>
 
-            <h2 class="zone"><Icon Name="calc" Size="16" />Prix et charges</h2>
-            <div class="form-row">
-                @Num("Remise commerciale", "%", () => form.Discount, v => form.Discount = v)
+            @* ───── 4. Price ───── *@
+            <section class="step">
+                <h2 class="step-head"><span class="step-n">@(Fabrication ? 4 : 3)</span>Prix</h2>
+                <div class="form-row">
+                    @if (form.IsV2)
+                    {
+                        @Num("Votre prix avant remise", "€", () => form.Commercial, v => form.Commercial = v, result?.V2 is { } rec ? "Conseillé : " + EstimatePrice.Money(rec.RecommendedPrice) : "Prix conseillé")
+                    }
+                    @Num("Remise commerciale", "%", () => form.Discount, v => form.Discount = v)
+                </div>
+                <div class="form-row">
+                    @if (form.InternalPrinting)
+                    {
+                        @Num("Forfait minimum par pièce", "€", () => form.Fee, v => form.Fee = v)
+                    }
+                    <div class="field"><span>Tarifs dégressifs</span>
+                        <button class="btn" @onclick="OpenQuantities">@(form.QuantityTiers is null ? "Tarifs par quantité" : "Tarifs par quantité · enregistrés")</button>
+                    </div>
+                </div>
                 @if (form.IsV2)
                 {
-                    @Num("Votre prix avant remise", "€", () => form.Commercial, v => form.Commercial = v, "Prix conseillé")
+                    @if (choosingCharges || form.ChargeCategory == 3)
+                    {
+                        <label class="field"><span>Recettes concernées par ce devis</span>
+                            <select value="@form.ChargeCategory" @onchange="e => { form.ChooseChargeCategory(int.Parse((string)e.Value!)); Changed(); }">
+                                @foreach (var (label, value) in ChargeCategories)
+                                {
+                                    <option value="@value">@label</option>
+                                }
+                            </select>
+                        </label>
+                        @if (form.ChargeCategory == 3)
+                        {
+                            <div class="form-row">
+                                @Num("Part du prix final en ventes", "%", () => form.SalesShare, v => form.SalesShare = v)
+                                @Num("Part du prix final en prestations BIC", "%", () => form.BicShare, v => form.BicShare = v)
+                            </div>
+                            <p class="faint">Le solde va aux prestations BNC. C’est la répartition du prix de ce devis, pas celle de votre entreprise.</p>
+                        }
+                    }
+                    else
+                    {
+                        <p class="charge-line muted">Recettes : @ChargeCategories.First(c => c.Value == form.ChargeCategory).Label <button class="lnk-btn" @onclick="() => choosingCharges = true">Changer</button></p>
+                    }
                 }
-            </div>
-            <div><button class="btn small" @onclick="OpenQuantities">@(form.QuantityTiers is null ? "Tarifs par quantité" : "Tarifs par quantité · remises enregistrées")</button></div>
-            @if (form.IsV2)
-            {
-                <p class="faint">La remise s’applique au prix commercial saisi ou au prix conseillé. La rentabilité est recalculée sur le montant final arrondi.</p>
-                <label class="field"><span>Recettes concernées par ce devis</span>
-                    <select value="@form.ChargeCategory" @onchange="e => { form.ChooseChargeCategory(int.Parse((string)e.Value!)); Changed(); }">
-                        <option value="0">Vente d’objets / marchandises</option>
-                        <option value="1">Prestation artisanale ou commerciale (BIC)</option>
-                        <option value="2">Prestation libérale (BNC)</option>
-                        <option value="3">Répartition personnalisée</option>
-                    </select>
-                </label>
-                @if (form.ChargeCategory == 3)
-                {
-                    <div class="form-row">
-                        @Num("Part du prix final en ventes", "%", () => form.SalesShare, v => form.SalesShare = v)
-                        @Num("Part du prix final en prestations BIC", "%", () => form.BicShare, v => form.BicShare = v)
-                    </div>
-                    <p class="faint">Le solde est affecté aux prestations BNC. Il s’agit du prix de CE devis, pas de la répartition annuelle de votre entreprise.</p>
-                }
-                <p class="faint pre">@form.ChargeSummary</p>
-                <p class="faint pre">@form.WorkshopSummary</p>
-            }
+            </section>
+        </section>
+        <aside class="estimate-side">
+            <EstimatePrice Inputs="inputs" Result="result" Notes="@(form.IsV2 ? form.ChargeSummary + "\n" + form.WorkshopSummary : null)" />
             @if (error is not null)
             {
                 <p class="field-error" role="alert">@error</p>
             }
-        </section>
-
-        <aside class="estimate-side">
-            <EstimatePrice Inputs="inputs" Result="result" />
             <button class="btn primary save-btn" disabled="@(saving || awaitingNewInput)" @onclick="Save">@(form.Loaded is null || form.IsDuplicate ? "Enregistrer le devis" : "Enregistrer la mise à jour")</button>
-            <section class="history">
-                @if (OtherDrafts.Count > 0)
-                {
-                    <div class="section-head"><h2>Brouillons à reprendre</h2></div>
-                    @foreach (var draft in OtherDrafts)
-                    {
-                        var name = draft.Fields.GetValueOrDefault("Name") ?? "Brouillon sans nom";
-                        <div class="li">
-                            <button class="row-link plain" aria-label="@("Reprendre le brouillon " + name)" @onclick="() => ResumeDraft(draft)">
-                                <span class="li-title">@name</span><span class="faint">Brouillon · @draft.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
-                            </button>
-                            <button class="ibtn small" title="Supprimer le brouillon" aria-label="@("Supprimer le brouillon " + name)" @onclick="() => RemoveDraft(draft, name)"><Icon Name="trash" Size="15" /></button>
-                        </div>
-                    }
-                }
-                <div class="section-head"><h2>Devis enregistrés</h2></div>
-                <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher un devis : nom, client ou projet…" aria-label="Rechercher un devis" @bind="historySearch" @bind:event="oninput" @bind:after="() => historyLimit = 20" /></label>
-                <p class="faint">@HistoryCount</p>
-                @if (history.UnreadableFiles.Count > 0)
-                {
-                    <p class="faint" title="@string.Join(Environment.NewLine, history.UnreadableFiles)">@history.UnreadableFiles.Count estimation(s) illisible(s) : fichiers conservés, les autres devis restent disponibles.</p>
-                }
-                @foreach (var estimate in ShownHistory.Take(historyLimit))
-                {
-                    <div class="history-row">
-                        <button class="row-link plain" aria-label="@($"{estimate.Name}, {estimate.Result.FinalPrice:0.00} €")" @onclick="() => Open(estimate)">
-                            <strong>@estimate.Name</strong>
-                            <span class="faint">@estimate.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy") · @EstimatePrice.Money(estimate.Result.FinalPrice)</span>
-                        </button>
-                        <button class="ibtn small" title="Dupliquer ce devis" aria-label="@("Dupliquer " + estimate.Name)" @onclick="() => Duplicate(estimate)"><Icon Name="plus" Size="15" /></button>
-                        <button class="ibtn small" title="Envoyer à la corbeille" aria-label="@($"Envoyer l’estimation {estimate.Name} à la corbeille")" @onclick="() => Trash(estimate)"><Icon Name="trash" Size="15" /></button>
-                    </div>
-                }
-                @if (ShownHistory.Count == 0)
-                {
-                    <p class="empty">@(historySearch.Length == 0 ? "Aucune estimation enregistrée." : "Aucun devis ne correspond à cette recherche.")</p>
-                }
-                @if (ShownHistory.Count > historyLimit)
-                {
-                    <button class="btn small" @onclick="() => historyLimit += 20">Afficher plus de devis</button>
-                }
-            </section>
         </aside>
     </div>
 </div>
+
+<Drawer Open="browsing" OnClose="() => browsing = false" Title="Mes devis" Description="Reprendre un brouillon, ouvrir ou dupliquer un devis enregistré.">
+    <section class="history">
+        @if (OtherDrafts.Count > 0)
+        {
+            <h3 class="notice-day">Brouillons à reprendre</h3>
+            @foreach (var draft in OtherDrafts)
+            {
+                var name = draft.Fields.GetValueOrDefault("Name") ?? "Brouillon sans nom";
+                <div class="history-row">
+                    <button class="row-link plain" aria-label="@("Reprendre le brouillon " + name)" @onclick="async () => { browsing = false; await ResumeDraft(draft); }">
+                        <strong>@name</strong><span class="faint">Brouillon · @draft.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                    </button>
+                    <button class="ibtn small quiet-row" title="Supprimer le brouillon" aria-label="@("Supprimer le brouillon " + name)" @onclick="() => RemoveDraft(draft, name)"><Icon Name="trash" Size="15" /></button>
+                </div>
+            }
+        }
+        <h3 class="notice-day">Devis enregistrés</h3>
+        <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher un devis : nom, client ou projet…" aria-label="Rechercher un devis" @bind="historySearch" @bind:event="oninput" @bind:after="() => historyLimit = 20" /></label>
+        <p class="faint">@HistoryCount</p>
+        @if (history.UnreadableFiles.Count > 0)
+        {
+            <p class="faint" title="@string.Join(Environment.NewLine, history.UnreadableFiles)">@history.UnreadableFiles.Count estimation(s) illisible(s) : fichiers conservés, les autres devis restent disponibles.</p>
+        }
+        @foreach (var estimate in ShownHistory.Take(historyLimit))
+        {
+            <div class="history-row">
+                <button class="row-link plain" aria-label="@($"{estimate.Name}, {estimate.Result.FinalPrice:0.00} €")" @onclick="() => { browsing = false; Open(estimate); }">
+                    <strong>@estimate.Name</strong>
+                    <span class="faint">@estimate.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy") · @EstimatePrice.Money(estimate.Result.FinalPrice)</span>
+                </button>
+                <button class="btn small quiet-btn" title="Préparer une copie de ce devis" aria-label="@("Dupliquer " + estimate.Name)" @onclick="() => { browsing = false; Duplicate(estimate); }">Dupliquer</button>
+                <button class="ibtn small quiet-row" title="Envoyer à la corbeille" aria-label="@($"Envoyer l’estimation {estimate.Name} à la corbeille")" @onclick="() => Trash(estimate)"><Icon Name="trash" Size="15" /></button>
+            </div>
+        }
+        @if (ShownHistory.Count == 0)
+        {
+            <p class="empty">@(historySearch.Length == 0 ? "Aucune estimation enregistrée." : "Aucun devis ne correspond à cette recherche.")</p>
+        }
+        @if (ShownHistory.Count > historyLimit)
+        {
+            <button class="btn small" @onclick="() => historyLimit += 20">Afficher plus de devis</button>
+        }
+    </section>
+</Drawer>
 
 @if (addingFilament)
 {
@@ -356,7 +411,9 @@
     private WorkshopEstimateSettings? workshop;
     private EstimateReadResult history = new([], []);
     private int historyLimit = 20;
-    private bool saving, awaitingNewInput, addingFilament, helping;
+    private bool saving, awaitingNewInput, addingFilament, helping, browsing, choosingCharges;
+    /// <summary>The cost lines opened with their « + » chip; a line with an amount is always shown.</summary>
+    private readonly HashSet<string> addedLines = [];
     private EstimateInputs? quantities;
     private IReadOnlyList<ClientSummary>? newProject;
 
@@ -509,9 +566,51 @@
     private string CostLabel(string label) => label + (!form.IsV2 ? " · total commande" : "");
     private string WeightLabel => form.DataMode != 1 ? "Poids d’une pièce" : form.Capacity.Trim() == "0" ? "Poids de la commande" : "Poids du plateau";
     private string DurationLabel => form.DataMode != 1 ? "Durée pour une pièce" : form.Capacity.Trim() == "0" ? "Durée de la commande" : "Durée du plateau";
-    private string BasisHint => form.DataMode != 1 ? "Poids et durée pour une seule pièce : la quantité sera appliquée automatiquement."
-        : int.TryParse(form.Capacity, out var capacity) && capacity > 0 ? $"Poids et durée pour un plateau de {capacity} pièces : les plateaux nécessaires seront calculés."
-        : "Poids et durée pour toute la commande : la quantité ne sera pas appliquée une deuxième fois.";
+    private bool Fabrication => !form.IsModellingOnly;
+
+    private sealed record WorkLine(string Key, string Label, Func<string> Get, Action<string> Set, bool Shown);
+
+    private IEnumerable<WorkLine> WorkLines
+    {
+        get
+        {
+            WorkLine Line(string key, string label, Func<string> get, Action<string> set)
+                => new(key, label, get, set, addedLines.Contains(key) || EstimateForm.TryValue(get(), out var a) && a != 0);
+            yield return Line("design", "Conception", () => form.Design, v => form.Design = v);
+            yield return Line("labor", "Main-d’œuvre", () => form.Labor, v => form.Labor = v);
+            yield return Line("finish", "Finitions", () => form.PostProcessing, v => form.PostProcessing = v);
+            yield return Line("supplies", "Consommables", () => form.Consumables, v => form.Consumables = v);
+            yield return Line("packaging", "Emballage / livraison", () => form.Packaging, v => form.Packaging = v);
+            yield return Line("misc", "Autres frais", () => form.Misc, v => form.Misc = v);
+        }
+    }
+
+    private string WorkSummary
+    {
+        get
+        {
+            var count = OptionalCount + (form.IsV2 ? form.Costs.Count(c => c.Enabled && EstimateForm.TryValue(c.Amount, out var a) && a != 0) : 0);
+            return count == 0 ? "Aucun poste : ajoutez ce qui s’applique" : Plural(count, "poste compté", "postes comptés");
+        }
+    }
+
+    /// <summary>One line for the folded machine costs, so the values taken from the sheets stay readable without opening it.</summary>
+    private string MachineSummary => string.Join(" · ", new[]
+    {
+        Short(form.Rate) + " €/h", form.Kwh + " €/kWh",
+        form.IsV2 && form.Power.Trim().Length > 0 ? form.Power + " W" : null,
+        form.IsV2 ? form.MaterialPrice + " €/kg" : null,
+    }.Where(t => t is not null));
+
+    /// <summary>A rate shown with 4 decimals at most; the exact value is kept until the field is edited.</summary>
+    private static string Short(string value) => EstimateForm.TryValue(value, out var amount) && Math.Round(amount, 4) != amount ? EstimateForm.Exact(Math.Round(amount, 4)) : value;
+
+    private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
+
+    private static readonly (string Label, int Value)[] ChargeCategories =
+        [("Vente d’objets / marchandises", 0), ("Prestation artisanale ou commerciale (BIC)", 1), ("Prestation libérale (BNC)", 2), ("Répartition personnalisée", 3)];
+
+    private void ClearChoices() { addedLines.Clear(); choosingCharges = false; }
     private int OptionalCount => new[] { form.Design, form.Labor, form.PostProcessing, form.Consumables, form.Packaging, form.Misc }.Count(v => EstimateForm.TryValue(v, out var a) && a != 0);
 
     private RenderFragment Num(string label, string? unit, Func<string> get, Action<string> set, string? placeholder = null, bool disabled = false) => __builder =>
@@ -662,6 +761,7 @@
         draftId = Guid.NewGuid(); draftStatus = null;
         form.Reset(workshop, filaments.FirstOrDefault());
         awaitingNewInput = false;
+        ClearChoices();
         Recalculate();
     }
 
@@ -669,6 +769,7 @@
     {
         draftTimer?.Dispose(); draftId = Guid.NewGuid(); draftStatus = null;
         form.Load(estimate, filaments, projects, printers);
+        ClearChoices();
         // The saved price stays as it was until something is changed.
         inputs = estimate.Inputs; result = estimate.Result; error = null;
         awaitingNewInput = false;
@@ -706,6 +807,7 @@
             DropDraft();
             // The calculator starts over once saved: a saved estimate is reopened from the list, never edited by accident.
             form.Reset(workshop, filaments.FirstOrDefault());
+            ClearChoices();
             Recalculate();
             awaitingNewInput = true;
             Notifications.Notify("Estimation enregistrée. Vous pouvez préparer la suivante.");
@@ -737,6 +839,7 @@
             if (fresh is null) { Notifications.Notify("Ce brouillon n’est plus disponible.", error: true); await LoadHistoryAsync(); return; }
             var editingExists = fresh.Editing is { } editing && history.Estimates.Any(q => q.Id == editing.Id);
             form.RestoreDraft(fresh, projects, editingExists);
+            ClearChoices();
             draftId = fresh.Id;
             inputs = fresh.Inputs; result = fresh.Result;
             draftStatus = "Brouillon repris · " + fresh.UpdatedAt.ToLocalTime().ToString("dd/MM à HH:mm");

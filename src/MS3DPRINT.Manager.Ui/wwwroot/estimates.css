@@ -10,7 +10,8 @@
 .price-rail { display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 16px; border: 1px solid var(--line); background: var(--raised); }
 .price-total { display: flex; flex-direction: column; gap: 6px; }
 .price-final { font-size: 36px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.price-result { display: flex; flex-direction: column; gap: 4px; }
+.price-result { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.price-result > .muted:first-child { flex-basis: 100%; }
 .price-result strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 .price-line { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .price-line.small { font-size: 12.5px; }
@@ -31,8 +32,6 @@
 .history-row .row-link { flex: 1; min-width: 0; }
 .history-row strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.slicer-read { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.slicer-read .faint { flex: 1; min-width: 220px; font-size: 12px; }
 .estimate-form[data-drop].drop-over { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 12px; }
 .help-entry { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .help-entry p { margin: 2px 0 0; }
@@ -42,4 +41,34 @@
 .estimates .form-row > .field { min-width: 0; }
 .inline-pick { display: flex; gap: 8px; }
 .inline-pick select { flex: 1; min-width: 0; }
-.estimate-form .list-head { flex-wrap: wrap; gap: 12px; }
+
+/* Header across both columns, then the form in numbered steps. */
+.estimate-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; max-width: 1680px; margin: 0 auto 28px; }
+.estimate-title h1 { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: -.035em; }
+.estimate-title p { margin: 6px 0 0; }
+.estimate-head .row-actions { align-items: center; }
+.estimate-form { gap: 0; }
+.step { display: flex; flex-direction: column; gap: 16px; padding: 28px 0; border-top: 1px solid var(--line); }
+.step:first-of-type { border-top: 0; padding-top: 0; }
+.step-head, .step-head h2 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+div.step-head { justify-content: space-between; flex-wrap: wrap; }
+.step-n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.step-note { margin-left: auto; font-size: 13px; font-weight: 400; letter-spacing: 0; }
+.segmented.small button { height: 26px; padding: 0 12px; font-size: 12.5px; }
+.slicer-drop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); }
+.slicer-drop .faint { flex: 1; min-width: 220px; font-size: 13px; }
+.add-lines { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-lines:empty { display: none; }
+.charge-line { margin: 0; font-size: 13.5px; }
+.charge-line .lnk-btn { margin-left: 6px; }
+.history-row:hover .quiet-row, .history-row:focus-within .quiet-row { opacity: 1; }
+.history-row:hover .btn.quiet-btn, .history-row:focus-within .btn.quiet-btn { border-color: var(--line); color: var(--text); background: var(--panel); }
+.history-row .row-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.estimate-head, .estimate-layout { width: 100%; }
+.estimate-head { margin-bottom: -8px; }
+.estimates .form-row > .field.scope { flex: 0 0 auto; }
+.field.scope .segmented button { white-space: nowrap; }
+.estimates .form-row > .field.basis { flex: 0 1 340px; }
+.estimate-form .field > .btn { align-self: flex-start; }
+.estimate-form .section-fold[open] > * + * { margin-top: 14px; }
+.estimate-form .section-fold[open] { padding-bottom: 8px; }
