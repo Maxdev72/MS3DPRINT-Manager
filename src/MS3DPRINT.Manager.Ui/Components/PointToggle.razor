@@ -1,0 +1,18 @@
+@*
+    Reconciliation state of one journal line, as a toggle distinct from the selection checkbox:
+    « Pointé » once checked against the bank statement, « À pointer » until then.
+*@
+<button type="button" class="point-toggle @(PointedAt is null ? "" : "on")" aria-pressed="@((PointedAt is not null).ToString().ToLowerInvariant())"
+        aria-label="@("Pointage de : " + Label)"
+        title="@(PointedAt is { } at ? $"Vérifié sur le relevé le {at:dd/MM/yyyy à HH:mm} · cliquer pour retirer le pointage" : "Marquer comme vérifié sur le relevé bancaire")"
+        @onclick="() => OnToggle.InvokeAsync(PointedAt is null)">
+    @if (PointedAt is not null) { <Icon Name="check" Size="13" /> }
+    @(PointedAt is null ? "À pointer" : "Pointé")
+</button>
+
+@code {
+    [Parameter] public DateTimeOffset? PointedAt { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>Called with true to point the line, false to remove its pointing.</summary>
+    [Parameter] public EventCallback<bool> OnToggle { get; set; }
+}

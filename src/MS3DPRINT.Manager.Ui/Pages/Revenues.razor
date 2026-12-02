@@ -32,16 +32,14 @@
                 @foreach (var y in years) { <option value="@y">@y</option> }
             </select>
             <button class="btn" @onclick="Track">Suivi des factures</button>
-            <button class="btn" @onclick="ImportInvoices">Factures sans recette</button>
-            <button id="revenue-export" class="btn" @onclick="OpenExport">Exporter…</button>
-            <button class="btn" @onclick="Phone">Téléphone@(waiting > 0 ? $" ({waiting})" : "")</button>
+            <button id="revenue-export" class="btn" aria-haspopup="menu" @onclick="OpenExport"><span>Plus</span>@if (waiting > 0) { <span class="tab-count num" title="Recettes du téléphone à importer">@waiting</span> }<Icon Name="chevron" Size="14" /></button>
             <button class="btn primary" @onclick="() => Open(null)"><Icon Name="plus" Size="15" />Enregistrer un encaissement</button>
         </div>
     </header>
 
     @if (ceilings.Count > 0)
     {
-        <section class="meters" aria-label="Plafonds surveillés">
+        <section class="meters @(ceilings.All(c => c.Level == ThresholdLevel.Ok) ? "quiet" : "")" aria-label="Plafonds surveillés">
             @foreach (var s in ceilings)
             {
                 var level = s.Level == ThresholdLevel.Exceeded ? "danger" : s.Level == ThresholdLevel.Near ? "warn" : "";
@@ -79,20 +77,26 @@
         {
             <PointingBar Items="PointingItems" Filter="pointingFilter" FilterChanged="f => { pointingFilter = f; page = 0; }" Selected="selected" OnPoint="p => Point(p.Item1, p.Item2)" />
             <table class="table">
-                <thead><tr><th class="check-col"><span class="sr-only">Sélection</span></th><th>Date</th><th>Client</th><th>Libellé</th><th>Nature</th><th class="num">Montant</th><th>Pièce</th><th>Pointé</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th class="check-col"><span class="sr-only">Sélection</span></th><th>Date</th><th>Client</th><th>Libellé</th><th>Nature</th><th class="num">Montant</th><th>Pointé</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody>
-                    @foreach (var line in Shown.Skip(page * PageSize).Take(PageSize))
+                    @{ var rows = Shown.Skip(page * PageSize).Take(PageSize).ToArray(); }
+                    @for (var i = 0; i < rows.Length; i++)
                     {
+                        var line = rows[i];
                         var entry = line.Entry;
+                        if (i == 0 || rows[i - 1].Entry.ReceivedOn.Month != entry.ReceivedOn.Month || rows[i - 1].Entry.ReceivedOn.Year != entry.ReceivedOn.Year)
+                        {
+                            var month = Shown.Where(l => !l.IsCancelled && l.Entry.ReceivedOn.Year == entry.ReceivedOn.Year && l.Entry.ReceivedOn.Month == entry.ReceivedOn.Month).ToArray();
+                            <tr class="month-row"><td colspan="8"><strong>@MonthName(entry.ReceivedOn)</strong><span class="faint">@month.Length recette@(month.Length > 1 ? "s" : "") · @RevenueExporter.Money(month.Sum(l => l.Entry.Amount))</span></td></tr>
+                        }
                         <tr class="@(line.IsCancelled ? "cancelled" : "")">
                             <td class="check-col"><input type="checkbox" disabled="@line.IsCancelled" aria-label="@("Sélectionner pour le pointage : " + entry.Label)" checked="@selected.Contains(entry.Id)" @onchange="e => Toggle(entry.Id, e.Value is true)" /></td>
                             <td class="num">@entry.ReceivedOn.ToString("dd/MM/yyyy")</td>
                             <td>@(entry.ClientName ?? "—")</td>
-                            <td><strong>@(line.IsCancelled ? $"{entry.Label} — annulée : {line.Cancellation!.Reason}" : line.IsCorrected ? $"{entry.Label} (corrigée)" : entry.Label)</strong></td>
+                            <td><strong>@(line.IsCancelled ? $"{entry.Label} — annulée : {line.Cancellation!.Reason}" : line.IsCorrected ? $"{entry.Label} (corrigée)" : entry.Label)</strong>@if (Piece(entry.Label, entry.InvoiceNumber) is { } piece) { <span class="cell-sub">@piece</span> }</td>
                             <td>@RevenueExporter.NatureName(entry.Nature)</td>
                             <td class="num">@RevenueExporter.Money(entry.Amount)</td>
-                            <td>@entry.InvoiceNumber</td>
-                            <td>@if (line.IsCancelled) { <span class="faint">—</span> } else { <input type="checkbox" title="@(line.PointedAt is { } at ? $"Vérifié sur le relevé le {at:dd/MM/yyyy à HH:mm}" : "Cocher après vérification sur le relevé bancaire")" aria-label="@("Pointage de : " + entry.Label)" checked="@(line.PointedAt is not null)" @onchange="e => Point([entry.Id], e.Value is true)" /> }</td>
+                            <td>@if (line.IsCancelled) { <span class="faint">—</span> } else { <PointToggle PointedAt="line.PointedAt" Label="@entry.Label" OnToggle="on => Point([entry.Id], on)" /> }</td>
                             <td class="actions-col nowrap">
                                 @if (!string.IsNullOrWhiteSpace(entry.InvoicePdfPath)) { <button class="ibtn small" title="Ouvrir la facture" aria-label="@("Ouvrir la facture de " + entry.Label)" @onclick="() => OpenInvoice(entry)"><Icon Name="file" Size="15" /></button> }
                                 @if (line.IsCorrected) { <button class="ibtn small quiet-row" title="Voir l’historique" aria-label="@("Historique de " + entry.Label)" @onclick="() => History(line)"><Icon Name="clock" Size="15" /></button> }
@@ -119,6 +123,10 @@
 
     <div class="pop" popover="auto" @ref="exportMenu">
         <div class="pop-list" role="menu">
+            <button class="pop-item" role="menuitem" @onclick="() => Menu(ImportInvoices)">Factures sans recette…</button>
+            <button class="pop-item" role="menuitem" @onclick="() => Menu(Phone)"><span>Recettes du téléphone…</span>@if (waiting > 0) { <span class="tab-count num">@waiting</span> }</button>
+            <div class="pop-sep" role="separator"></div>
+            <span class="pop-title-small">Exporter</span>
             <button class="pop-item" role="menuitem" @onclick="() => Export(0)">Livre PDF</button>
             <button class="pop-item" role="menuitem" @onclick="() => Export(1)">Fichier CSV</button>
             <button class="pop-item" role="menuitem" @onclick="() => Export(2)">Synthèse de déclaration</button>
@@ -195,7 +203,7 @@
             if (book is null) return loadError is null ? "Chargement du livre…" : "Lecture du livre indisponible";
             var s = RevenueTotals.Compute(book.Lines);
             var valid = book.Lines.Count(l => !l.IsCancelled);
-            return $"{valid} recette{(valid > 1 ? "s" : "")} en {year} · total encaissé {RevenueExporter.Money(s.Total)} (marchandises {RevenueExporter.Money(s.Goods)}, prestations {RevenueExporter.Money(s.Services)})"
+            return $"{valid} recette{(valid > 1 ? "s" : "")} en {year} · {RevenueExporter.Money(s.Total)} encaissés, dont {RevenueExporter.Money(s.Services)} de prestations"
                 + (s.CancelledCount > 0 ? $" · {s.CancelledCount} annulée{(s.CancelledCount > 1 ? "s" : "")}" : "")
                 + (waiting > 0 ? $" · {waiting} recette{(waiting > 1 ? "s" : "")} du téléphone à importer" : "");
         }
@@ -492,6 +500,15 @@
     }
 
     // ───── Exports ─────
+
+
+    // ───── Month groups and the piece shown under the label ─────
+
+    private static readonly System.Globalization.CultureInfo French = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+    private static string MonthName(DateOnly d) { var s = d.ToString("MMMM yyyy", French); return char.ToUpper(s[0]) + s[1..]; }
+    /// <summary>The piece number under the label, unless the label already contains it.</summary>
+    private static string? Piece(string label, string? piece) => string.IsNullOrWhiteSpace(piece) || label.Contains(piece.Trim(), StringComparison.OrdinalIgnoreCase) ? null : piece.Trim();
+    private async Task Menu(Func<Task> run) { await JS.InvokeVoidAsync("ms3d.hidePopover", exportMenu); await run(); }
 
     private async Task OpenExport() => await JS.InvokeVoidAsync("ms3d.popover", exportMenu, "revenue-export");
 

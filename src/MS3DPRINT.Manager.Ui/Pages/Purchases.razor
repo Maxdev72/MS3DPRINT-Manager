@@ -34,8 +34,7 @@
                 <select class="select" aria-label="Année" value="@year" @onchange="async e => { year = int.Parse((string)e.Value!); await LoadAsync(); }">
                     @foreach (var y in years) { <option value="@y">@y</option> }
                 </select>
-                <button id="purchase-export" class="btn" @onclick="OpenExport">Exporter…</button>
-                <button class="btn" @onclick="Phone">Téléphone@(waiting > 0 ? $" ({waiting})" : "")</button>
+                <button id="purchase-export" class="btn" aria-haspopup="menu" @onclick="OpenExport"><span>Plus</span>@if (waiting > 0) { <span class="tab-count num" title="Achats du téléphone à importer">@waiting</span> }<Icon Name="chevron" Size="14" /></button>
                 <button class="btn primary" @onclick="() => Open(null)"><Icon Name="plus" Size="15" />Enregistrer un achat</button>
             }
             else
@@ -79,20 +78,26 @@
         {
             <PointingBar Items="PointingItems" Filter="pointingFilter" FilterChanged="f => { pointingFilter = f; page = 0; }" Selected="selected" OnPoint="p => Point(p.Item1, p.Item2)" />
             <table class="table">
-                <thead><tr><th class="check-col"><span class="sr-only">Sélection</span></th><th>Date</th><th>Fournisseur</th><th>Libellé</th><th class="num">Montant</th><th>Règlement</th><th>Pièce</th><th>Pointé</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th class="check-col"><span class="sr-only">Sélection</span></th><th>Date</th><th>Fournisseur</th><th>Libellé</th><th class="num">Montant</th><th>Règlement</th><th>Pointé</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody>
-                    @foreach (var line in Shown.Skip(page * PageSize).Take(PageSize))
+                    @{ var rows = Shown.Skip(page * PageSize).Take(PageSize).ToArray(); }
+                    @for (var i = 0; i < rows.Length; i++)
                     {
+                        var line = rows[i];
                         var entry = line.Entry;
+                        if (i == 0 || rows[i - 1].Entry.PurchasedOn.Month != entry.PurchasedOn.Month || rows[i - 1].Entry.PurchasedOn.Year != entry.PurchasedOn.Year)
+                        {
+                            var month = Shown.Where(l => !l.IsCancelled && l.Entry.PurchasedOn.Year == entry.PurchasedOn.Year && l.Entry.PurchasedOn.Month == entry.PurchasedOn.Month).ToArray();
+                            <tr class="month-row"><td colspan="8"><strong>@MonthName(entry.PurchasedOn)</strong><span class="faint">@month.Length achat@(month.Length > 1 ? "s" : "") · @RevenueExporter.Money(month.Sum(l => l.Entry.Amount))</span></td></tr>
+                        }
                         <tr class="@(line.IsCancelled ? "cancelled" : "")">
                             <td class="check-col"><input type="checkbox" disabled="@line.IsCancelled" aria-label="@("Sélectionner pour le pointage : " + entry.Label)" checked="@selected.Contains(entry.Id)" @onchange="e => Toggle(entry.Id, e.Value is true)" /></td>
                             <td class="num">@entry.PurchasedOn.ToString("dd/MM/yyyy")</td>
                             <td>@entry.Supplier</td>
-                            <td><strong>@(line.IsCancelled ? $"{entry.Label} — annulé : {line.Cancellation!.Reason}" : line.IsCorrected ? $"{entry.Label} (corrigé)" : entry.Label)</strong></td>
+                            <td><strong>@(line.IsCancelled ? $"{entry.Label} — annulé : {line.Cancellation!.Reason}" : line.IsCorrected ? $"{entry.Label} (corrigé)" : entry.Label)</strong>@if (Piece(entry.Label, entry.Reference) is { } piece) { <span class="cell-sub">@piece</span> }</td>
                             <td class="num">@RevenueExporter.Money(entry.Amount)</td>
-                            <td>@entry.PaymentMethod</td>
-                            <td>@entry.Reference</td>
-                            <td>@if (line.IsCancelled) { <span class="faint">—</span> } else { <input type="checkbox" aria-label="@("Pointage de : " + entry.Label)" checked="@(line.PointedAt is not null)" @onchange="e => Point([entry.Id], e.Value is true)" /> }</td>
+                            <td class="nowrap">@entry.PaymentMethod</td>
+                            <td>@if (line.IsCancelled) { <span class="faint">—</span> } else { <PointToggle PointedAt="line.PointedAt" Label="@entry.Label" OnToggle="on => Point([entry.Id], on)" /> }</td>
                             <td class="actions-col nowrap">
                                 @if (!string.IsNullOrWhiteSpace(entry.DocumentPath)) { <button class="ibtn small" title="Ouvrir le justificatif" aria-label="@("Ouvrir le justificatif de " + entry.Label)" @onclick="() => OpenDocument(entry)"><Icon Name="file" Size="15" /></button> }
                                 @if (line.IsCorrected) { <button class="ibtn small quiet-row" title="Voir l’historique" aria-label="@("Historique de " + entry.Label)" @onclick="() => History(line)"><Icon Name="clock" Size="15" /></button> }
@@ -119,6 +124,9 @@
 
     <div class="pop" popover="auto" @ref="exportMenu">
         <div class="pop-list" role="menu">
+            <button class="pop-item" role="menuitem" @onclick="() => Menu(Phone)"><span>Achats du téléphone…</span>@if (waiting > 0) { <span class="tab-count num">@waiting</span> }</button>
+            <div class="pop-sep" role="separator"></div>
+            <span class="pop-title-small">Exporter</span>
             <button class="pop-item" role="menuitem" @onclick="() => Export(0)">Registre PDF</button>
             <button class="pop-item" role="menuitem" @onclick="() => Export(1)">Fichier CSV</button>
             <button class="pop-item" role="menuitem" @onclick="() => Export(2)">Totaux annuels</button>
@@ -312,6 +320,15 @@
         { Notifications.Notify("Pointage non enregistré : " + e.Message, error: true); }
         await LoadAsync();
     }
+
+
+    // ───── Month groups and the piece shown under the label ─────
+
+    private static readonly System.Globalization.CultureInfo French = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+    private static string MonthName(DateOnly d) { var s = d.ToString("MMMM yyyy", French); return char.ToUpper(s[0]) + s[1..]; }
+    /// <summary>The piece number under the label, unless the label already contains it.</summary>
+    private static string? Piece(string label, string? piece) => string.IsNullOrWhiteSpace(piece) || label.Contains(piece.Trim(), StringComparison.OrdinalIgnoreCase) ? null : piece.Trim();
+    private async Task Menu(Func<Task> run) { await JS.InvokeVoidAsync("ms3d.hidePopover", exportMenu); await run(); }
 
     private async Task OpenExport() => await JS.InvokeVoidAsync("ms3d.popover", exportMenu, "purchase-export");
 
