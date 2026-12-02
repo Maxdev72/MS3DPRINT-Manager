@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## Version 1.5.1 — 2 décembre 2026
+
+- Pages plus larges et plus aérées, avec des animations discrètes : entrée des pages et des listes, repère qui suit la page dans le menu, boutons qui réagissent au clic.
+- Surveillance : quand la fenêtre de surveillance est ouverte sur un autre écran, les caméras ne sont plus affichées en double dans la fenêtre principale.
+- Surveillance : le bandeau des 4 indicateurs suit la largeur de la fenêtre.
+- Estimations : taux horaire des machines arrondi à 4 décimales.
+
 ## Version 1.5.0 — 1er décembre 2026
 
 - Nouvelle interface, plus claire et plus rapide, sur toutes les pages. Vos données, réglages, connexions d’imprimantes et préférences sont repris tels quels.
