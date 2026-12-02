@@ -159,7 +159,7 @@ body { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 .notice-titles strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .notice-titles .faint { font-size: 12px; }
 .notice-detail { white-space: pre-wrap; user-select: text; margin: 0 0 10px 28px; font-size: 13px; color: var(--muted); }
-.notice .btn { margin-left: 28px; }
+
 .update-ready { border: 0; background: var(--accent-soft); color: var(--accent); width: 100%; font: inherit; font-size: 13.5px; cursor: pointer; margin-bottom: 6px; }
 
 #blazor-error-ui { position: fixed; left: 16px; bottom: 16px; padding: 12px 16px; border-radius: 10px; background: #B42318; color: #fff; font: 14px "Segoe UI", sans-serif; z-index: 10; }
@@ -611,3 +611,33 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .topbar-actions { flex: 1 0 auto; }
 /* Every scrolling area (menu, tables, panels) gets the same thin, theme-coloured scrollbar. */
 .shell, .shell * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 16%, transparent) transparent; }
+
+/* ---- Notification centre and toasts (1.5.4) ---- */
+.notice-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tab-count { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--hover); font-size: 11px; color: var(--muted); }
+.segmented .on .tab-count { background: var(--accent-soft); color: var(--accent); }
+.notice-day { margin: 20px 0 2px; font-size: 11.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.notice { padding: 2px 0 6px; }
+.notice summary { padding: 10px 8px; margin: 0 -8px; border-radius: 10px; transition: background var(--t-fast); }
+.notice summary:hover { background: var(--hover); }
+.notice-icon { display: flex; padding-top: 2px; flex: none; }
+.notice.tone-ok .notice-icon { color: var(--ok); }
+.notice.tone-warn .notice-icon { color: var(--warn); }
+.notice.tone-danger .notice-icon { color: var(--danger); }
+.notice-titles { flex: 1; }
+.notice-titles strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+.notice:not(.unread) .notice-titles strong { font-weight: 400; color: var(--muted); }
+.notice-message { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.notice[open] .notice-message { display: block; }
+.unread-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--accent); }
+.notice-body { padding: 4px 0 8px 28px; display: flex; flex-direction: column; gap: 10px; }
+.notice-body .notice-detail { margin: 0; }
+.notice[open] .notice-body { animation: row-in 200ms var(--ease-out) both; }
+.notice-clear { align-self: flex-start; margin-top: 16px; color: var(--muted); font-size: 12.5px; }
+.notice-clear:hover { color: var(--danger); }
+.toast.warning .toast-icon { color: var(--warn); }
+.toast-title { font-weight: 500; }
+.toast-message { color: var(--muted); font-size: 13px; }
+.toast.leaving { animation: toast-out 160ms var(--ease-out) forwards; pointer-events: none; }
+@keyframes toast-out { to { opacity: 0; transform: translateX(12px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .toast.leaving { animation: none; opacity: 0; } }

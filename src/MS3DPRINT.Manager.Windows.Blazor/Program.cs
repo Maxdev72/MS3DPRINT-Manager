@@ -61,7 +61,12 @@ internal static class Program
         // The status links start with the application: the end of a print or an alert is announced from any page.
         var monitor = services.GetRequiredService<Desktop.Printers.PrinterMonitor>();
         var notifications = services.GetRequiredService<Notifications>();
-        monitor.Announced += (title, body, error) => notifications.Notify(title + " : " + body, error);
+        // A failed print is an error; a pause or a printer alert needs a look (amber); a finished print is information.
+        monitor.Announced += (title, body, error) => notifications.Add(new NotificationEntry(title, body, false, null)
+        {
+            Level = !error ? NotificationLevel.Info : title.StartsWith("Impression en échec", StringComparison.Ordinal) ? NotificationLevel.Error : NotificationLevel.Warning,
+            Link = ("Voir sur Surveillance", "surveillance"),
+        });
         _ = monitor.RefreshAsync(new WorkspaceLocation().Resolve());
         app.Exit += (_, _) => monitor.Dispose();
         // The online workshop: sessions protected by the Windows account, sheets and tasks aligned every 10 s.

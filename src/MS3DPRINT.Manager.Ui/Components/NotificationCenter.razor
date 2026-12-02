@@ -1,46 +1,63 @@
 @inject Notifications Notifications
 @inject Dialogs Dialogs
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 @implements IDisposable
 
-<Drawer Open="Open" OnClose="OnClose" Title="Notifications"
-        Description="Les 200 dernières notifications de cette session restent consultables, même après la disparition des messages temporaires.">
-    <div class="form-row">
-        <label class="field">
-            <span>Afficher</span>
-            <select @bind="filter">
-                <option value="0">Toutes</option>
-                <option value="1">Erreurs</option>
-                <option value="2">Non lues</option>
-            </select>
-        </label>
+@*
+    Notification centre: the messages since the software opened (the last 200). One line per message, repeats counted;
+    alerts (amber) apart from errors (red). Opening an entry marks it read; closing the centre marks what was shown read.
+*@
+<Drawer Open="Open" OnClose="Close" Title="Notifications" Description="Ce qui s’est passé depuis l’ouverture du logiciel.">
+    <div class="notice-bar">
+        <div class="segmented" role="tablist" aria-label="Filtrer les notifications">
+            @foreach (var (value, label, count) in Filters)
+            {
+                <button role="tab" aria-selected="@((filter == value).ToString().ToLowerInvariant())" class="@(filter == value ? "on" : "")" @onclick="() => filter = value">
+                    @label@if (count > 0) { <span class="tab-count num">@count</span> }
+                </button>
+            }
+        </div>
+        <button class="btn small" disabled="@(Notifications.Unread == 0)" @onclick="() => Notifications.MarkRead()">Tout marquer comme lu</button>
     </div>
-    <div class="row-actions">
-        <button class="btn" disabled="@(Notifications.Unread == 0)" @onclick="Notifications.MarkRead">Tout marquer comme lu</button>
-        <button class="btn" disabled="@(Notifications.Entries.Count == 0)" @onclick="Clear">Effacer l’historique</button>
-    </div>
-    <p class="muted" aria-live="polite">@Count</p>
+
     @if (Visible.Count == 0)
     {
-        <p class="empty">@(filter switch { 1 => "Aucune erreur dans cet historique.", 2 => "Toutes les notifications ont été lues.", _ => "Aucune notification pour le moment." })</p>
+        <p class="empty list-empty">@(filter switch { 1 => "Tout est lu.", 2 => "Aucune alerte d’imprimante.", 3 => "Aucune erreur.", _ => "Aucune notification pour le moment." })</p>
     }
-    @foreach (var entry in Visible)
+    @foreach (var group in Visible.GroupBy(entry => Day(entry.Last)))
     {
-        <details class="notice" open="@ReferenceEquals(entry, Selected)">
-            <summary>
-                <span class="@(entry.Error ? "danger" : "ok")"><Icon Name="@(entry.Error ? "alert" : "ok")" Size="16" /></span>
-                <span class="notice-titles">
-                    <strong title="@entry.Title">@entry.Title</strong>
-                    <span class="faint">@($"{entry.Created:dd/MM HH:mm}") · @(entry.Error ? "Erreur" : "Information") · @(entry.Read ? "Lue" : "Non lue")</span>
-                </span>
-            </summary>
-            <p class="notice-detail">@Detail(entry)</p>
-            <button class="btn" @onclick="() => Copy(entry)">Copier les détails</button>
-        </details>
+        <h3 class="notice-day">@group.Key</h3>
+        @foreach (var entry in group)
+        {
+            <details class="notice @Tone(entry) @(entry.Read ? "" : "unread")" open="@ReferenceEquals(entry, Selected)">
+                <summary @onclick="() => Notifications.MarkRead([entry])">
+                    <span class="notice-icon"><Icon Name="@(entry.Level == NotificationLevel.Info ? "ok" : "alert")" Size="16" /></span>
+                    <span class="notice-titles">
+                        <strong title="@entry.Title">@entry.Title</strong>
+                        @if (entry.Message.Length > 0) { <span class="notice-message">@entry.Message</span> }
+                        <span class="faint">@When(entry.Last)@if (entry.Repeats > 1) { <span title="@($"Reçue {entry.Repeats} fois, la première à {entry.Created:HH:mm}")"> · ×@entry.Repeats</span> }</span>
+                    </span>
+                    @if (!entry.Read) { <span class="unread-dot" aria-label="Non lue"></span> }
+                </summary>
+                <div class="notice-body">
+                    @if (Detail(entry) is { } detail) { <p class="notice-detail">@detail</p> }
+                    <div class="row-actions wrap">
+                        @if (entry.Link is { } link) { <button class="btn small" @onclick="() => Go(link.Route)">@link.Label</button> }
+                        @if (entry.Action is { } action) { <button class="btn small" @onclick="action.Run">@action.Label</button> }
+                        <button class="btn small quiet-btn" @onclick="() => Copy(entry)">Copier les détails</button>
+                    </div>
+                </div>
+            </details>
+        }
     }
     @if (feedback is not null)
     {
         <p class="muted" role="status">@feedback</p>
+    }
+    @if (Notifications.Entries.Count > 0)
+    {
+        <button class="lnk-btn notice-clear" @onclick="Clear">Effacer l’historique</button>
     }
 </Drawer>
 
@@ -53,27 +70,58 @@
     private int filter;
     private string? feedback;
 
-    private IReadOnlyList<NotificationEntry> Visible => Notifications.Entries
-        .Where(entry => filter switch { 1 => entry.Error, 2 => !entry.Read, _ => true })
-        .OrderBy(entry => ReferenceEquals(entry, Selected) ? 0 : 1).ToArray();
-
-    private string Count
+    private IEnumerable<(int Value, string Label, int Count)> Filters
     {
         get
         {
-            var shown = Visible.Count; var unread = Notifications.Unread;
-            return $"{shown} résultat{(shown > 1 ? "s" : "")} · {unread} non lue{(unread > 1 ? "s" : "")} au total";
+            var all = Notifications.Entries;
+            yield return (0, "Toutes", 0);
+            yield return (1, "Non lues", all.Count(e => !e.Read));
+            yield return (2, "Alertes", all.Count(e => e.Level == NotificationLevel.Warning));
+            yield return (3, "Erreurs", all.Count(e => e.Level == NotificationLevel.Error));
         }
     }
 
-    private static string Detail(NotificationEntry entry)
+    private IReadOnlyList<NotificationEntry> Visible => Notifications.Entries
+        .Where(entry => filter switch { 1 => !entry.Read, 2 => entry.Level == NotificationLevel.Warning, 3 => entry.Error, _ => true })
+        .OrderBy(entry => ReferenceEquals(entry, Selected) ? 0 : 1).ToArray();
+
+    private static string Tone(NotificationEntry entry) => entry.Level switch { NotificationLevel.Error => "tone-danger", NotificationLevel.Warning => "tone-warn", _ => "tone-ok" };
+
+    /// <summary>The long text, only when it says more than the two lines already shown.</summary>
+    private static string? Detail(NotificationEntry entry)
+        => string.IsNullOrWhiteSpace(entry.Detail) || entry.Detail == entry.Message || entry.Detail == entry.Title ? null : entry.Detail;
+
+    public static string Day(DateTimeOffset at)
     {
-        var detail = string.Join(Environment.NewLine + Environment.NewLine, new[] { entry.Message, entry.Detail }.Where(text => !string.IsNullOrWhiteSpace(text)));
-        return detail.Length == 0 ? entry.Title : detail;
+        var day = at.LocalDateTime.Date; var today = DateTime.Today;
+        return day == today ? "Aujourd’hui" : day == today.AddDays(-1) ? "Hier" : "Plus ancien";
+    }
+
+    public static string When(DateTimeOffset at, DateTimeOffset? now = null)
+    {
+        var elapsed = (now ?? DateTimeOffset.Now) - at;
+        if (elapsed < TimeSpan.FromMinutes(1)) return "À l’instant";
+        if (elapsed < TimeSpan.FromHours(1)) return $"Il y a {(int)elapsed.TotalMinutes} min";
+        var local = at.LocalDateTime;
+        return local.Date == DateTime.Today ? local.ToString("HH:mm") : local.ToString("dd/MM · HH:mm");
     }
 
     protected override void OnInitialized() => Notifications.Changed += OnChanged;
     private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task Close()
+    {
+        Notifications.MarkRead(Visible);
+        feedback = null;
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task Go(string route)
+    {
+        await Close();
+        Nav.NavigateTo(route);
+    }
 
     private async Task Clear()
     {
@@ -83,7 +131,8 @@
 
     private async Task Copy(NotificationEntry entry)
     {
-        try { await JS.InvokeVoidAsync("ms3d.copy", entry.Title + Environment.NewLine + Detail(entry)); feedback = "Détails copiés."; }
+        var text = string.Join(Environment.NewLine, new[] { entry.Title, entry.Message, entry.Detail }.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct());
+        try { await JS.InvokeVoidAsync("ms3d.copy", text); feedback = "Détails copiés."; }
         catch (JSException exception) { feedback = "Impossible de copier les détails : " + exception.Message; }
     }
 

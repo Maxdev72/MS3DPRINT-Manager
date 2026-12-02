@@ -102,7 +102,9 @@ public sealed class ShellComponentTests : BunitContext
 
         var shown = toasts.FindAll(".toast-text > span").Select(e => e.TextContent).ToArray();
         Assert.Equal(["Trois", "Deux"], shown);
-        Assert.Equal(4, notifications.Entries.Count);
+        // The repeated « Un » is one line of the centre with a counter.
+        Assert.Equal(3, notifications.Entries.Count);
+        Assert.Equal(2, notifications.Entries.Single(e => e.Title == "Un").Repeats);
     }
 
     [Fact]

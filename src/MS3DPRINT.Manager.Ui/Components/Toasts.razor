@@ -1,25 +1,35 @@
 @inject Notifications Notifications
+@inject NavigationManager Nav
 @implements IDisposable
 
-@* Short messages in the top-right corner: two at most, gone after 4.5 s (8 s for an error), kept while pointed or focused. *@
+@*
+    Short messages in the top-right corner: two at most, gone after 4.5 s (8 s for an alert or an error), kept while pointed
+    or focused, with a short fade on the way out. Errors are announced at once to screen readers, the rest politely.
+*@
 <div class="toasts" role="status" aria-live="polite">
     @foreach (var toast in shown)
     {
-        <div class="toast @(toast.Entry.Error ? "error" : "")" @onmouseenter="() => toast.Hold(true)" @onmouseleave="() => toast.Hold(false)"
+        <div class="toast @Tone(toast.Entry) @(toast.Leaving ? "leaving" : "")" role="@(toast.Entry.Error ? "alert" : null)"
+             @onmouseenter="() => toast.Hold(true)" @onmouseleave="() => toast.Hold(false)"
              @onfocusin="() => toast.Hold(true)" @onfocusout="() => toast.Hold(false)">
-            <span class="toast-icon"><Icon Name="@(toast.Entry.Error ? "alert" : "ok")" Size="16" /></span>
+            <span class="toast-icon"><Icon Name="@(toast.Entry.Level == NotificationLevel.Info ? "ok" : "alert")" Size="16" /></span>
             <div class="toast-text">
-                <span title="@toast.Entry.Title">@toast.Entry.Title</span>
-                @if (toast.Entry.Error || toast.Entry.Title.Length > 120 || toast.Entry.Action is not null)
+                <span class="toast-title" title="@toast.Entry.Title">@toast.Entry.Title@if (toast.Entry.Repeats > 1) { <span class="faint"> · ×@toast.Entry.Repeats</span> }</span>
+                @if (toast.Entry.Message.Length > 0) { <span class="toast-message">@toast.Entry.Message</span> }
+                @if (HasActions(toast.Entry))
                 {
                     <div class="toast-actions">
+                        @if (toast.Entry.Link is { } link)
+                        {
+                            <button class="lnk-btn" @onclick="() => { _ = Dismiss(toast); Nav.NavigateTo(link.Route); }">@link.Label</button>
+                        }
                         @if (toast.Entry.Action is { } action)
                         {
-                            <button class="lnk-btn" @onclick="() => { Dismiss(toast); action.Run(); }">@action.Label</button>
+                            <button class="lnk-btn" @onclick="() => { _ = Dismiss(toast); action.Run(); }">@action.Label</button>
                         }
-                        @if (toast.Entry.Error || toast.Entry.Title.Length > 120)
+                        @if (Long(toast.Entry))
                         {
-                            <button class="lnk-btn" aria-label="Consulter la notification complète" @onclick="() => { Dismiss(toast); OnDetails.InvokeAsync(toast.Entry); }">Détails</button>
+                            <button class="lnk-btn" aria-label="Consulter la notification complète" @onclick="() => { _ = Dismiss(toast); OnDetails.InvokeAsync(toast.Entry); }">Détails</button>
                         }
                     </div>
                 }
@@ -38,20 +48,28 @@
     {
         private Timer? _timer;
         public NotificationEntry Entry { get; } = entry;
+        public bool Leaving { get; set; }
         public void Hold(bool hold)
         {
             _timer?.Dispose();
-            _timer = hold ? null : new Timer(_ => expire(this), null, TimeSpan.FromSeconds(Entry.Error ? 8 : 4.5), Timeout.InfiniteTimeSpan);
+            _timer = hold ? null : new Timer(_ => expire(this), null, TimeSpan.FromSeconds(Entry.Level == NotificationLevel.Info ? 4.5 : 8), Timeout.InfiniteTimeSpan);
         }
         public void Stop() => _timer?.Dispose();
     }
+
+    private static string Tone(NotificationEntry entry) => entry.Level switch { NotificationLevel.Error => "error", NotificationLevel.Warning => "warning", _ => "" };
+    private static bool Long(NotificationEntry entry) => entry.Error || entry.Title.Length + entry.Message.Length > 120 || !string.IsNullOrWhiteSpace(entry.Detail);
+    private static bool HasActions(NotificationEntry entry) => entry.Link is not null || entry.Action is not null || Long(entry);
 
     protected override void OnInitialized() => Notifications.Posted += OnPosted;
 
     private void OnPosted(NotificationEntry entry) => InvokeAsync(() =>
     {
-        // An identical toast already on screen is not stacked a second time.
-        if (shown.Any(toast => toast.Entry.Title == entry.Title)) return;
+        // The same message already on screen is not stacked a second time: its counter and its delay start again.
+        if (shown.FirstOrDefault(toast => ReferenceEquals(toast.Entry, entry) || toast.Entry.Title == entry.Title && toast.Entry.Message == entry.Message) is { } same)
+        {
+            same.Leaving = false; same.Hold(false); StateHasChanged(); return;
+        }
         var toast = new Toast(entry, expired => InvokeAsync(() => Dismiss(expired)));
         shown.Insert(0, toast);
         while (shown.Count > 2) { shown[^1].Stop(); shown.RemoveAt(shown.Count - 1); }
@@ -59,9 +77,14 @@
         StateHasChanged();
     });
 
-    private void Dismiss(Toast toast)
+    /// <summary>A short fade (160 ms) before the toast leaves the list; reduced motion makes it instant in CSS.</summary>
+    private async Task Dismiss(Toast toast)
     {
         toast.Stop();
+        if (toast.Leaving || !shown.Contains(toast)) return;
+        toast.Leaving = true;
+        StateHasChanged();
+        await Task.Delay(160);
         if (shown.Remove(toast)) StateHasChanged();
     }
 
