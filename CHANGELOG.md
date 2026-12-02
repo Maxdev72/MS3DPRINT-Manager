@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## Version 1.5.5 — 2 décembre 2026
+
+- Partout : les notifications apparaissent en bas à droite et ne cachent plus les boutons d’en-tête ; les menus « ⋯ » des lignes sont visibles au repos ; dates et montants en chiffres alignés dans la police du texte ; une tâche en retard n’est signalée qu’une fois par projet.
+- Recettes et Achats : actions secondaires et exports réunis dans un menu « Plus » ; plafonds discrets tant qu’ils sont loin de leur limite ; numéro de pièce sous le libellé ; lignes regroupées par mois avec leur sous-total ; pointage par un bouton « À pointer / Pointé » distinct de la case de sélection.
+- Paramètres : six rubriques (Entreprise, Tarifs, Projets, Connexions, Données, Application) ; chaque valeur est placée à côté de son libellé.
+- Modèles 3D : les sites cherchés sont repliés sous une ligne de résumé. Rendu produit et Visionneuse 3D : titre de page, un seul bouton d’ouverture, zone d’image qui tient dans la fenêtre.
+- Imprimantes : état de chaque machine (en ligne, hors ligne, non connectée), avec un lien vers Surveillance.
+- Accueil, Projets, Clients, Tâches et fiche projet : moins de mentions répétées (« Sans échéance », « Aucun projet », « Particulier »), colonne Échéance masquée quand elle est vide, drapeaux de priorité vides visibles au survol seulement, « Enregistrer un encaissement » dans le menu « ⋯ » de la fiche.
+
 ## Version 1.5.4 — 2 décembre 2026
 
 - Estimations : le devis se remplit en 4 étapes numérotées (la commande, fabrication, travail et frais, prix). Les coûts machine et matière repris des fiches sont repliés et résumés en une ligne ; les frais s’ajoutent seulement quand ils s’appliquent ; « À l’atelier / Chez un fournisseur » se choisit d’un clic ; la quantité n’est demandée qu’une fois.
