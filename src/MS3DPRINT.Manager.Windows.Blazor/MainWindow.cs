@@ -93,11 +93,13 @@ internal sealed class MainWindow : Window
         // The printers' live links and cameras are shared by every window.
         services.AddSingleton<MS3DPRINT.Manager.Desktop.Printers.PrinterMonitor>();
         services.AddSingleton<MS3DPRINT.Manager.Desktop.Printers.CameraHub>();
+        services.AddSingleton<MS3DPRINT.Manager.Desktop.Agenda.GoogleAgenda>();
         // One per window: each window asks its own questions.
         services.AddScoped<Dialogs>();
         services.AddScoped<FileOpener>();
         var provider = services.BuildServiceProvider();
         ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
+        provider.GetRequiredService<MS3DPRINT.Manager.Desktop.Agenda.GoogleAgenda>().StartAutoSync(() => new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve());
         return provider;
     }
 

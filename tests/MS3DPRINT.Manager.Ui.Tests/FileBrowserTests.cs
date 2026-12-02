@@ -31,6 +31,7 @@ public sealed class FileBrowserTests : BunitContext, IDisposable
         public string? OpenWith(string path) => null;
         public void OpenWindow(string path, string title) { }
         public void OpenFolder(string path) { }
+        public bool OpenBrowser(string url) => false;
         public void Quit() { }
     }
 

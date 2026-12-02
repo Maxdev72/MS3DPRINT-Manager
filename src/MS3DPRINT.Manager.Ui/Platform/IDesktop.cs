@@ -43,6 +43,9 @@ public interface IDesktop
     /// <summary>Another start of the application asks for a page (a notification left in Windows opens Surveillance).</summary>
     event Action<string>? PageRequested;
 
+    /// <summary>Opens a web page in the default browser (Google sign-in…); false when none opened.</summary>
+    bool OpenBrowser(string url);
+
     /// <summary>Shows a folder in the Windows Explorer.</summary>
     void OpenFolder(string path);
 

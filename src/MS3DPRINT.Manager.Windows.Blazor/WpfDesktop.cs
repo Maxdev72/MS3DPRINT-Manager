@@ -27,6 +27,14 @@ internal sealed class WpfDesktop : IDesktop
         PageRequested?.Invoke(path);
     });
 
+    public bool OpenBrowser(string url)
+    {
+        // Only https pages, given whole to the shell: never a program or a file.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
+
     public void OpenFolder(string path)
     {
         // Only an existing folder, given as one argument: never a command line built from text.

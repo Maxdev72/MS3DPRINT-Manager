@@ -1,0 +1,336 @@
+@page "/calendrier"
+@using System.Globalization
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Core.Tasks
+@using MS3DPRINT.Manager.Core.Workspace
+@using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Agenda
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@implements IDisposable
+@inject GoogleAgenda Google
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@inject ServerWorkspace Server
+
+<div class="page">
+    <header class="cal-head">
+        <div class="proj-title">
+            <h1>Calendrier</h1>
+            <span class="muted">Échéances des projets, tâches et Google Agenda</span>
+        </div>
+        <button class="btn @(Google.IsConnected ? "" : "primary")" @onclick="() => panel = true">
+            @if (Google.IsConnected)
+            {
+                <i class="cal-dot google" aria-hidden="true"></i>@("Google Agenda" + (Google.LastSync is { } at ? " · synchronisé à " + at.ToString("HH:mm") : ""))
+            }
+            else
+            {
+                <Icon Name="calendar" Size="15" />@("Connecter Google Agenda")
+            }
+        </button>
+    </header>
+
+    @if (Google.IsConnected && (Google.LastError ?? googleError) is { } problem)
+    {
+        <p class="cal-problem"><Icon Name="alert" Size="15" />@problem <button class="link" @onclick="() => panel = true">Voir</button></p>
+    }
+
+    @if (loadError is not null)
+    {
+        <div class="state">
+            <strong>Calendrier indisponible</strong>
+            <p class="muted">Vérifiez l’accès au dossier de l’atelier, puis réessayez.</p>
+            <p class="faint">@loadError</p>
+            <button class="btn" @onclick="LoadAsync">Réessayer</button>
+        </div>
+    }
+    else
+    {
+        <div class="cal-bar">
+            <h2>@French.TextInfo.ToTitleCase(month.ToString("MMMM yyyy", French))</h2>
+            <div class="cal-legend" aria-hidden="true">
+                <span><i class="cal-dot project"></i>Projets</span>
+                <span><i class="cal-dot task"></i>Tâches</span>
+                @if (Google.IsConnected) { <span><i class="cal-dot google"></i>Google</span> }
+            </div>
+            <div class="row-actions">
+                <button class="btn small" @onclick="Today">Aujourd’hui</button>
+                <button class="ibtn" aria-label="Mois précédent" title="Mois précédent" @onclick="() => Move(-1)"><Icon Name="back" /></button>
+                <button class="ibtn" aria-label="Mois suivant" title="Mois suivant" @onclick="() => Move(1)"><Icon Name="arrow" /></button>
+            </div>
+        </div>
+
+        @* The month as a grid while there is room, as a list of the days with something once the window is narrow. *@
+        <div class="cal-host">
+            <div class="cal-grid" role="grid" aria-label="@("Mois de " + month.ToString("MMMM yyyy", French))">
+                @foreach (var weekday in new[] { "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim." })
+                {
+                    <span class="cal-weekday" role="columnheader">@weekday</span>
+                }
+                @foreach (var date in Days)
+                {
+                    var items = On(date);
+                    <button class="cal-day @(date.Month != month.Month ? "outside" : "") @(date == today ? "today" : "") @(date == selected ? "on" : "")"
+                            aria-label="@(date.ToString("dddd d MMMM", French) + (items.Count == 0 ? " · rien de prévu" : " · " + items.Count + " élément" + (items.Count > 1 ? "s" : "")))"
+                            @onclick="() => selected = date">
+                        <span class="cal-num num">@date.Day</span>
+                        @foreach (var item in items.Take(3))
+                        {
+                            <span class="cal-chip @item.Kind" title="@item.Title"><i class="cal-dot @item.Kind"></i>@(item.Time is null ? "" : item.Time + " ")@item.Title</span>
+                        }
+                        @if (items.Count > 3) { <span class="cal-more">+@(items.Count - 3) autres</span> }
+                    </button>
+                }
+            </div>
+
+            <div class="cal-list">
+                @{ var any = false; }
+                @foreach (var date in Days.Where(d => d.Month == month.Month))
+                {
+                    var items = On(date);
+                    if (items.Count == 0) continue;
+                    any = true;
+                    @DayBlock(date, items)
+                }
+                @if (!any) { <p class="faint">Rien de prévu ce mois-ci.</p> }
+            </div>
+
+            <div class="cal-detail">
+                @DayBlock(selected, On(selected))
+            </div>
+        </div>
+    }
+</div>
+
+<Drawer Open="panel" OnClose="ClosePanel" Title="Google Agenda"
+        Description="Vos événements Google s’affichent ici, et les échéances des projets actifs s’inscrivent dans un agenda « MS3DPRINT » de votre compte Google.">
+    <ChildContent>
+        @if (Google.IsConnected)
+        {
+            <p class="gcal-state"><i class="cal-dot google"></i>Connecté@(Google.LastSync is { } at ? " · dernière synchronisation à " + at.ToString("HH:mm") : "")</p>
+            @if ((Google.LastError ?? googleError) is { } problem) { <p class="cal-problem"><Icon Name="alert" Size="15" />@problem</p> }
+            <p class="muted">La synchronisation a lieu à l’ouverture du logiciel puis toutes les 5 minutes. Les projets terminés ou archivés sortent de l’agenda « MS3DPRINT » ; les événements que vous y ajoutez vous-même ne sont jamais modifiés.</p>
+        }
+        else if (connecting is not null)
+        {
+            <p class="gcal-state"><span class="spinner" aria-hidden="true"></span>En attente de Google dans votre navigateur…</p>
+            <p class="muted">Choisissez votre compte, puis autorisez l’accès. Google peut signaler une « application non validée » : c’est la vôtre, en mode test. Cliquez « Continuer ».</p>
+        }
+        else
+        {
+            <ol class="gcal-steps">
+                <li>Ouvrez <strong>console.cloud.google.com</strong> avec votre compte Google et créez un projet (par exemple « MS3DPRINT »).</li>
+                <li>Dans « API et services » → « Bibliothèque », activez <strong>Google Calendar API</strong>.</li>
+                <li>Dans « Écran de consentement OAuth », choisissez « Externe », laissez l’application en mode test et ajoutez votre adresse Gmail comme utilisateur test.</li>
+                <li>Dans « Identifiants », créez un <strong>ID client OAuth</strong> de type <strong>Application de bureau</strong>.</li>
+                <li>Copiez ci-dessous l’ID client et le code secret, puis cliquez « Connecter ».</li>
+            </ol>
+            <label class="field"><span>ID client</span>
+                <input @bind="clientId" placeholder="….apps.googleusercontent.com" spellcheck="false" autocomplete="off" />
+            </label>
+            <label class="field"><span>Code secret du client</span>
+                <input type="password" @bind="clientSecret" spellcheck="false" autocomplete="off" />
+                <span class="faint field-hint">Gardés sur ce PC seulement, chiffrés avec votre compte Windows.</span>
+            </label>
+            @if (googleError is not null) { <p class="cal-problem"><Icon Name="alert" Size="15" />@googleError</p> }
+        }
+    </ChildContent>
+    <Footer>
+        @if (Google.IsConnected)
+        {
+            <button class="btn danger" @onclick="Disconnect">Déconnecter</button>
+            <button class="btn primary" disabled="@syncing" @onclick="SyncNow">@(syncing ? "Synchronisation…" : "Synchroniser maintenant")</button>
+        }
+        else if (connecting is not null)
+        {
+            <button class="btn" @onclick="() => connecting.Cancel()">Annuler</button>
+        }
+        else
+        {
+            <button class="btn" @onclick="ClosePanel">Annuler</button>
+            <button class="btn primary" @onclick="Connect">Connecter</button>
+        }
+    </Footer>
+</Drawer>
+
+@code {
+    private sealed record Item(string Kind, string Title, string? Time, string? Href, string? Note);
+
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly month, selected;
+    private string? loadError, googleError;
+    private bool panel, syncing;
+    private string clientId = "", clientSecret = "";
+    private CancellationTokenSource? connecting;
+    private IReadOnlyList<ProjectSummary> projects = [];
+    private IReadOnlyList<WorkTask> tasks = [];
+    private IReadOnlyList<AgendaEvent> events = [];
+    private ILookup<DateOnly, Item> byDay = Array.Empty<Item>().ToLookup(_ => default(DateOnly));
+
+    /// <summary>Six weeks from the Monday before the 1st.</summary>
+    private IEnumerable<DateOnly> Days
+    {
+        get
+        {
+            var start = month.AddDays(-(((int)month.DayOfWeek + 6) % 7));
+            return Enumerable.Range(0, 42).Select(start.AddDays);
+        }
+    }
+
+    private IReadOnlyList<Item> On(DateOnly date) => byDay[date].ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        month = new DateOnly(today.Year, today.Month, 1);
+        selected = today;
+        Google.Changed += OnGoogle;
+        Server.DataChanged += OnServerData;
+        await LoadAsync();
+        if (Google.IsConnected) _ = InvokeAsync(SyncQuietly);
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = null;
+        try
+        {
+            var root = new WorkspaceLocation().Resolve();
+            (projects, tasks) = await Task.Run(() => ((IReadOnlyList<ProjectSummary>)new WorkspaceProjectReader().Load(root), new TaskStore(new WorkspaceMetadataPaths(root)).LoadActive()));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            loadError = exception.Message;
+        }
+        await LoadEventsAsync();
+    }
+
+    private async Task LoadEventsAsync()
+    {
+        events = [];
+        if (Google.IsConnected)
+        {
+            try { events = await Google.EventsAsync(Days.First(), Days.Last().AddDays(1)); googleError = null; }
+            catch (Exception e) when (e is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException) { googleError = e.Message; }
+        }
+        Arrange();
+    }
+
+    private void Arrange()
+    {
+        var items = new List<(DateOnly, Item)>();
+        foreach (var p in projects.Where(p => !p.IsArchived && p.Status != ProjectStatus.Completed && p.Profile?.DueDate is not null))
+            items.Add((p.Profile!.DueDate!.Value, new Item("project", p.Title(), null, "projets?fiche=" + Uri.EscapeDataString(p.ProjectPath), p.Reference + " · " + p.ClientTitle())));
+        foreach (var t in tasks.Where(t => !t.IsCompleted && t.DueDate is not null))
+            items.Add((t.DueDate!.Value, new Item("task", t.Title, null, "taches?tache=" + t.Id, "Tâche")));
+        foreach (var e in events)
+        {
+            var first = DateOnly.FromDateTime(e.Start);
+            // All-day events end the day after their last day; a timed event shows on its first day.
+            var last = e.AllDay ? DateOnly.FromDateTime(e.End).AddDays(-1) : first;
+            for (var d = first; d <= last && d.DayNumber - first.DayNumber < 42; d = d.AddDays(1))
+                items.Add((d, new Item("google", e.Title, e.AllDay ? null : e.Start.ToString("HH:mm"), null, e.AllDay ? "Google · toute la journée" : $"Google · {e.Start:HH:mm} – {e.End:HH:mm}")));
+        }
+        byDay = items.OrderBy(i => i.Item2.Time is null ? 0 : 1).ThenBy(i => i.Item2.Time).ToLookup(i => i.Item1, i => i.Item2);
+    }
+
+    private RenderFragment DayBlock(DateOnly date, IReadOnlyList<Item> items) => __builder =>
+    {
+        <section class="cal-dayblock">
+            <h3>@French.TextInfo.ToTitleCase(date.ToString("dddd", French)) @date.ToString("d MMMM", French)@(date == today ? " · aujourd’hui" : "")</h3>
+            @if (items.Count == 0)
+            {
+                <p class="faint">Rien de prévu ce jour.</p>
+            }
+            @foreach (var item in items)
+            {
+                <div class="cal-row">
+                    <i class="cal-dot @item.Kind" aria-hidden="true"></i>
+                    @if (item.Href is not null) { <a class="cal-row-title" href="@item.Href">@item.Title</a> } else { <span class="cal-row-title">@item.Title</span> }
+                    <span class="faint">@item.Note</span>
+                </div>
+            }
+        </section>
+    };
+
+    private async Task Move(int months)
+    {
+        month = month.AddMonths(months);
+        selected = month.Year == today.Year && month.Month == today.Month ? today : month;
+        await LoadEventsAsync();
+    }
+
+    private async Task Today()
+    {
+        month = new DateOnly(today.Year, today.Month, 1);
+        selected = today;
+        await LoadEventsAsync();
+    }
+
+    private async Task Connect()
+    {
+        googleError = null;
+        try
+        {
+            if (clientId.Length > 0 || !Google.IsConfigured) Google.SetClient(clientId, clientSecret);
+            connecting = new CancellationTokenSource();
+            StateHasChanged();
+            await Google.ConnectAsync(Desktop.OpenBrowser, connecting.Token);
+            clientSecret = "";
+            Notifications.Notify("Google Agenda est connecté.");
+            await SyncNow();
+            await LoadEventsAsync();
+        }
+        catch (OperationCanceledException) { googleError = "Connexion annulée ou délai dépassé (5 minutes)."; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or HttpRequestException or IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException) { googleError = e.Message; }
+        finally { connecting?.Dispose(); connecting = null; }
+    }
+
+    private async Task SyncNow()
+    {
+        syncing = true;
+        try
+        {
+            var plan = await Google.SyncWorkspaceAsync(new WorkspaceLocation().Resolve());
+            var changes = plan.Add.Count + plan.Change.Count + plan.Remove.Count;
+            Notifications.Notify(changes == 0 ? "Agenda « MS3DPRINT » déjà à jour." : $"Agenda « MS3DPRINT » mis à jour : {plan.Add.Count} ajoutée(s), {plan.Change.Count} modifiée(s), {plan.Remove.Count} retirée(s).");
+            googleError = null;
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException or IOException or UnauthorizedAccessException or ArgumentException) { googleError = e.Message; }
+        finally { syncing = false; }
+    }
+
+    private async Task SyncQuietly()
+    {
+        try { await Google.SyncWorkspaceAsync(new WorkspaceLocation().Resolve()); }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or TaskCanceledException or IOException or UnauthorizedAccessException or ArgumentException) { googleError = e.Message; }
+        StateHasChanged();
+    }
+
+    private async Task Disconnect()
+    {
+        if (!await Dialogs.ConfirmRemoval("la connexion à Google Agenda", "Ce PC n’affichera plus vos événements Google et n’enverra plus les échéances. L’agenda « MS3DPRINT » reste dans votre compte Google, vous pouvez le supprimer depuis Google Agenda.")) return;
+        await Google.DisconnectAsync();
+        events = []; googleError = null;
+        Arrange();
+        Notifications.Notify("Google Agenda est déconnecté.");
+    }
+
+    private void ClosePanel()
+    {
+        connecting?.Cancel();
+        panel = false;
+    }
+
+    private void OnGoogle() => _ = InvokeAsync(StateHasChanged);
+    private void OnServerData() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose()
+    {
+        Google.Changed -= OnGoogle;
+        Server.DataChanged -= OnServerData;
+        connecting?.Cancel();
+    }
+}

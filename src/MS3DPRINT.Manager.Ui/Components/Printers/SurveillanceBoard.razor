@@ -11,7 +11,7 @@
     The Surveillance cards and their counters (MainWindow.Monitoring*.cs), on the page or in their own window: Détaillées /
     Compactes, card size (columns follow the width), full screen, a separate window to leave on a workshop screen.
 *@
-<div class="board" @ref="board">
+<div class="board @(Separate ? "separate" : "")" @ref="board">
     @if (Title is not null || (Monitor.ReadError is null && Monitor.Printers.Count > 0))
     {
     <div class="board-bar">

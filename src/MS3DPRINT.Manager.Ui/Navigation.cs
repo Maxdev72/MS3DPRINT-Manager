@@ -11,6 +11,7 @@ public static class Navigation
             new("Accueil", "", "home"),
             new("Projets", "projets", "folder"),
             new("Tâches", "taches", "check"),
+            new("Calendrier", "calendrier", "calendar"),
             new("Clients", "clients", "users"),
             new("Collections", "collections", "grid"),
         ],

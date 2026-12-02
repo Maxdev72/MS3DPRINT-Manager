@@ -20,7 +20,12 @@
 .sum strong { color: var(--text); font-weight: 600; }
 .sum.danger, .sum.danger strong { color: var(--danger); }
 .sum.warn strong { color: var(--warn); }
-.sum .faint { margin-left: 4px; }
+.sum .faint { margin-left: .3em; }
+/* On the workshop screen (separate window or full screen) the summary is read from across the room: sized from the
+   screen width, figures in bold, about 36 px on a 1920 px screen. */
+.board.separate .board-summary, .board:fullscreen .board-summary { font-size: clamp(18px, 1.9vw, 56px); gap: .2em 0; letter-spacing: -.01em; }
+.board.separate .sum strong, .board:fullscreen .sum strong { font-weight: 700; }
+.board.separate .sum:not(:last-child)::after, .board:fullscreen .sum:not(:last-child)::after { margin: 0 .6em; }
 .cards { display: grid; gap: 24px; align-items: start; }
 
 .pcard { --tone: var(--muted); position: relative; container-type: inline-size; border-radius: 14px; border: 1px solid var(--line); background: var(--raised); overflow: hidden; }
