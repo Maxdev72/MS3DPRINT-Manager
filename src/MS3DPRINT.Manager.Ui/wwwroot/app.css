@@ -678,3 +678,15 @@ tr:hover .point-toggle:not(.on), .point-toggle:focus-visible { border-color: var
 .meters.quiet .meter strong { display: none; }
 .meters.quiet .meter-label { font-size: 12px; color: var(--faint); }
 .meters.quiet .meter-bar { height: 3px; margin-top: 2px; }
+
+/* ---- Lot C (1.5.5): Paramètres ---- */
+/* Each value sits next to its label instead of at the far edge of the card. */
+.value-row { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr); justify-content: start; gap: 6px 28px; padding: 8px 0; min-height: 40px; }
+.value-row > span:first-child { color: var(--muted); }
+.value-row > span:first-child strong { color: var(--text); }
+.value-row strong { text-align: left; font-weight: 500; }
+.value-row > .row-actions { justify-self: end; }
+/* The card spaces its children by 12 px; consecutive rows read as one list. */
+.card > .value-row + .value-row { margin-top: -12px; }
+.settings-cards { max-width: 960px; }
+@media (max-width: 700px) { .value-row { grid-template-columns: 1fr; } .value-row > .row-actions { justify-self: start; } }

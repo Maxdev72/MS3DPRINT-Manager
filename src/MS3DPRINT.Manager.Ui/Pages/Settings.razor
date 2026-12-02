@@ -18,7 +18,7 @@
 @using MS3DPRINT.Manager.Core.Mobile
 
 @*
-    Settings (MainWindow.Settings*.cs): four sections (Atelier, Organisation, Espace et stockage, Application) and a search
+    Settings (MainWindow.Settings*.cs): six sections (Entreprise, Tarifs, Projets, Connexions, Données, Application) and a search
     across all of them. Each card shows the saved values; « Modifier » opens its form.
 *@
 <div class="page settings">
@@ -246,13 +246,14 @@
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private static readonly (string Key, string Title, string Detail, string Icon)[] Sections =
     [
-        ("atelier", "Atelier", "Tarifs et production", "printer"), ("organisation", "Organisation", "Dossiers et classement", "folder"),
-        ("storage", "Espace et stockage", "Données et sauvegardes", "layers"), ("application", "Application", "Performances et version", "sliders")
+        ("entreprise", "Entreprise", "Identité et seuils", "home"), ("tarifs", "Tarifs", "Devis et cotisations", "calc"),
+        ("projets", "Projets", "Dossiers et classement", "folder"), ("connexions", "Connexions", "Téléphone et serveur", "refresh"),
+        ("storage", "Données", "Espace et sauvegardes", "layers"), ("application", "Application", "Performances et version", "sliders")
     ];
 
     [SupplyParameterFromQuery(Name = "section")] public string? SectionQuery { get; set; }
 
-    private string root = "", section = "atelier", query = "", backupStatus = "";
+    private string root = "", section = "entreprise", query = "", backupStatus = "";
     private RevenueHeader company = new();
     private ActivityThresholds thresholds = new();
     private WorkshopEstimateSettings workshop = new(new());
@@ -266,12 +267,12 @@
     /// <summary>Each card: its section and the words a search finds it by.</summary>
     private static readonly Dictionary<string, (string Section, string Words)> Cards = new()
     {
-        ["company"] = ("atelier", "Mon entreprise entreprise entrepreneur SIRET adresse e-mail téléphone livre des recettes registre des achats"),
-        ["thresholds"] = ("atelier", "Seuils d’activité plafond micro franchise TVA chiffre d’affaires prestations"),
-        ["workshop"] = ("atelier", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
-        ["mobile"] = ("atelier", "Application mobile téléphone dossier d’échange publier saisies photos"),
-        ["online"] = ("atelier", "Accès serveur MS3DForge atelier en ligne distant connexion Atelier en ligne serveur MS3DForge synchroniser application mobile téléphone"),
-        ["template"] = ("organisation", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
+        ["company"] = ("entreprise", "Mon entreprise entreprise entrepreneur SIRET adresse e-mail téléphone livre des recettes registre des achats"),
+        ["thresholds"] = ("entreprise", "Seuils d’activité plafond micro franchise TVA chiffre d’affaires prestations"),
+        ["workshop"] = ("tarifs", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
+        ["mobile"] = ("connexions", "Application mobile téléphone dossier d’échange publier saisies photos"),
+        ["online"] = ("connexions", "Accès serveur MS3DForge atelier en ligne distant connexion Atelier en ligne serveur MS3DForge synchroniser application mobile téléphone"),
+        ["template"] = ("projets", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
         ["workspace"] = ("storage", "Espace de travail dossier ouvrir vérifier l’arborescence changer"),
         ["backup"] = ("storage", "Sauvegarde et restauration copie ZIP documents restaurer"),
         ["storage"] = ("storage", "Stockage Nextcloud Google Drive Dropbox OneDrive synchronisé dossier"),
@@ -282,15 +283,17 @@
     private (string Title, string Detail) Heading => Searching ? ("Résultats de recherche", "Toutes les rubriques pour « " + query.Trim() + " »")
         : section switch
         {
-            "organisation" => ("Organisation", "Choisissez les dossiers à créer et le classement des fichiers pour vos prochains projets."),
-            "storage" => ("Espace et stockage", "Retrouvez vos données, créez une sauvegarde ou restaurez une copie de votre espace de travail."),
+            "tarifs" => ("Tarifs", "Définissez vos tarifs et vos hypothèses de production une fois, pour vos prochains devis."),
+            "projets" => ("Projets", "Choisissez les dossiers à créer et le classement des fichiers pour vos prochains projets."),
+            "connexions" => ("Connexions", "Échangez avec l’application mobile ou ouvrez l’atelier en ligne."),
+            "storage" => ("Données", "Retrouvez vos données, créez une sauvegarde ou restaurez une copie de votre espace de travail."),
             "application" => ("Application", "Adaptez les performances et consultez les informations du logiciel."),
-            _ => ("Atelier", "Définissez vos tarifs et vos hypothèses de production une fois, pour vos prochains devis.")
+            _ => ("Entreprise", "Identité imprimée sur vos registres et plafonds surveillés sur la page Recettes.")
         };
 
     protected override async Task OnInitializedAsync()
     {
-        if (Sections.Any(s => s.Key == SectionQuery)) section = SectionQuery!;
+        if (SectionFor(SectionQuery) is { } asked) section = asked;
         root = new WorkspaceLocation().Resolve();
         await LoadAsync();
     }
@@ -308,7 +311,15 @@
         try { await JS.InvokeAsync<int>("ms3d.highlight", cards, text); } catch (JSException) { }
     }
 
-    protected override void OnParametersSet() { if (Sections.Any(s => s.Key == SectionQuery)) { section = SectionQuery!; query = string.Empty; } }
+    protected override void OnParametersSet() { if (SectionFor(SectionQuery) is { } asked) { section = asked; query = string.Empty; } }
+
+    /// <summary>Links written before the sections were split (« atelier », « organisation ») still land on the right one.</summary>
+    private static string? SectionFor(string? key) => key switch
+    {
+        "atelier" => "tarifs",
+        "organisation" => "projets",
+        _ => Sections.Any(s => s.Key == key) ? key : null
+    };
 
     private async Task LoadAsync()
     {

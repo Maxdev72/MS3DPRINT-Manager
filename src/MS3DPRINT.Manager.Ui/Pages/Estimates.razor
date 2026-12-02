@@ -33,7 +33,7 @@
         </div>
         <div class="row-actions">
             <button class="ibtn" title="Comprendre les champs" aria-label="Aide des champs du devis" @onclick="() => helping = true"><Icon Name="help" Size="17" /></button>
-            <a class="ibtn" href="parametres?section=atelier" title="Réglages de l’atelier : taux horaire, charges, échecs et valeurs proposées dans chaque devis" aria-label="Réglages de l’atelier"><Icon Name="sliders" Size="17" /></a>
+            <a class="ibtn" href="parametres?section=tarifs" title="Réglages de l’atelier : taux horaire, charges, échecs et valeurs proposées dans chaque devis" aria-label="Réglages de l’atelier"><Icon Name="sliders" Size="17" /></a>
             <button class="btn" @onclick="() => browsing = true"><Icon Name="file" Size="15" />Mes devis<span class="tab-count num">@history.Estimates.Count</span>@if (OtherDrafts.Count > 0) { <span class="faint">· @OtherDrafts.Count brouillon@(OtherDrafts.Count > 1 ? "s" : "")</span> }</button>
             <button class="btn" @onclick="New"><Icon Name="plus" Size="15" />Nouveau devis</button>
         </div>
