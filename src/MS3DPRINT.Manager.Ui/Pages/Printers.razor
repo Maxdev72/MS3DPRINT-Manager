@@ -47,14 +47,16 @@
         else if (all.Count > 0)
         {
             <table class="table">
-                <thead><tr><th>Imprimante</th><th>Coût horaire</th><th>Puissance</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Imprimante</th><th>Volume</th><th>Coût horaire</th><th>Tarif</th><th>Puissance</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                     @foreach (var printer in all.Skip(page * PageSize).Take(PageSize))
                     {
                         var id = "printer-" + printer.Id.ToString("N");
                         <tr>
                             <td><strong>@printer.DisplayName</strong>@if (!printer.IsActive) { <span class="badge">Inactive</span> }</td>
+                            <td class="muted">@(string.IsNullOrWhiteSpace(printer.BuildVolume) ? "—" : printer.BuildVolume)</td>
                             <td class="num">@PrinterCostCalculator.HourlyRate(printer).ToString("0.00") €/h</td>
+                            <td class="muted">@(printer.UseManualHourlyRate || printer.PurchasePrice <= 0 ? "Saisi" : $"Amorti · {printer.PurchasePrice:0} €")</td>
                             <td class="num muted">@(printer.PowerWatts is { } w ? $"{w} W" : "—")</td>
                             <td class="actions-col"><button id="@id" class="ibtn small" aria-label="@("Actions : " + printer.DisplayName)" @onclick="@(() => OpenMenu(printer, id))"><Icon Name="more" Size="16" /></button></td>
                         </tr>

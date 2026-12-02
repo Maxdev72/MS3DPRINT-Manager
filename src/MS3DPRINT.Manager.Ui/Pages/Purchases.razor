@@ -95,11 +95,11 @@
                             <td>@if (line.IsCancelled) { <span class="faint">—</span> } else { <input type="checkbox" aria-label="@("Pointage de : " + entry.Label)" checked="@(line.PointedAt is not null)" @onchange="e => Point([entry.Id], e.Value is true)" /> }</td>
                             <td class="actions-col nowrap">
                                 @if (!string.IsNullOrWhiteSpace(entry.DocumentPath)) { <button class="ibtn small" title="Ouvrir le justificatif" aria-label="@("Ouvrir le justificatif de " + entry.Label)" @onclick="() => OpenDocument(entry)"><Icon Name="file" Size="15" /></button> }
-                                @if (line.IsCorrected) { <button class="ibtn small" title="Voir l’historique" aria-label="@("Historique de " + entry.Label)" @onclick="() => History(line)"><Icon Name="clock" Size="15" /></button> }
+                                @if (line.IsCorrected) { <button class="ibtn small quiet-row" title="Voir l’historique" aria-label="@("Historique de " + entry.Label)" @onclick="() => History(line)"><Icon Name="clock" Size="15" /></button> }
                                 @if (!line.IsCancelled)
                                 {
-                                    <button class="ibtn small" title="Corriger" aria-label="@("Corriger " + entry.Label)" @onclick="() => Open(entry)"><Icon Name="edit" Size="15" /></button>
-                                    <button class="ibtn small" title="Annuler l’achat" aria-label="@("Annuler l’achat " + entry.Label)" @onclick="() => cancelling = entry"><Icon Name="close" Size="15" /></button>
+                                    <button class="ibtn small quiet-row" title="Corriger" aria-label="@("Corriger " + entry.Label)" @onclick="() => Open(entry)"><Icon Name="edit" Size="15" /></button>
+                                    <button class="ibtn small quiet-row" title="Annuler l’achat" aria-label="@("Annuler l’achat " + entry.Label)" @onclick="() => cancelling = entry"><Icon Name="close" Size="15" /></button>
                                 }
                             </td>
                         </tr>

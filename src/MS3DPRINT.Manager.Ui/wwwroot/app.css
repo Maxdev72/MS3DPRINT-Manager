@@ -556,3 +556,26 @@ input, textarea { caret-color: var(--accent); }
 .sidebar.marked .nav.on { background: transparent; box-shadow: none; }
 .sidebar .nav { position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .nav-marker { transition: opacity var(--t) ease-out; } }
+
+/* ---- Page by page (1.5.2) ---- */
+.page { max-width: 1760px; }
+/* Recettes: the watched ceilings as quiet gauges, amber from 80 %, red once reached. */
+.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 32px; }
+.meter { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.meter-label { font-size: 12.5px; color: var(--muted); }
+.meter strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.meter .faint { font-size: 12px; }
+.meter-bar { height: 4px; border-radius: 4px; background: var(--hover); overflow: hidden; margin-top: 4px; }
+.meter-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--muted); transform-origin: left; animation: meter-grow 600ms var(--ease-out) both; }
+.meter.warn .meter-bar > span { background: var(--warn); }
+.meter.danger .meter-bar > span { background: var(--danger); }
+.meter-note { font-size: 12px; color: var(--warn); }
+.meter.danger .meter-note { color: var(--danger); }
+@keyframes meter-grow { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .meter-bar > span { animation: none; } }
+/* Modèles 3D: a ticked site is a soft fill, not a coloured outline on every card. */
+.site-chip { background: transparent; color: var(--muted); transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast); }
+.site-chip.on { border-color: var(--line); background: var(--hover); color: var(--text); }
+.site-chip:hover { border-color: color-mix(in srgb, var(--text) 18%, transparent); }
+/* Toolbar search boxes keep their whole placeholder. */
+.page .search { flex: 0 1 320px; min-width: 240px; }

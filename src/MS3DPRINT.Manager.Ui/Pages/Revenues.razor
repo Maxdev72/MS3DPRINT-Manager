@@ -39,7 +39,23 @@
         </div>
     </header>
 
-    @if (thresholdNote is not null)
+    @if (ceilings.Count > 0)
+    {
+        <section class="meters" aria-label="Plafonds surveillés">
+            @foreach (var s in ceilings)
+            {
+                var level = s.Level == ThresholdLevel.Exceeded ? "danger" : s.Level == ThresholdLevel.Near ? "warn" : "";
+                <div class="meter @level" title="@ThresholdText(s)">
+                    <span class="meter-label">@s.Label</span>
+                    <strong>@RevenueExporter.Money(s.Amount)</strong>
+                    <span class="faint">sur @RevenueExporter.Money(s.Limit) · @s.Percent.ToString("0.#") %</span>
+                    <span class="meter-bar"><span style="width: @(Math.Min(100, s.Percent).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></span></span>
+                    @if (s.Level != ThresholdLevel.Ok) { <span class="meter-note">@(s.Level == ThresholdLevel.Exceeded ? "Plafond atteint ou dépassé en " + year : "Il reste " + RevenueExporter.Money(s.Remaining))</span> }
+                </div>
+            }
+        </section>
+    }
+    else if (thresholdNote is not null)
     {
         <p class="@thresholdClass pre">@thresholdNote</p>
     }
@@ -79,11 +95,11 @@
                             <td>@if (line.IsCancelled) { <span class="faint">—</span> } else { <input type="checkbox" title="@(line.PointedAt is { } at ? $"Vérifié sur le relevé le {at:dd/MM/yyyy à HH:mm}" : "Cocher après vérification sur le relevé bancaire")" aria-label="@("Pointage de : " + entry.Label)" checked="@(line.PointedAt is not null)" @onchange="e => Point([entry.Id], e.Value is true)" /> }</td>
                             <td class="actions-col nowrap">
                                 @if (!string.IsNullOrWhiteSpace(entry.InvoicePdfPath)) { <button class="ibtn small" title="Ouvrir la facture" aria-label="@("Ouvrir la facture de " + entry.Label)" @onclick="() => OpenInvoice(entry)"><Icon Name="file" Size="15" /></button> }
-                                @if (line.IsCorrected) { <button class="ibtn small" title="Voir l’historique" aria-label="@("Historique de " + entry.Label)" @onclick="() => History(line)"><Icon Name="clock" Size="15" /></button> }
+                                @if (line.IsCorrected) { <button class="ibtn small quiet-row" title="Voir l’historique" aria-label="@("Historique de " + entry.Label)" @onclick="() => History(line)"><Icon Name="clock" Size="15" /></button> }
                                 @if (!line.IsCancelled)
                                 {
-                                    <button class="ibtn small" title="Corriger" aria-label="@("Corriger " + entry.Label)" @onclick="() => Open(entry)"><Icon Name="edit" Size="15" /></button>
-                                    <button class="ibtn small" title="Annuler la recette" aria-label="@("Annuler la recette " + entry.Label)" @onclick="() => cancelling = entry"><Icon Name="close" Size="15" /></button>
+                                    <button class="ibtn small quiet-row" title="Corriger" aria-label="@("Corriger " + entry.Label)" @onclick="() => Open(entry)"><Icon Name="edit" Size="15" /></button>
+                                    <button class="ibtn small quiet-row" title="Annuler la recette" aria-label="@("Annuler la recette " + entry.Label)" @onclick="() => cancelling = entry"><Icon Name="close" Size="15" /></button>
                                 }
                             </td>
                         </tr>
@@ -152,6 +168,8 @@
     private int year = DateTime.Today.Year, page, pointingFilter, waiting, batchUnreadable, trackingUnreadable;
     private int[] years = [DateTime.Today.Year];
     private RevenueYear? book;
+    private IReadOnlyList<ThresholdStatus> ceilings = [];
+    private static string ThresholdText(ThresholdStatus s) => $"{s.Label} : {RevenueExporter.Money(s.Amount)} sur {RevenueExporter.Money(s.Limit)} ({s.Percent:0.#} %)";
     private string? loadError, thresholdNote, thresholdClass, cancelReason, cancelError;
     private IReadOnlyList<string> clientNames = [];
     private IReadOnlyList<ClientSummary> clients = [];
@@ -229,6 +247,7 @@
     private void ShowThresholds(ActivityThresholds thresholds, RevenueSummary summary)
     {
         var statuses = ActivityThresholdEvaluator.Evaluate(thresholds, summary);
+        ceilings = statuses;
         if (statuses.Count == 0) { thresholdNote = "Aucun plafond surveillé : renseignez ceux de votre régime dans Paramètres > Atelier."; thresholdClass = "faint"; return; }
         thresholdNote = string.Join("\n", statuses.Select(s => $"{s.Label} : {RevenueExporter.Money(s.Amount)} sur {RevenueExporter.Money(s.Limit)} ({s.Percent:0.#} %)"
             + (s.Level == ThresholdLevel.Exceeded ? " — plafond atteint ou dépassé en " + year : s.Level == ThresholdLevel.Near ? $" — il reste {RevenueExporter.Money(s.Remaining)}" : "")));
