@@ -108,3 +108,32 @@ window.ms3d.highlight = (container, query) => {
     }
     return ranges.length;
 };
+
+// Side menu marker: one surface under the active link that travels when the page changes (first placement without travel).
+(() => {
+    let marker, last = null;
+    const place = () => {
+        const sidebar = document.querySelector(".sidebar");
+        const active = sidebar?.querySelector(".nav.on");
+        if (!sidebar) return;
+        if (!marker || !sidebar.contains(marker)) {
+            marker = document.createElement("span");
+            marker.className = "nav-marker";
+            marker.setAttribute("aria-hidden", "true");
+            sidebar.prepend(marker);
+            last = null;
+        }
+        if (!active) { marker.style.opacity = "0"; sidebar.classList.remove("marked"); return; }
+        const y = active.offsetTop;
+        if (last === null) { marker.style.transition = "none"; requestAnimationFrame(() => marker.style.transition = ""); }
+        marker.style.transform = `translateY(${y}px)`;
+        marker.style.height = active.offsetHeight + "px";
+        marker.style.opacity = "1";
+        sidebar.classList.add("marked");
+        last = y;
+    };
+    let queued = false;
+    // Blazor re-renders often: one placement per frame at most.
+    new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; place(); }); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
+    window.addEventListener("resize", place);
+})();

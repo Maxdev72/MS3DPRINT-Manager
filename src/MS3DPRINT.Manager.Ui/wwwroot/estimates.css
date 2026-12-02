@@ -1,5 +1,5 @@
 /* Estimations: form on the left, price rail on the right (sticky). */
-.estimate-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 40px; align-items: start; max-width: 1320px; margin: 0 auto; }
+.estimate-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 24vw, 440px); gap: clamp(40px, 4vw, 72px); align-items: start; max-width: 1680px; margin: 0 auto; }
 @media (max-width: 1100px) { .estimate-layout { grid-template-columns: minmax(0, 1fr); } }
 .estimate-form { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .estimate-form .zone { display: flex; align-items: center; gap: 8px; margin: 18px 0 0; font-size: 16px; font-weight: 600; }

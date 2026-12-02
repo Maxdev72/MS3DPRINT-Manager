@@ -177,7 +177,8 @@ public sealed class EstimateForm
     /// <summary>Takes the rate, maintenance and power of the chosen printer (or the fleet).</summary>
     public void ApplyPrinter()
     {
-        Rate = Exact(Printer is null ? FleetHourlyRate : PrinterCostCalculator.HourlyRate(Printer));
+        // A rate read from the printer sheet is shown to the ten-thousandth of a euro, not 28 decimals (0,2727… €/h).
+        Rate = Exact(Math.Round(Printer is null ? FleetHourlyRate : PrinterCostCalculator.HourlyRate(Printer), 4));
         Maintenance = Exact(Printer?.MaintenanceHourlyRate ?? FleetMaintenance);
         Power = (Printer is null ? FleetPowerWatts : Printer.PowerWatts)?.ToString() ?? "";
     }

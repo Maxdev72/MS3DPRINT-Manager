@@ -29,6 +29,14 @@ public interface IDesktop
     /// <summary>Opens a page in its own window (Surveillance…), or brings it to the front when already open.</summary>
     void OpenWindow(string path, string title);
 
+    /// <summary>A separate window opened or closed.</summary>
+    event Action? WindowsChanged;
+
+    /// <summary>True while the page has its own window open (Surveillance on another screen…).</summary>
+    bool IsWindowOpen(string path);
+
+    void CloseWindow(string path);
+
     /// <summary>The main window came back to the front.</summary>
     event Action? Activated;
 

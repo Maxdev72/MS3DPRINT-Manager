@@ -47,11 +47,13 @@
             }
         </div>
 
-        <div class="stages">
-            @Stage("Imprimantes", "printer", Monitor.Printers.Count.ToString(), "Suivies en direct", "", false)
-            @Stage("En impression", "play", Printing.ToString(), Printing == 0 ? "Aucune impression en cours" : "Avancement sur chaque carte", "info", Printing > 0)
-            @Stage("Hors ligne", "alert", Offline.ToString(), Offline > 0 ? "Injoignables ou en connexion" : "Toutes répondent", "warn", Offline > 0)
-            @Stage("Prochaine fin", "clock", NextEnd.Value, NextEnd.Note, "ok", NextEnd.Value != "—")
+        <div class="stages-host">
+            <div class="stages">
+                @Stage("Imprimantes", "printer", Monitor.Printers.Count.ToString(), "Suivies en direct", "", false)
+                @Stage("En impression", "play", Printing.ToString(), Printing == 0 ? "Aucune impression en cours" : "Avancement sur chaque carte", "info", Printing > 0)
+                @Stage("Hors ligne", "alert", Offline.ToString(), Offline > 0 ? "Injoignables ou en connexion" : "Toutes répondent", "warn", Offline > 0)
+                @Stage("Prochaine fin", "clock", NextEnd.Value, NextEnd.Note, "ok", NextEnd.Value != "—")
+            </div>
         </div>
 
         <div class="cards" style="grid-template-columns:repeat(auto-fill, minmax(min(100%, @(CardWidth)px), 1fr))">
@@ -113,7 +115,7 @@
 
     private Task FullScreen() => JS.InvokeVoidAsync("ms3d.fullscreen", board).AsTask();
 
-    private void OpenWindow() => Desktop.OpenWindow("fenetre/surveillance", "Surveillance · MS3DPRINT Manager");
+    private void OpenWindow() => Desktop.OpenWindow(Pages.Surveillance.WindowPath, Pages.Surveillance.Title);
 
     public void Dispose() => Monitor.Changed -= OnChanged;
 }

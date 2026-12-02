@@ -1,8 +1,35 @@
 @page "/surveillance"
 @using MS3DPRINT.Manager.Ui.Components.Printers
+@inject IDesktop Desktop
+@implements IDisposable
 
-@* Surveillance page: live state and camera of the connected printers (read only). *@
+@*
+    Surveillance page: live state and camera of the connected printers (read only). While the cards are in their own window
+    (another screen), this page shows none: the cameras are received and drawn once.
+*@
 <div class="page wide">
     <header class="page-head"><h1>Surveillance</h1></header>
-    <SurveillanceBoard />
+    @if (Desktop.IsWindowOpen(WindowPath))
+    {
+        <div class="state">
+            <strong>La surveillance est ouverte dans sa fenêtre</strong>
+            <p class="muted">Les cartes et les caméras s’affichent dans la fenêtre séparée, sur votre autre écran. Elles ne sont pas répétées ici, pour garder le logiciel léger.</p>
+            <div class="row-actions wrap">
+                <button class="btn primary" @onclick="() => Desktop.OpenWindow(WindowPath, Title)"><Icon Name="camera" Size="15" />Afficher la fenêtre</button>
+                <button class="btn" @onclick="() => Desktop.CloseWindow(WindowPath)">Fermer la fenêtre et afficher ici</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <SurveillanceBoard />
+    }
 </div>
+
+@code {
+    public const string WindowPath = "fenetre/surveillance", Title = "Surveillance · MS3DPRINT Manager";
+
+    protected override void OnInitialized() => Desktop.WindowsChanged += Changed;
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Desktop.WindowsChanged -= Changed;
+}

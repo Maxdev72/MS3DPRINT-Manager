@@ -21,7 +21,6 @@ body { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .num, kbd { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* Shell: side menu on the background, content on one rounded panel. */
 .shell { display: flex; height: 100%; background: var(--bg); color: var(--text); transition: background .3s, color .3s; }
@@ -153,7 +152,6 @@ body { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 .toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.45; }
 .toast-text > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .toast-actions { display: flex; gap: 14px; }
-@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
 .notice { border-bottom: 1px solid var(--line); padding: 4px 0 12px; }
 .notice summary { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; list-style: none; padding: 8px 0; }
 .notice summary::-webkit-details-marker { display: none; }
@@ -248,6 +246,7 @@ div.task-project-name { cursor: default; padding-left: 4px; }
 .table .sort { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
 .table .sort:hover { color: var(--text); }
 .table .actions-col { width: 48px; text-align: right; }
+.table .actions-col .ibtn { vertical-align: middle; }
 .table .accent { color: var(--accent); }
 .row-link { display: flex; flex-direction: column; gap: 3px; color: inherit; text-decoration: none; }
 .row-link .faint { font-size: 12.5px; }
@@ -494,3 +493,66 @@ td.actions-col.nowrap { white-space: nowrap; } td.actions-col.nowrap .ibtn { dis
 .thumb-big { display: none; position: absolute; left: 44px; top: -8px; z-index: 30; width: 240px; height: 240px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); box-shadow: 0 12px 32px rgba(0,0,0,.4); pointer-events: none; }
 .thumb-wrap:hover .thumb-big { display: block; }
 ::highlight(settings-search) { background-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); }
+
+
+/* ───── Air and motion · « atelier épuré » ─────
+   Motion explains, it never makes anyone wait: pages arrive with a short rise, lists in a capped cascade, the side menu's
+   marker travels to the page chosen, drawers slide in from where they live. Reduced motion keeps the fades, drops the travel. */
+:root { --ease-out: cubic-bezier(.16, 1, .3, 1); --t-fast: 120ms; --t: 200ms; --t-slow: 320ms; --rise: 10px; --press: .97; }
+@media (prefers-reduced-motion: reduce) { :root { --rise: 0px; --press: 1; } .pcard-halo { animation: none !important; } }
+
+/* More room: wider pages, looser rhythm, airier rows. */
+.page { max-width: 1600px; gap: 40px; padding: clamp(28px, 4vw, 64px) clamp(24px, 4.5vw, 88px) 72px; }
+.columns { gap: clamp(40px, 5vw, 88px); }
+.table th { padding: 0 14px 10px 6px; }
+.table td { padding: 13px 14px 13px 6px; }
+.li { padding: 16px 6px; }
+.settings-cards { max-width: 1120px; }
+
+/* Browser surfaces in the palette. */
+::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); color: var(--text); }
+input, textarea { caret-color: var(--accent); }
+.content::-webkit-scrollbar, .drawer-body::-webkit-scrollbar, .render-tab::-webkit-scrollbar { width: 10px; }
+.content::-webkit-scrollbar-thumb, .drawer-body::-webkit-scrollbar-thumb, .render-tab::-webkit-scrollbar-thumb { background: var(--line); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+.content::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text) 22%, transparent); background-clip: padding-box; }
+
+/* A page arrives: its blocks rise into place one after the other, all within a fifth of a second. */
+@keyframes rise-in { from { opacity: 0; transform: translateY(var(--rise)); } }
+.page > * { animation: rise-in var(--t-slow) var(--ease-out) both; }
+.page > :nth-child(2) { animation-delay: 40ms; }
+.page > :nth-child(3) { animation-delay: 80ms; }
+.page > :nth-child(n+4) { animation-delay: 110ms; }
+
+/* Rows that appear (a list loads, a page of results, a new line) slide in as a short cascade. */
+@keyframes row-in { from { opacity: 0; transform: translateY(calc(var(--rise) * .5)); } }
+.table tbody tr, .li, .search-row, .phone-row, .batch-row, .term, .site-chip, .swatch-btn { animation: row-in 260ms var(--ease-out) both; animation-delay: calc(min(sibling-index(), 14) * 16ms); }
+
+/* Controls answer the hand: a short press, smooth hovers. */
+.btn, .ibtn, .nav, .segmented button, .pop-item, .search-row, .swatch-btn, .site-chip, .settings-nav button, .settings-link {
+    transition: background var(--t-fast) ease-out, color var(--t-fast) ease-out, border-color var(--t-fast) ease-out, opacity var(--t-fast) ease-out, transform var(--t-fast) var(--ease-out), box-shadow var(--t) ease-out; }
+.btn:active:not(:disabled), .ibtn:active:not(:disabled), .segmented button:active, .swatch-btn:active { transform: scale(var(--press)); }
+.settings-link:hover { transform: translateX(2px); }
+.li:hover .go { transform: translateX(2px); }
+.li .go { transition: opacity var(--t) ease-out, transform var(--t) var(--ease-out); }
+
+/* Drawers come from the right edge, dialogs settle in place, the dimmed backdrop fades. Leaving stays instant. */
+@keyframes drawer-in { from { opacity: 0; transform: translateX(calc(var(--rise) * 4)); } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(var(--rise)) scale(calc(1 - (1 - var(--press)) * .5)); } }
+@keyframes fade-in { from { opacity: 0; } }
+.drawer[open] { animation: drawer-in var(--t-slow) var(--ease-out); }
+.dialog[open] { animation: dialog-in var(--t) var(--ease-out); }
+.drawer[open]::backdrop, .dialog[open]::backdrop { animation: fade-in var(--t) ease-out; }
+
+/* Menus unfold from the button that opened them. */
+@keyframes pop-in { from { opacity: 0; transform: translateY(calc(var(--rise) * -.4)) scale(calc(1 - (1 - var(--press)) * 1.3)); } }
+.pop:popover-open, .search-results { animation: pop-in 170ms var(--ease-out); transform-origin: top right; }
+.search-results { transform-origin: top center; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(var(--rise)) scale(.98); } }
+
+/* The side menu's marker travels to the page chosen (ui.js places it); the active link itself stays flat under it. */
+.sidebar { position: relative; }
+.nav-marker { position: absolute; left: 12px; right: 12px; top: 0; height: 32px; border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); pointer-events: none; opacity: 0;
+              transition: transform var(--t-slow) var(--ease-out), opacity var(--t) ease-out; }
+.sidebar.marked .nav.on { background: transparent; box-shadow: none; }
+.sidebar .nav { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .nav-marker { transition: opacity var(--t) ease-out; } }

@@ -36,7 +36,9 @@ internal sealed class MainWindow : Window
         var view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services, StartPath = startPath };
         view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Ui.App) });
         // WebView2 profile with the user's data, not next to the executable that Velopack replaces at each update.
-        view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder = Path.Combine(ApplicationPaths.DataDirectory, "WebView2");
+        // A test run (MS3DPRINT_WINDOW_FILE) gets its own profile, so it never joins the browser of the installed application.
+        view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder = Environment.GetEnvironmentVariable("MS3DPRINT_WINDOW_FILE") is { } test
+            ? Path.Combine(Path.GetDirectoryName(test)!, "WebView2") : Path.Combine(ApplicationPaths.DataDirectory, "WebView2");
         view.BlazorWebViewInitialized += (_, e) =>
         {
             e.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0B, 0x0B, 0x0D);

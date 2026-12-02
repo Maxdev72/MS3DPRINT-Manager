@@ -6,18 +6,20 @@
 .board-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
 .size-slider { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .size-slider input { width: 180px; accent-color: var(--accent); }
-.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 24px; }
-.stage { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: 14px; background: var(--hover); overflow: hidden; }
+/* The four counters stay on one line and grow with the window: their text is sized from the strip width. */
+.stages-host { container-type: inline-size; }
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 1.6em; font-size: clamp(13px, 1.1cqi, 24px); }
+.stage { position: relative; display: flex; flex-direction: column; gap: .4em; padding: 1.1em 1.3em; border-radius: 1em; background: var(--hover); overflow: hidden; }
 .stage::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--line); }
 .stage.info::before { background: var(--accent); }
 .stage.warn::before { background: var(--warn); }
 .stage.ok::before { background: var(--ok); }
-.stage-title { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-.stage-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.stage-title { display: flex; align-items: center; gap: .6em; font-size: .93em; color: var(--muted); }
+.stage-icon { display: grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: .6em; background: var(--accent-soft); color: var(--accent); }
 .stage.warn .stage-icon { color: var(--warn); }
 .stage.ok .stage-icon { color: var(--ok); }
-.stage strong { color: var(--text); font-family: inherit; font-variant-numeric: tabular-nums; font-size: 30px; font-weight: 500; letter-spacing: -.03em; }
-.stage .faint { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage strong { color: var(--text); font-family: inherit; font-variant-numeric: tabular-nums; font-size: 2.15em; font-weight: 500; letter-spacing: -.03em; }
+.stage .faint { font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cards { display: grid; gap: 24px; align-items: start; }
 
 .pcard { --tone: var(--line); position: relative; container-type: inline-size; border-radius: 16px; border: 1px solid var(--line); background: var(--raised); overflow: hidden;

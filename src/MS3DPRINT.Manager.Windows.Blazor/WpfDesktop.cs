@@ -184,7 +184,17 @@ internal sealed class WpfDesktop : IDesktop
         if (_windows.TryGetValue(path, out var open)) { open.Activate(); return; }
         var window = new MainWindow(Services!, path, title) { Owner = null };
         _windows[path] = window;
-        window.Closed += (_, _) => _windows.Remove(path);
+        window.Closed += (_, _) => { _windows.Remove(path); WindowsChanged?.Invoke(); };
         window.Show();
+        WindowsChanged?.Invoke();
+    }
+
+    public event Action? WindowsChanged;
+
+    public bool IsWindowOpen(string path) => _windows.ContainsKey(path);
+
+    public void CloseWindow(string path)
+    {
+        if (_windows.TryGetValue(path, out var window)) window.Close();
     }
 }

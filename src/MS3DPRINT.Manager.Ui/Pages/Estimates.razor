@@ -584,7 +584,7 @@
         form.Machines.Add(new MachineRow
         {
             Name = printer?.Name ?? "Moyenne du parc / taux libre", Hours = "0",
-            Rate = EstimateForm.Exact(printer is null ? form.FleetHourlyRate : PrinterCostCalculator.HourlyRate(printer)),
+            Rate = EstimateForm.Exact(Math.Round(printer is null ? form.FleetHourlyRate : PrinterCostCalculator.HourlyRate(printer), 4)),
             Maintenance = EstimateForm.Exact(printer?.MaintenanceHourlyRate ?? form.FleetMaintenance),
             Power = (printer is null ? form.FleetPowerWatts : printer.PowerWatts)?.ToString() ?? "", PrinterId = printer?.Id
         });
@@ -594,7 +594,7 @@
     private void TakePrinter(MachineRow machine, string? id)
     {
         if (printers.FirstOrDefault(p => p.Id.ToString() == id) is not { } p) return;
-        machine.Name = p.Name; machine.Rate = EstimateForm.Exact(PrinterCostCalculator.HourlyRate(p));
+        machine.Name = p.Name; machine.Rate = EstimateForm.Exact(Math.Round(PrinterCostCalculator.HourlyRate(p), 4));
         machine.Maintenance = EstimateForm.Exact(p.MaintenanceHourlyRate); machine.Power = p.PowerWatts?.ToString() ?? ""; machine.PrinterId = p.Id;
         Changed();
     }

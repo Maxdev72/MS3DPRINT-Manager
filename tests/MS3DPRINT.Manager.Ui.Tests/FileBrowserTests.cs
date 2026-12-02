@@ -18,6 +18,9 @@ public sealed class FileBrowserTests : BunitContext, IDisposable
         public void CloseWith(bool quit) { }
         public void ResetCloseChoice() { }
         public void Restart() { }
+        public event Action? WindowsChanged { add { } remove { } }
+        public bool IsWindowOpen(string path) => false;
+        public void CloseWindow(string path) { }
         public event Action? Activated { add { } remove { } }
         public event Action<string>? PageRequested { add { } remove { } }
         public Task<string?> PickFile(string title, string filter) => Task.FromResult<string?>(null);
