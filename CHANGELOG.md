@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## Version 1.5.3 — 2 décembre 2026
+
+- Atelier en ligne : l’état de la connexion s’affiche dans la barre du haut au lieu de se superposer au coin de la fenêtre.
+- Fiche projet : colonne de droite plus large, dates des tâches alignées, montants du bilan plus lisibles.
+- Fiche client : nom du projet avant sa référence, nombre de projets exact.
+- Corbeille : type de chaque élément dans sa propre colonne, bouton Restaurer plus discret.
+- Imprimantes : la colonne Volume n’apparaît que si une imprimante en a un.
+- Tâches : plus de liseré jaune sur les projets en retard (le badge suffit).
+- Fenêtre étroite : les boutons d’en-tête passent sous le titre, montants et dates ne se coupent plus, le bandeau Surveillance reste sur une ligne.
+- Barres de défilement fines aux couleurs du thème.
+
 ## Version 1.5.2 — 2 décembre 2026
 
 - Recettes : les plafonds du régime micro et de la franchise de TVA s’affichent en jauges, orange à 80 %, rouge une fois atteints.
