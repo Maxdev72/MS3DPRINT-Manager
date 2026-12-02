@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## Version 1.5.7 — 2 décembre 2026
+
+- Surveillance : les compteurs donnent les impressions en cours (pauses comprises et nommées), les alertes et les imprimantes concernées, les imprimantes hors ligne (celles en connexion à part) et la prochaine fin ; plus de bandeaux colorés, deux colonnes en fenêtre étroite.
+- Titre et boutons sur une même ligne, avec « N imprimantes suivies en direct · lecture seule ».
+- Cartes : plus de soulèvement au survol ; le point « En direct », le halo et la coche s’arrêtent quand Windows demande moins d’animations ; bordures des tuiles et de l’AMS lisibles en thème clair ; coche verte une fois l’impression terminée.
+- La fenêtre des alertes prend le focus, se ferme avec Échap et rend le focus au badge.
+
 ## Version 1.5.6 — 2 décembre 2026
 
 - Accueil reconstruit pour l’atelier : le titre donne le nombre exact de projets en cours et ceux en retard ; boutons Nouveau projet, Nouvelle estimation et Encaissement.
