@@ -58,7 +58,7 @@
                 </div>
             </div>
         </header>
-        <div class="project-layout @(Folder is null ? "" : "only-files")">
+        <div class="project-layout grow @(Folder is null ? "" : "only-files")">
             <section class="project-files">
                 <div class="section-head"><h2>@(Folder is null ? "Fichiers du projet" : Path.GetFileName(Folder))</h2>
                     @if (Folder is not null)
@@ -225,7 +225,7 @@
             else
             {
                 @* The columns give way one by one as the list narrows; what they held moves under the project name. *@
-                <div class="proj-list">
+                <div class="proj-list grow">
                 <table class="table projects">
                     <thead>
                         <tr>

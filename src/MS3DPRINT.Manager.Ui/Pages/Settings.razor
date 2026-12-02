@@ -30,7 +30,7 @@
         <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher un réglage…" aria-label="Rechercher un réglage" @bind="query" @bind:event="oninput" data-key="ctrl+f" /></label>
     </header>
 
-    <div class="settings-layout">
+    <div class="settings-layout grow">
         <nav class="settings-nav" aria-label="Rubriques des paramètres">
             @foreach (var (key, title, detail, icon) in Sections)
             {

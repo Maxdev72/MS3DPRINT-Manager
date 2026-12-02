@@ -75,7 +75,7 @@
             }
         </p>
 
-        <div class="cards" style="grid-template-columns:repeat(auto-fill, minmax(min(100%, @(CardWidth)px), 1fr))">
+        <div class="cards" @ref="cards" data-max="@CardWidth" style="grid-template-columns:repeat(auto-fill, minmax(min(100%, @(CardWidth)px), 1fr))">
             @foreach (var watched in Monitor.Printers)
             {
                 <PrinterCard @key="watched.Printer.Id" W="watched" Compact="Compact" OnFullScreen="w => full = w" />
@@ -95,7 +95,18 @@
     /// <summary>The page title, on the line of the buttons (the separate window has none).</summary>
     [Parameter] public string? Title { get; set; }
 
-    private ElementReference board;
+    private ElementReference board, cards;
+    private string? fitted;
+
+    // The cards are sized to all fit in the window (the size setting is their maximum): see ms3d.fitCards.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Once per grid element: it is created again when the cards come back after an empty or error state.
+        if (cards.Context is null || cards.Id == fitted) return;
+        fitted = cards.Id;
+        try { await JS.InvokeVoidAsync("ms3d.fitCards", cards); }
+        catch (JSDisconnectedException) { }
+    }
     private WatchedPrinter? full;
 
     private bool Compact => Preferences.Surveillance.Compact;

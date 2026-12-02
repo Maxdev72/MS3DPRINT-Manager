@@ -105,3 +105,7 @@ button.pbadge:hover { text-decoration: underline; }
 .camera-caption { position: absolute; top: 24px; left: 24px; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.63); color: #fff; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .pcard-live i, .pcard-check { animation: none; } .pcard-fill, .pcard-dot { transition: none; } }
 
+
+/* Surveillance fits the window (or the screen, in full screen): the cards share the height left under the summary. */
+.board-page > .board { flex: 1 1 0; min-height: 0; }
+.board-page > .board > .cards, .board:fullscreen > .cards { flex: 1 1 0; min-height: 0; overflow: auto; align-content: start; justify-content: center; }

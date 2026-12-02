@@ -76,6 +76,7 @@
         else
         {
             <PointingBar Items="PointingItems" Filter="pointingFilter" FilterChanged="f => { pointingFilter = f; page = 0; }" Selected="selected" OnPoint="p => Point(p.Item1, p.Item2)" />
+            <div class="grow">
             <table class="table">
                 <thead><tr><th class="check-col"><span class="sr-only">Sélection</span></th><th>Date</th><th>Client</th><th>Libellé</th><th>Nature</th><th class="num">Montant</th><th>Pointé</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody>
@@ -110,6 +111,7 @@
                     }
                 </tbody>
             </table>
+            </div>
             @if (Shown.Count > PageSize)
             {
                 <nav class="pager" aria-label="Pages">

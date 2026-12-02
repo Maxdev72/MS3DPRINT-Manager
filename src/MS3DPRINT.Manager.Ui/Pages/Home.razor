@@ -75,7 +75,7 @@
             <a class="kpi" href="recettes"><span class="muted">Encaissé en @MonthName</span><span class="kpi-value num">@(month is { } m ? RevenueExporter.Money(m.Total) : "…")</span><span class="faint">@(month is { } n ? (n.Count == 0 ? "aucune recette ce mois-ci" : Plural(n.Count, "recette", "recettes")) : "")</span></a>
         </section>
 
-        <div class="columns">
+        <div class="columns grow">
             <section class="col-main">
                 <div class="section-head"><h2>À reprendre</h2><a class="lnk" href="projets">Tous les projets</a></div>
                 @if (dashboard.WorkQueue.Count == 0)

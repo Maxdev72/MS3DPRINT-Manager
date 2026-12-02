@@ -137,3 +137,34 @@ window.ms3d.highlight = (container, query) => {
     new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; place(); }); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
     window.addEventListener("resize", place);
 })();
+
+// Surveillance on a screen: the number of columns and the card width that let every card fit in the visible area, the
+// size setting (data-max) as a maximum. A card's height follows its width (camera 16:9, text sized from the card), so the
+// ratio measured on the first card holds for any width. Below 260 px the cards would be unreadable: they wrap and scroll.
+window.ms3d.fitCards = grid => {
+    if (!grid || grid._fit) return;
+    let frame = 0;
+    const fit = () => {
+        frame = 0;
+        const cards = grid.children, n = cards.length;
+        if (!n || !cards[0].offsetWidth) return;
+        const style = getComputedStyle(grid);
+        const gapX = parseFloat(style.columnGap) || 0, gapY = parseFloat(style.rowGap) || 0;
+        const width = grid.clientWidth, height = grid.clientHeight, max = +grid.dataset.max || 9999;
+        const ratio = cards[0].offsetHeight / cards[0].offsetWidth;
+        let best = 0, columns = 1;
+        for (let c = 1; c <= n; c++) {
+            const rows = Math.ceil(n / c);
+            const w = Math.min((width - gapX * (c - 1)) / c, (height - gapY * (rows - 1)) / rows / ratio, max);
+            if (w > best + 0.5) { best = w; columns = c; }
+        }
+        const value = best >= 260 ? `repeat(${columns}, ${Math.floor(best)}px)` : `repeat(auto-fill, minmax(min(100%, 260px), 1fr))`;
+        if (grid.style.gridTemplateColumns !== value) grid.style.gridTemplateColumns = value;
+    };
+    const later = () => { if (!frame) frame = requestAnimationFrame(fit); };
+    const sizes = new ResizeObserver(later);
+    const watch = () => { sizes.disconnect(); sizes.observe(grid); for (const card of grid.children) sizes.observe(card); later(); };
+    new MutationObserver(watch).observe(grid, { childList: true, attributes: true, attributeFilter: ['data-max', 'style'] });
+    grid._fit = true;
+    watch();
+};

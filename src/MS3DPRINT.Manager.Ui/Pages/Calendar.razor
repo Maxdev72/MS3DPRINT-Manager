@@ -63,7 +63,7 @@
         </div>
 
         @* The month as a grid while there is room, as a list of the days with something once the window is narrow. *@
-        <div class="cal-host">
+        <div class="cal-host grow">
             <div class="cal-grid" role="grid" aria-label="@("Mois de " + month.ToString("MMMM yyyy", French))">
                 @foreach (var weekday in new[] { "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim." })
                 {
