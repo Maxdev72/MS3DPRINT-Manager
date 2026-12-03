@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Version 1.5.12 — 3 décembre 2026
+
+- Une page qui rencontre une erreur ne bloque plus le logiciel : elle l’indique à la place de son contenu, avec **Réessayer**, **Copier le détail** et **Ouvrir le journal d’erreurs** ; le menu reste utilisable et les autres pages fonctionnent.
+- Les champs de recherche s’entourent de la couleur d’accent quand on y arrive au clavier.
+- Chaque nouvelle version n’est publiée qu’après la réussite de tous les tests.
+
 ## Version 1.5.11 — 2 décembre 2026
 
 - Les pages tiennent dans la hauteur de la fenêtre : titre, onglets et filtres restent en place, seule la liste défile, avec les titres de colonnes toujours visibles.
