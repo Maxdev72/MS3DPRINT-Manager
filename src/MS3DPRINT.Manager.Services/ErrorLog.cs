@@ -6,7 +6,8 @@ public static class ErrorLog
     /// <summary>Beyond this size the log is set aside as <c>erreurs.old.log</c> (replacing the previous one) and a fresh one is started.</summary>
     public const long MaxBytes = 1024 * 1024;
 
-    public static string DefaultPath => Path.Combine(
+    /// <summary><c>MS3DPRINT_ERROR_LOG</c> sends the log elsewhere: tests and test instances never write into the user's real log.</summary>
+    public static string DefaultPath => Environment.GetEnvironmentVariable("MS3DPRINT_ERROR_LOG") is { Length: > 0 } path ? path : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "MS3DPRINT Manager", "erreurs.log");
 
     public static void Write(Exception exception, string? path = null)

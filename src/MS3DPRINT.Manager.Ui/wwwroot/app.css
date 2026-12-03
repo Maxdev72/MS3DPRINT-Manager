@@ -882,3 +882,12 @@ a.cal-row-title:hover { text-decoration: underline; }
 .estimate-layout.grow { padding-right: 4px; }
 .cal-chip, .cal-num, .cal-more { flex-shrink: 0; }
 .cal-chip { line-height: 1.4; }
+
+/* The search fields hide their input's own outline: the ring goes on the whole field, as for any focused control. */
+.search:focus-within, .search-box:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* A page that failed (PageErrorBoundary): the message, the detail to copy, the ways out. */
+.page.page-error { max-width: 760px; gap: 16px; }
+.page-error p { margin: 0; line-height: 1.6; }
+.page-error-detail { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; white-space: pre-wrap; user-select: text; font: 12.5px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); }
+.page-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }

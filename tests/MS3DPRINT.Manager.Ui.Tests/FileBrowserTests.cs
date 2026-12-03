@@ -7,7 +7,7 @@ namespace MS3DPRINT.Manager.Ui.Tests;
 
 public sealed class FileBrowserTests : BunitContext, IDisposable
 {
-    private sealed class FakeDesktop : IDesktop
+    internal sealed class FakeDesktop : IDesktop
     {
         public IReadOnlyList<string> Picked { get; set; } = [];
         public event Action<string, IReadOnlyList<string>>? FilesDropped { add { } remove { } }

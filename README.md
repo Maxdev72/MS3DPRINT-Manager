@@ -1,42 +1,48 @@
 # MS3DPRINT Manager
 
-MS3DPRINT Manager est une application Windows portable destinée à organiser
-les dossiers de MS3DPRINT. Elle est développée avec .NET 10 et Avalonia. La version
-publiée est autonome et tient dans un exécutable unique.
+MS3DPRINT Manager est l'application Windows qui organise l'atelier MS3DPRINT : projets, clients,
+estimations, recettes, achats, imprimantes et leur surveillance. Elle est développée avec .NET 10 en
+**Blazor Hybrid** : les pages (HTML/CSS, Razor) tournent dans une fenêtre WPF via WebView2. Elle s'installe
+avec `MS3DPRINTManager-win-Setup.exe` et se met à jour seule, après accord, à chaque nouvelle version.
 
 **Pointage bancaire manuel.** Dans **Achats → Registre** ou **Recettes**, cochez **Pointé** après vérification sur votre relevé. Les cases à gauche servent à sélectionner des lignes pour **Pointer la sélection** ou **Dépointer la sélection**. La case d'en-tête sélectionne toutes les lignes du filtre, y compris sur les autres pages. Les filtres **Tous / À pointer / Pointés** et les totaux facilitent le contrôle. Dépointer demande confirmation et conserve la ligne. Corriger une écriture remet son pointage à vérifier; les lignes annulées sont exclues. Le pointage est conservé dans l'atelier, sans importer ni connecter un compte bancaire; il ne modifie pas les montants des registres ni des exports.
 
+## Organisation du code
+
+| Projet | Rôle |
+|--------|------|
+| `src/MS3DPRINT.Manager.Windows.Blazor` | Application livrée : fenêtre WPF, WebView2, démarrage, mises à jour Velopack, ponts Windows (`WpfDesktop`) |
+| `src/MS3DPRINT.Manager.Ui` | Pages (`Pages/`), composants (`Components/`), coquille (`Layout/Shell.razor`), styles `wwwroot/app.css` |
+| `src/MS3DPRINT.Manager.Services` | Services sans interface : lecture et écriture de l'atelier, imprimantes, rendu, Google Agenda, `ErrorLog` |
+| `src/MS3DPRINT.Manager.Core`, `src/MS3DPRINT.Estimator` | Règles métier et calcul des estimations |
+| `src/MS3DPRINT.Manager.Windows` | OCR, PDF, protection DPAPI |
+| `src/MS3DPRINT.Manager.Server` | Atelier distant (API) |
+| `src/MS3DPRINT.Manager.Desktop`, `Windows.App`, `Linux` | Ancienne interface Avalonia, **plus livrée**, conservée en attendant sa suppression |
+
 ## Prérequis
 
-Le [socle serveur de l’accès distant](docs/acces-distant-serveur.md) se développe
-séparément de l’application portable. Il n’est pas encore relié aux interfaces
-web, PC et Android et ne migre aucune donnée réelle.
-
-Le SDK .NET 10 est nécessaire pour compiler et exécuter l'application depuis
-les sources. L'exécutable publié pour Windows x64 n'a pas besoin d'un runtime
-.NET installé.
+Le SDK .NET 10 et le runtime Microsoft Edge WebView2 (présent sous Windows 11) sont nécessaires pour compiler
+et lancer l'application depuis les sources. L'installateur publié est autonome.
 
 ## Commandes
 
 ```powershell
 dotnet test MS3DPRINT.Manager.sln
-dotnet run --project src/MS3DPRINT.Manager.Windows.App/MS3DPRINT.Manager.Windows.App.csproj
-dotnet publish src/MS3DPRINT.Manager.Windows.App/MS3DPRINT.Manager.Windows.App.csproj -p:PublishProfile=PortableWinX64 -o outputs/MS3DPRINT-Manager
+dotnet run --project src/MS3DPRINT.Manager.Windows.Blazor
 ```
+
+`MS3DPRINT_WORKSPACE` (dossier d'atelier), `MS3DPRINT_WINDOW_FILE` (fichier de placement des fenêtres) et
+`MS3DPRINT_ERROR_LOG` (journal d'erreurs) permettent de lancer une instance d'essai sans toucher l'atelier,
+les réglages ni le journal réels. Les tests redirigent eux-mêmes le journal d'erreurs vers le dossier temporaire.
 
 ## Livraison
 
-Après publication, le binaire interne `outputs\MS3DPRINT-Manager\MS3DPRINT.Manager.Windows.App.exe`
-est autonome et fonctionne sur Windows x64 sans installation du runtime .NET.
-Le nom destiné à l’utilisateur est toujours **MS3DPRINT Manager.exe**.
-Copiez le binaire publié sous ce nom dans le dossier de livraison et remplacez
-la version précédente. Gardez un seul exécutable dans ce dossier, sans suffixe
-Material, numéro de version ou date. Les éventuelles sauvegardes restent dans
-`outputs\backups`, séparées de la livraison.
-
-Si l'application a déjà enregistré des codes clients, conservez également
-`data\client-codes.json` dans le dossier livré. Ce fichier contient le
-registre local nécessaire pour retrouver ces codes.
+Pousser un tag `vX.Y.Z` lance `.github/workflows/release-windows.yml` : les tests (Core, Ui, Server, Estimator)
+doivent réussir, puis l'installateur et les paquets de mise à jour sont publiés dans la release GitHub. Les
+applications installées proposent la nouvelle version. `scripts/publish-windows-installer.ps1 -Version X.Y.Z`
+produit les mêmes fichiers en local dans `outputs/velopack`. Incrémenter `<Version>` dans
+`src/MS3DPRINT.Manager.Windows.Blazor/MS3DPRINT.Manager.Windows.Blazor.csproj` et compléter `CHANGELOG.md`
+à chaque version.
 
 ## Utilisation
 
@@ -127,7 +133,7 @@ Les autres formats s’ouvrent avec l’application Windows associée (**Ouvrir 
 **Paramètres.** Emplacement de l’espace de travail, vérification de l’arborescence, état des stockages et
 journal des modifications.
 
-**Dépannage.** Une erreur inattendue s’affiche en bas à droite sans fermer le logiciel et est consignée dans
-`%LOCALAPPDATA%\MS3DPRINT Manager\erreurs.log`. L’aperçu PDF utilise le moteur intégré à Windows 10 (version
-2004 ou plus récente) : aucun navigateur séparé n’est nécessaire. Le journal des modifications est dans
-`CHANGELOG.md`.
+**Dépannage.** Une erreur inattendue est consignée dans `%LOCALAPPDATA%\MS3DPRINT Manager\erreurs.log`.
+Si une page ne peut pas s’afficher, elle le dit à la place de son contenu : le menu reste utilisable, et la page
+propose **Réessayer**, **Copier le détail** et **Ouvrir le journal d’erreurs**. L’aperçu PDF utilise le moteur
+intégré à Windows 10 (version 2004 ou plus récente). Le journal des modifications est dans `CHANGELOG.md`.

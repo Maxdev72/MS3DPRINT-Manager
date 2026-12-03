@@ -1,0 +1,50 @@
+@inherits ErrorBoundary
+@using MS3DPRINT.Manager.Desktop
+@inject IDesktop Desktop
+@inject IJSRuntime JS
+@inject Notifications Notifications
+
+@* A page that fails stays a page: the menu keeps working, the error is logged and can be copied; the rest of the
+   application is untouched. Leaving the page (Shell) or « Réessayer » shows it again. *@
+@if (CurrentException is null)
+{
+    @ChildContent
+}
+else
+{
+    <div class="page page-error" role="alert">
+        <header class="page-head"><h1>Cette page a rencontré une erreur</h1></header>
+        <p class="muted">@(Page.Length > 0 ? $"« {Page} » ne peut pas s’afficher." : "La page ne peut pas s’afficher.")
+            Les données enregistrées ne sont pas touchées ; seule une saisie en cours sur cette page peut être perdue.
+            Le détail ci-dessous est aussi écrit dans le journal d’erreurs.</p>
+        <pre class="page-error-detail">@CurrentException.GetType().Name : @CurrentException.Message</pre>
+        <div class="page-error-actions">
+            <button class="btn primary" @onclick="Recover">Réessayer</button>
+            <button class="btn" @onclick="Copy">Copier le détail</button>
+            <button class="btn" @onclick="OpenLog">Ouvrir le journal d’erreurs</button>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>The menu label of the page, to name it in the message.</summary>
+    [Parameter] public string Page { get; set; } = "";
+
+    protected override Task OnErrorAsync(Exception exception)
+    {
+        ErrorLog.Write(exception);
+        return Task.CompletedTask;
+    }
+
+    private async Task Copy()
+    {
+        try { await JS.InvokeVoidAsync("ms3d.copy", $"{Page}{Environment.NewLine}{CurrentException}"); Notifications.Notify("Détail de l’erreur copié."); }
+        catch (JSException) { Notifications.Notify("Impossible de copier le détail.", error: true); }
+    }
+
+    private void OpenLog()
+    {
+        if (!File.Exists(ErrorLog.DefaultPath) || !Desktop.OpenFile(ErrorLog.DefaultPath))
+            Notifications.Notify("Impossible d’ouvrir le journal d’erreurs.", error: true, detail: ErrorLog.DefaultPath);
+    }
+}

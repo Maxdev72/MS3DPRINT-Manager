@@ -9,6 +9,9 @@ public sealed class ErrorLogTests : IDisposable
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true); }
 
     [Fact]
+    public void Tests_never_write_into_the_users_real_log() => Assert.StartsWith(Path.GetTempPath(), ErrorLog.DefaultPath);
+
+    [Fact]
     public void Write_appends_each_error_with_a_timestamp()
     {
         var path = Path.Combine(_directory, "erreurs.log");

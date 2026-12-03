@@ -10,7 +10,7 @@
 @if (Separate)
 {
     @* A page in its own window (Surveillance…): the page alone, no menu. *@
-    <main class="panel separate"><div class="content">@Body</div></main>
+    <main class="panel separate"><div class="content"><PageErrorBoundary @ref="boundary" Page="@CurrentLabel">@Body</PageErrorBoundary></div></main>
 }
 else
 {
@@ -60,7 +60,7 @@ else
                 </button>
             </div>
         </div>
-        <div class="content">@Body</div>
+        <div class="content"><PageErrorBoundary @ref="boundary" Page="@CurrentLabel">@Body</PageErrorBoundary></div>
         <Toasts OnDetails="OpenCenter" />
     </main>
     <NotificationCenter Open="centerOpen" Selected="centerSelected" OnClose="() => centerOpen = false" />
@@ -99,7 +99,14 @@ else
         centerOpen = true;
     }
 
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
+    private PageErrorBoundary? boundary;
+
+    // Another page gets a fresh start: an error stays with the page that raised it.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        boundary?.Recover();
+        StateHasChanged();
+    }
     // Another window may change the theme: follow it on this window's own thread.
     private void OnPreferencesChanged() => InvokeAsync(StateHasChanged);
 

@@ -2,6 +2,8 @@
 
 ## Nom et remplacement de l’exécutable
 
+*Remplacé depuis le 12 novembre 2026 par la section « Installeur et mise à jour » ci-dessous ; conservé pour l’historique.*
+
 Préférence explicite de l’utilisateur, enregistrée le 7 octobre 2026 :
 
 - Le nom de livraison est toujours `MS3DPRINT Manager.exe`.
@@ -28,30 +30,33 @@ Demande explicite : le logiciel Windows s'installe (Setup.exe) et se met à jour
 seul après accord de l'utilisateur (une question à chaque nouvelle version, plus de mise à jour silencieuse). Cela remplace la livraison d'un exe portable.
 
 - Livrable Windows : `outputs/velopack/MS3DPRINTManager-win-Setup.exe`, produit par
-  `scripts/publish-windows-installer.ps1 -Version X.Y.Z` (Velopack, `vpk`).
+  le workflow `.github/workflows/release-windows.yml` au push d'un tag `vX.Y.Z` (les tests doivent réussir avant la publication),
+  ou en local par `scripts/publish-windows-installer.ps1 -Version X.Y.Z` (Velopack, `vpk`).
 - Les mises à jour sont les fichiers de `outputs/velopack` publiés dans une release
   GitHub `vX.Y.Z` de `Maxdev72/MS3DPRINT-Manager` ; publier demande l'accord de l'utilisateur.
 - Incrémenter la version à chaque livraison. L'application installée télécharge
-  après accord (dialogue `ConfirmUpdateWindow`), installe et redémarre (`MainWindow.Updates.cs` : au démarrage, toutes les 5 min, au retour sur la fenêtre (au plus toutes les 3 min ; question reposée dès que l’utilisateur est libre) et via Paramètres → Application ; la mise à jour est téléchargée avant la question et reste proposée dans la barre de gauche).
-- Linux reste l'archive `.tar.gz`.
+  après accord (`Dialogs.ConfirmUpdate`, composant `UpdateWatcher`), installe et redémarre (`Windows.Blazor/Program.cs` et `UpdateWatcher.razor` : au démarrage, toutes les 5 min, au retour sur la fenêtre (au plus toutes les 3 min ; question reposée dès que l’utilisateur est libre) et via Paramètres → Application ; la mise à jour est téléchargée avant la question et reste proposée dans la barre de gauche).
+- Plus de livraison Linux.
 
 ## Confirmation des suppressions
 
 Préférence explicite de l’utilisateur : toute action utilisateur de suppression,
 d’envoi à la corbeille ou de retrait d’un élément doit demander une confirmation.
-Utiliser `ConfirmTrashWindow` pour la corbeille et `ConfirmRemovalWindow` pour
-les retraits de lignes ou de vues. Identifier l’élément et les conséquences.
+Utiliser `Dialogs.ConfirmTrash` pour la corbeille et `Dialogs.ConfirmRemoval` pour
+les retraits de lignes ou de vues (`src/MS3DPRINT.Manager.Ui/Platform/Dialogs.cs`). Identifier l’élément et les conséquences.
 Annuler doit recevoir le focus ; Entrée ne doit pas valider une action destructive
 par défaut. Les nettoyages automatiques de caches et fichiers temporaires ne sont
 pas des actions de suppression de données demandées par l’utilisateur.
 
-## Organisation du code de la fenêtre principale
+## Organisation du code
 
-Le code de `MainWindow` est réparti en fichiers partiels par page dans
-`src/MS3DPRINT.Manager.Desktop/` : `MainWindow.axaml.cs` (construction, chargement,
-notifications), puis `MainWindow.Navigation.cs`, `.Search.cs`, `.Dashboard.cs`,
-`.Controls.cs` (éléments communs des listes), `.Projects.cs`, `.ProjectFiles.cs`,
-`.Folders.cs`, `.Clients.cs`, `.Collections.cs`, `.Filaments.cs`, `.Printers.cs`,
-`.Estimates.cs`, `.Monitoring.cs` (Surveillance, fenêtre séparée dans `.Monitoring.Window.cs`), `.Render.cs` (Rendu produit, vue dans `Rendering/`), `.Tasks.cs`, `.Viewer.cs`, `.Trash.cs` et `.Settings.cs`. Ajouter une fonction dans
-le fichier de la page concernée ; seul `MainWindow.axaml.cs` déclare `: Window`.
-Les tests de structure (`AvaloniaShellMarkupTests`) lisent tous les fichiers `MainWindow*.cs`.
+L’application livrée est en Blazor Hybrid (`src/MS3DPRINT.Manager.Windows.Blazor`, fenêtre WPF + WebView2).
+- Une page = un fichier `src/MS3DPRINT.Manager.Ui/Pages/<Page>.razor` ; ses composants dans
+  `Components/<Domaine>/` ; la coquille (menu, barre du haut, garde d’erreur des pages) dans `Layout/Shell.razor` ;
+  les entrées du menu dans `Navigation.cs` ; les styles dans `wwwroot/app.css` (jetons `--bg`, `--panel`, `--line`…).
+- Le code sans interface va dans `src/MS3DPRINT.Manager.Services` ou `src/MS3DPRINT.Manager.Core`.
+- Tout ce qui est propre à Windows passe par `IDesktop` (implémenté par `WpfDesktop`) : `Ui` ne dépend jamais de WPF.
+- Tests des pages et composants : bUnit dans `tests/MS3DPRINT.Manager.Ui.Tests`.
+- `src/MS3DPRINT.Manager.Desktop`, `Windows.App` et `Linux` (Avalonia) ne sont plus livrés : ne pas y ajouter de fonction.
+- Une instance d’essai utilise `MS3DPRINT_WORKSPACE`, `MS3DPRINT_WINDOW_FILE` et `MS3DPRINT_ERROR_LOG`
+  pour ne toucher ni l’atelier, ni les réglages, ni le journal d’erreurs réels.
