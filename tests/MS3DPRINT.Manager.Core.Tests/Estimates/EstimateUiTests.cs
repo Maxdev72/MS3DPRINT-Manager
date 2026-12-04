@@ -139,6 +139,16 @@ public sealed partial class EstimateUiTests : IDisposable
         }
         throw new TimeoutException("Confirmation attendue : " + typeof(T).Name);
     }
+    private static async Task WaitForWrite(Func<bool> completed, string operation)
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (!completed())
+        {
+            Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(30), "Écriture non terminée : " + operation);
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+    }
     private static void DialogAction(MainWindow owner, string label)
         => owner.FindControl<Border>("SidePanelBody")!.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static async Task Run(Func<Task> test)
@@ -587,14 +597,14 @@ public sealed partial class EstimateUiTests : IDisposable
             ((TextBox)typeof(CreateClientWindow).GetField("_lastName", flags)!.GetValue(clientDialog)!).Text = "Atelier";
             DialogAction(owner, "Créer le client");
             var clients = new MS3DPRINT.Manager.Desktop.Dashboard.WorkspaceClientReader();
-            for (var i = 0; i < 100 && clients.Load(_root).Count == 0; i++) await Task.Delay(10);
+            await WaitForWrite(() => clients.Load(_root).Count > 0, "création du client");
             var client = Assert.Single(clients.Load(_root));
             Invoke(owner, "CreateProjectForClient_Click", new Button { Tag = client }, new RoutedEventArgs());
             var projectDialog = await WaitForDialog<CreateProjectWindow>(owner);
             ((TextBox)typeof(CreateProjectWindow).GetField("_name", flags)!.GetValue(projectDialog)!).Text = "Support de démonstration";
             DialogAction(owner, "Créer le projet");
             var projects = new MS3DPRINT.Manager.Desktop.Dashboard.WorkspaceProjectReader();
-            for (var i = 0; i < 100 && projects.Load(_root).Count == 0; i++) await Task.Delay(10);
+            await WaitForWrite(() => projects.Load(_root).Count > 0, "création du projet");
             var project = Assert.Single(projects.Load(_root));
             await (Task)Invoke(owner, "LoadProjectDirectoryAsync", project, project.ProjectPath)!;
             var directory = Directory.CreateDirectory(Path.Combine(project.ProjectPath, "pieces")).FullName;
@@ -608,7 +618,7 @@ public sealed partial class EstimateUiTests : IDisposable
             Assert.True((bool)Invoke(owner, "CalculateEstimate")!);
             Click(owner, "EstimateSaveButton"); Click(owner, "EstimateSaveButton");
             var estimates = new EstimateStore(_root);
-            for (var i = 0; i < 100 && estimates.LoadReadable().Count == 0; i++) await Task.Delay(10);
+            await WaitForWrite(() => estimates.LoadReadable().Count > 0, "enregistrement du devis");
             var quote = Assert.Single(estimates.LoadReadable());
             Assert.Equal(project.Reference, quote.ProjectReference); Assert.Equal(project.ClientFolderName, quote.ClientName);
             Assert.Equal(2, quote.Inputs.Quantity); Assert.True(quote.Result.FinalPrice > 0);
@@ -673,9 +683,13 @@ public sealed partial class EstimateUiTests : IDisposable
         finally { dialog.Close(false); owner.Close(); }
     });
 
-    [Fact]
-    public Task Filament_catalog_search_combines_words_families_and_keeps_prices_and_variant_labels_visible() => Run(async () =>
+    [Theory]
+    [InlineData("fr-FR")]
+    [InlineData("en-US")]
+    public Task Filament_catalog_search_combines_words_families_and_keeps_prices_and_variant_labels_visible(string cultureName) => Run(async () =>
     {
+        var previousCulture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(cultureName);
         var now = DateTimeOffset.UtcNow; var store = new FilamentStore(_root);
         store.Create(new(Guid.NewGuid(), "Atelier", "Carbone", "PETG-CF", 48.59m, true, now, now, "Rouge"));
         store.Create(new(Guid.NewGuid(), "Atelier", "Nylon verre", "PA6-GF", 65m, true, now, now, "Noir"));
@@ -691,7 +705,7 @@ public sealed partial class EstimateUiTests : IDisposable
             Assert.Contains(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "Atelier · Carbone");
             Assert.DoesNotContain(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "Atelier · Nylon verre");
             Assert.Contains(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "CF");
-            Assert.Contains(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "48,59 €/kg");
+            Assert.Contains(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == 48.59m.ToString("0.00", System.Globalization.CultureInfo.CurrentCulture) + " €/kg");
             family.SelectedItem = "Polyamides (PA)"; search.Text = "antistatique bleu"; Dispatcher.UIThread.RunJobs();
             Assert.Contains(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "Atelier · Antistatique");
             Assert.Contains(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "ESD");
@@ -702,7 +716,7 @@ public sealed partial class EstimateUiTests : IDisposable
             Assert.Contains(list.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "GF");
             foreach (var width in new[] { 960d, 1600d }) { owner.Width = width; await Task.Delay(180); CaptureDraftUi(owner, "filament-search-" + width); }
         }
-        finally { owner.Close(); }
+        finally { owner.Close(); System.Globalization.CultureInfo.CurrentCulture = previousCulture; }
     });
 
     [Fact]

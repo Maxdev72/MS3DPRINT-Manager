@@ -1,0 +1,555 @@
+@page "/demandes"
+@using Microsoft.Extensions.DependencyInjection
+@using MS3DPRINT.Manager.Services
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@inject IServiceProvider Services
+@inject IDesktop Desktop
+@inject IJSRuntime JS
+@inject Dialogs Dialogs
+@implements IDisposable
+
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigate" ConfirmExternalNavigation="@HasChanges" />
+<div class="page demandes" aria-busy="@busy.ToString().ToLowerInvariant()">
+    <header class="page-head list-head">
+        <div class="tasks-title"><h1>Demandes</h1><span class="faint">Du premier contact à la commande</span></div>
+        @if (inbox is not null)
+        {
+            <button type="button" class="btn" disabled="@(busy || !configured)" @onclick="Synchronize"><Icon Name="refresh" Size="15" />@(busy ? "Opération en cours…" : "Synchroniser")</button>
+        }
+    </header>
+    @if (inbox is null)
+    {
+        <div class="state"><strong>Disponible dans Manager pour Windows</strong><p class="muted">Ouvrez l’application Windows pour suivre les demandes du site.</p></div>
+    }
+    else
+    {
+        <div class="demandes-status" role="status">
+            <span class="faint">@(inbox.Current.LastSync is { } time ? $"Dernière synchronisation le {time.ToLocalTime():dd/MM à HH:mm}" : "Aucune synchronisation effectuée")</span>
+            @if (inbox.Current.Items.Values.Count(x => x.Pending is not null) is > 0 and var pendingCount)
+            { <span class="badge warn">@pendingCount en attente d’envoi</span> }
+        </div>
+        @if (inbox.Error is { } syncError) { <div class="demandes-notice danger" role="alert"><strong>Synchronisation à reprendre</strong><p>@syncError</p><p class="muted">Les demandes déjà récupérées restent consultables. Réessayez avec une connexion disponible.</p></div> }
+        @if (inbox.MailError is { } mailError) { <div class="demandes-notice warn" role="alert"><strong>Messagerie à vérifier</strong><p>@mailError</p></div> }
+        @if (feedback is not null) { <p class="demandes-feedback @(failed ? "danger" : "ok")" role="@(failed ? "alert" : "status")">@feedback</p> }
+        @if (selected is null)
+        {
+            <section class="demandes-section" aria-label="Configuration des demandes">
+                <details class="demandes-disclosure" open="@(!configured)">
+                    <summary>Connexion au site <span class="faint">@(configured ? "Configurée" : "À configurer")</span></summary>
+                    <fieldset disabled="@busy" class="demandes-fields">
+                        <p class="muted">Connectez l’API privée du site avec le jeton fourni lors de la mise en service.</p>
+                        <div class="form-row">
+                            <label class="field">URL du site <input type="url" @bind="url" /></label>
+                            <label class="field">Jeton d’accès <input type="password" @bind="token" autocomplete="off" placeholder="@(configured ? "Jeton enregistré conservé si vide" : "64 caractères hexadécimaux")" /></label>
+                        </div>
+                        <div class="row-actions"><button type="button" class="btn" @onclick="() => Configure(false)">Tester la connexion</button><button type="button" class="btn primary" @onclick="() => Configure(true)">Enregistrer la connexion</button></div>
+                    </fieldset>
+                </details>
+                <details class="demandes-disclosure">
+                    <summary>Messagerie IONOS <span class="faint">@(mailAddress.Length > 0 ? mailAddress : "Facultative")</span></summary>
+                    <fieldset disabled="@busy" class="demandes-fields">
+                        <p class="muted">L’envoi et la relève nécessitent une connexion à votre boîte IONOS. Les devis restent préparés dans Indy.</p>
+                        <div class="form-row"><label class="field">Adresse de la boîte <input type="email" @bind="mailAddress" /></label><label class="field">Mot de passe <input type="password" @bind="mailPassword" autocomplete="off" /></label></div>
+                        <label class="demandes-check"><input type="checkbox" @bind="readReplies" /> Lire les réponses dans la boîte de réception</label>
+                        <div class="row-actions"><button type="button" class="btn" @onclick="ConfigureMail">Tester et enregistrer</button><button type="button" class="btn" disabled="@(mailAddress.Length == 0)" @onclick="() => Run(inbox.SyncMailAsync)">Relever les réponses</button></div>
+                    </fieldset>
+                </details>
+            </section>
+            <section class="demandes-section" aria-labelledby="requests-title">
+                <div class="section-head"><h2 id="requests-title">Suivi des demandes</h2><span class="faint num">@Filtered.Count demande(s)</span></div>
+                <div class="filters demandes-filters">
+                    <div class="segmented" role="group" aria-label="Demandes à afficher">
+                        <button aria-pressed="@((!todayOnly).ToString().ToLowerInvariant())" class="@(!todayOnly ? "on" : "")" @onclick="() => { todayOnly = false; page = 0; }">Toutes</button>
+                        <button aria-pressed="@todayOnly.ToString().ToLowerInvariant()" class="@(todayOnly ? "on" : "")" @onclick="() => { todayOnly = true; page = 0; }">À traiter aujourd’hui · @Due.Count()</button>
+                    </div>
+                    <label class="field demandes-stage-filter">Étape <select @bind="filter" @bind:after="ResetPage"><option value="">Toutes sauf spam</option>@foreach (var stage in Stages) { <option value="@stage.Key">@stage.Value</option> }</select></label>
+                    <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, référence, e-mail…" data-key="ctrl+f" aria-label="Rechercher une demande" @bind="search" @bind:event="oninput" @bind:after="ResetPage" /></label>
+                </div>
+                @if (Filtered.Count == 0)
+                {
+                    <div class="state"><strong>@(Items.Any() ? "Aucune demande trouvée" : "Aucune demande pour l’instant")</strong><p class="muted">@(Items.Any() ? "Modifiez la recherche ou réaffichez toutes les demandes." : configured ? "Synchronisez pour récupérer les demandes déposées sur le site." : "Configurez la connexion au site pour recevoir les premières demandes.")</p>@if (Items.Any()) { <button type="button" class="btn" @onclick="ClearFilters">Effacer les filtres</button> }</div>
+                }
+                else
+                {
+                    @Pager
+                    <div class="demandes-table-wrap"><table class="table demandes-table">
+                        <thead><tr><th scope="col">Demandeur / référence</th><th scope="col">Étape</th><th scope="col">Prochaine action</th><th scope="col">Reçue le</th></tr></thead>
+                        <tbody>
+                            @foreach (var entry in Filtered.Skip(PageIndex * PageSize).Take(PageSize))
+                            {
+                                var stage = EffectiveStatus(entry);
+                                var due = entry.Pending?.Update.NextActionAt ?? entry.Data.NextActionAt;
+                                <tr @key="entry.Data.Ref">
+                                    <td><button type="button" class="demandes-row-link" disabled="@busy" @onclick="() => Select(entry)"><strong>@entry.Data.FullName</strong><span class="faint num">@entry.Data.Ref · @entry.Data.ProjectType</span></button></td>
+                                    <td><span class="badge @StageClass(stage)">@Stages.GetValueOrDefault(stage, stage)</span>@if (entry.Conflict is not null) { <span class="demandes-row-hint danger">À vérifier</span> } else if (entry.Pending is not null) { <span class="demandes-row-hint faint">En attente d’envoi</span> }</td>
+                                    <td><span>@(entry.Pending?.Update.NextAction ?? entry.Data.NextAction)</span>@if (due > 0) { <span class="demandes-row-hint num @(LocalDate(due) < DateTime.Today ? "warn" : "faint")">@LocalDate(due).ToString("dd/MM/yyyy")@(LocalDate(due) < DateTime.Today ? " · En retard" : "")</span> } else if (stage == "nouveau") { <span class="faint">À prendre en charge</span> }</td>
+                                    <td class="num nowrap">@LocalDate(entry.Data.CreatedAt).ToString("dd/MM/yyyy")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table></div>
+                    @Pager
+                }
+            </section>
+            @if (inbox.Current.Mail.Any(mail => mail.State == "received" && mail.Ref is null))
+            {
+                <section class="demandes-section"><div class="section-head"><h2>Réponses à rattacher</h2></div><p class="muted">Choisissez une demande, puis confirmez le rattachement.</p>
+                    @foreach (var mail in inbox.Current.Mail.Where(x => x.State == "received" && x.Ref is null).OrderByDescending(x => x.At))
+                    {
+                        <details class="demandes-disclosure" @key="mail.Id"><summary>@mail.Subject <span class="faint">@mail.Sender</span></summary><div class="demandes-fields">
+                            <p class="notes-text demandes-message">@MailText(mail)</p>
+                            <label class="field">Demande à rattacher <select aria-label="Demande à rattacher" value="@AttachmentChoice(mail)" disabled="@busy" @onchange="args => attachments[mail.Id] = (string?)args.Value ?? string.Empty"><option value="">Choisir une demande</option>@foreach (var candidate in Items.Where(x => x.Data.Status != "spam")) { <option value="@candidate.Data.Ref">@candidate.Data.Ref · @candidate.Data.FullName</option> }</select></label>
+                            <div class="row-actions"><button type="button" class="btn" data-attach-mail disabled="@(busy || AttachmentChoice(mail).Length == 0)" @onclick="() => AttachReply(mail.Id, AttachmentChoice(mail))">Rattacher à @AttachmentChoice(mail)</button></div>
+                        </div></details>
+                    }
+                </section>
+            }
+            <details class="demandes-disclosure"><summary>Tableau de bord mensuel</summary><div class="demandes-fields">
+                <label class="field demandes-month">Mois <input type="month" value="@reportMonth" @onchange="args => reportMonth = (string?)args.Value ?? reportMonth" /></label>
+                @{ var report = BuildReport(); }
+                <dl class="facts"><div><dt>Demandes reçues</dt><dd class="num">@report.Total</dd></div><div><dt>Demandes gagnées</dt><dd class="num">@report.Won</dd></div><div><dt>Réussite des demandes clôturées</dt><dd class="num">@report.Success</dd></div><div><dt>Délai moyen du premier e-mail dans Manager</dt><dd class="num">@report.Delay</dd></div></dl>
+                @foreach (var loss in report.Losses) { <p class="muted">@loss</p> }
+            </div></details>
+        }
+        else if (inbox.Current.Items.TryGetValue(selected, out var item))
+        {
+            var data = item.Data;
+            <div class="demandes-section">
+                <div class="row-actions"><button type="button" class="btn" aria-label="Retour aux demandes" data-key="escape" disabled="@busy" @onclick="Back"><Icon Name="back" Size="14" />Retour aux demandes</button><span class="badge @StageClass(EffectiveStatus(item))">@Stages.GetValueOrDefault(EffectiveStatus(item), EffectiveStatus(item))</span></div>
+                <div class="sheet-head"><div><h2>@data.FullName</h2><p class="faint num">@data.Ref · Reçue le @LocalDate(data.CreatedAt).ToString("dd/MM/yyyy")</p></div></div>
+                <dl class="facts"><div><dt>Projet</dt><dd>@data.ProjectType</dd></div><div><dt>E-mail</dt><dd>@data.Email</dd></div><div><dt>Téléphone</dt><dd>@(string.IsNullOrWhiteSpace(data.Phone) ? "Non renseigné" : data.Phone)</dd></div></dl>
+                <div class="row-actions"><button type="button" class="btn" disabled="@(busy || data.Email.Length == 0)" @onclick='() => JS.InvokeVoidAsync("ms3d.copy", data.Email).AsTask()'>Copier l’e-mail</button><button type="button" class="btn" disabled="@(busy || data.Email.Length == 0)" @onclick="() => OpenMail(data)">Ouvrir la messagerie</button></div>
+                @if (data.Suspect.Length > 0) { <p class="warn" role="status">À vérifier · @data.Suspect</p> }
+            </div>
+            <div class="columns demandes-columns">
+                <div class="col-main demandes-section">
+                    <section class="demandes-section"><div class="section-head"><h2>La demande</h2></div><p class="notes-text demandes-message">@data.Details</p></section>
+                    <section class="demandes-section"><div class="section-head"><h2>Pièces jointes</h2><span class="faint num">@data.Files.Length fichier(s)</span></div>
+                        @if (data.Files.Length == 0) { <p class="muted">Aucune pièce jointe.</p> }
+                        else
+                        {
+                            <ul class="demandes-files">@foreach (var file in data.Files) { <li><Icon Name="file" Size="15" /><span>@file.Name</span><span class="faint num">@FileSize(file.Size)</span></li> }</ul>
+                            <div class="row-actions"><button type="button" class="btn" disabled="@busy" @onclick="() => Run(async () => Desktop.OpenFolder(await inbox.DownloadAsync(data.Ref)))"><Icon Name="download" Size="15" />Télécharger et ouvrir le dossier</button></div>
+                        }
+                    </section>
+                    @if (mailAddress.Length > 0 && data.Email.Length > 0 && data.Status != "spam")
+                    {
+                        <details class="demandes-disclosure" open="@compose"><summary>Préparer un e-mail</summary>
+                            <fieldset class="demandes-fields" disabled="@busy">
+                                <p class="muted">Destinataire · @data.Email</p>
+                                <div class="row-actions"><button type="button" class="btn" @onclick="() => InsertTemplate(data)">Insérer le modèle de cette étape</button></div>
+                                <label class="field">Objet <input @bind="mailSubject" @bind:event="oninput" maxlength="200" /></label>
+                                <label class="field">Message <textarea @bind="mailBody" @bind:event="oninput" rows="8"></textarea></label>
+                                <div class="row-actions"><button type="button" class="btn primary" disabled="@(string.IsNullOrWhiteSpace(mailSubject) || string.IsNullOrWhiteSpace(mailBody))" @onclick="() => SendMail(data)">Envoyer à @data.FullName</button></div>
+                            </fieldset>
+                        </details>
+                    }
+                    <section class="demandes-section"><div class="section-head"><h2>Correspondance</h2></div>
+                        @if (!inbox.Current.Mail.Any(mail => mail.Ref == data.Ref)) { <p class="muted">Aucun e-mail enregistré pour cette demande.</p> }
+                        @foreach (var mail in inbox.Current.Mail.Where(x => x.Ref == data.Ref).OrderByDescending(x => x.At))
+                        {
+                            <details class="demandes-disclosure"><summary>@mail.Subject <span class="faint">@mail.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @MailStatus(mail.State)</span></summary>
+                                <div class="demandes-fields"><p class="notes-text demandes-message">@MailText(mail)</p>
+                                    @if (mail.State == "received" && string.Equals(mail.Sender, data.Email, StringComparison.OrdinalIgnoreCase)) { <div class="row-actions"><button type="button" class="btn" disabled="@busy" @onclick="() => Reply(data, mail)">Répondre</button></div> }
+                                </div>
+                            </details>
+                        }
+                    </section>
+                    <section class="demandes-section"><div class="section-head"><h2>Journal</h2></div>
+                        @if (item.Journal.Count == 0) { <p class="muted">Aucune action enregistrée.</p> }
+                        <ol class="demandes-journal">@foreach (var entry in item.Journal.AsEnumerable().Reverse()) { <li><time class="faint num">@entry.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</time><span>@entry.Text</span></li> }</ol>
+                    </section>
+                </div>
+                <section class="col-side demandes-section" aria-labelledby="followup-title">
+                    <div class="section-head"><h2 id="followup-title">Suivi de la demande</h2></div>
+                    <p class="muted">Préparez le devis dans Indy, puis indiquez ici son envoi et la prochaine relance.</p>
+                    @if (item.Conflict is { } conflict) { <p class="danger" role="alert">@conflict</p> }
+                    @if (item.Pending is not null) { <p class="warn" role="status">Changement enregistré sur ce PC, en attente de synchronisation.</p> }
+                    @if (data.StageVersion != version) { <p class="warn" role="alert">Cette demande a changé depuis son ouverture. Conservez vos notes avant de recharger la fiche.</p><div class="row-actions"><button class="btn" disabled="@busy" @onclick="() => Reload(item)">Recharger la fiche</button></div> }
+                    <fieldset class="demandes-fields" disabled="@busy">
+                        <label class="field">Étape <select value="@status" @onchange="Suggest">@foreach (var stage in Stages) { <option value="@stage.Key">@stage.Value</option> }</select></label>
+                        @if (status == "perdu")
+                        {
+                            <label class="field">Raison de la perte <select id="demande-reason" aria-invalid='@Invalid("demande-reason")' aria-describedby='@ErrorDescription("demande-reason")' required value="@reason" @onchange="SetReason"><option value="">Choisir une raison</option>@foreach (var loss in Losses) { <option value="@loss.Key">@loss.Value</option> }</select></label>
+                        }
+                        @if (IsOpen(status) || reason == "budget_reporte")
+                        {
+                            <label class="field">Prochaine action <input id="demande-action" aria-invalid="@Invalid("demande-action")" aria-describedby="@ErrorDescription("demande-action")" required @bind="action" @bind:event="oninput" /></label>
+                            <label class="field">Date de la prochaine action <input type="date" id="demande-action-date" aria-invalid="@Invalid("demande-action-date")" aria-describedby="@ErrorDescription("demande-action-date")" required @bind="actionDate" /></label>
+                        }
+                        @if (status == "devis_envoye")
+                        {
+                            <label class="field">Expiration du devis <input type="date" id="demande-expires" aria-invalid="@Invalid("demande-expires")" aria-describedby="@ErrorDescription("demande-expires")" required @bind="expires" /></label>
+                            <div class="row-actions"><button type="button" class="btn" @onclick="NextReminder">Proposer la relance suivante</button></div>
+                        }
+                        @if (status == "gagne")
+                        {
+                            <label class="field">Acompte reçu ou bon de commande le <input type="date" id="demande-deposit" aria-invalid="@Invalid("demande-deposit")" aria-describedby="@ErrorDescription("demande-deposit")" required @bind="deposit" /></label>
+                            @if (item.ProjectPath is null)
+                            {
+                                <label class="field">Nom du projet <input id="demande-project" aria-invalid="@Invalid("demande-project")" aria-describedby="@ErrorDescription("demande-project")" required @bind="project" @bind:event="oninput" /></label>
+                                @if (matches.Count > 0)
+                                {
+                                    <label class="field">Client à rattacher <select @bind="clientPath"><option value="">Créer un client</option>@foreach (var client in matches) { <option value="@client.ClientPath">@client.DisplayName · @client.ClientCode</option> }</select></label>
+                                }
+                                <p class="muted">L’enregistrement crée le client si nécessaire et le projet dans l’atelier local, avec ses pièces jointes, après synchronisation.</p>
+                            }
+                            else { <div class="row-actions"><button type="button" class="btn" @onclick="() => Desktop.OpenFolder(item.ProjectPath)">Ouvrir le projet</button></div> }
+                        }
+                        <label class="field">Note au journal <textarea aria-label="Note au journal" @bind="note" @bind:event="oninput" rows="3"></textarea></label>
+                        @if (saveError is not null) { <p id="demandes-save-error" class="demandes-feedback danger" role="alert">@saveError</p> }
+                        <div class="row-actions"><button type="button" class="btn primary" disabled="@(item.Pending is not null || data.StageVersion != version)" aria-describedby="@(saveError is null ? null : "demandes-save-error")" @onclick="Save">Enregistrer le suivi</button></div>
+                        @if (HasChanges) { <span class="faint">Modifications non enregistrées</span> }
+                    </fieldset>
+                    @if (data.OfferAcceptedAt > 0) { <p class="ok">Accord reçu le @DateTimeOffset.FromUnixTimeSeconds(data.OfferAcceptedAt).LocalDateTime.ToString("dd/MM/yyyy à HH:mm")</p> }
+                    else if (data.Status == "devis_envoye")
+                    {
+                        <details class="demandes-disclosure"><summary>Lien d’acceptation facultatif</summary>
+                            <fieldset class="demandes-fields" disabled="@busy">
+                                <p class="muted">Cette option complète le devis Indy si vous souhaitez transmettre un lien d’accord.</p>
+                                <label class="field">Référence ou libellé du devis <input @bind="offerLabel" @bind:event="oninput" maxlength="150" /></label>
+                                <label class="field">Lien Stripe ou SumUp pour l’acompte, facultatif <input type="url" @bind="paymentUrl" @bind:event="oninput" /></label>
+                                <label class="field">Expiration du lien <input type="date" @bind="offerUntil" /></label>
+                                <div class="row-actions"><button type="button" class="btn" disabled="@(string.IsNullOrWhiteSpace(offerLabel) || offerUntil is null)" @onclick="() => CreateOffer(data)">Créer le lien</button></div>
+                                @if (offerLink is not null) { <label class="field">Lien à transmettre <input readonly value="@offerLink" /></label><div class="row-actions"><button type="button" class="btn" @onclick='() => JS.InvokeVoidAsync("ms3d.copy", offerLink).AsTask()'>Copier le lien</button></div> }
+                                <p class="faint">Créer un nouveau lien remplace le précédent tant que le devis est en attente d’accord.</p>
+                            </fieldset>
+                        </details>
+                    }
+                </section>
+            </div>
+        }
+        else
+        {
+            <div class="state"><strong>Cette demande a été effacée du site</strong><p class="muted">Elle n’est plus disponible dans le suivi.</p><button type="button" class="btn" @onclick="Back">Retour aux demandes</button></div>
+        }
+    }
+</div>
+
+@code {
+    private const int PageSize = 50;
+    private int page;
+    private bool todayOnly, failed;
+    private string search = "", baseline = "", mailBaseline = "", offerBaseline = "";
+    private string? saveError;
+    private string? saveField;
+    private string? Invalid(string id) => saveField == id ? "true" : null;
+    private string? ErrorDescription(string id) => saveField == id ? "demandes-save-error" : null;
+    private string InvalidFollowup(string id, string message) { saveField = id; return message; }
+    private readonly Dictionary<string, string> attachments = [];
+    private static string EffectiveStatus(QuoteInbox.LocalQuote item) => item.Pending?.Update.Status ?? item.Data.Status;
+    private static string StageClass(string value) => value switch { "gagne" => "ok", "devis_envoye" => "info", "perdu" or "spam" => "", _ => "warn" };
+    private static string FileSize(long size) => size < 1024 ? $"{size} o" : size < 1048576 ? $"{size / 1024d:0.#} Ko" : $"{size / 1048576d:0.#} Mo";
+    private static string MailText(QuoteInbox.QuoteMail mail) => string.IsNullOrWhiteSpace(mail.Text) ? "Ce message ne contient pas de texte affichable. Ouvrez votre messagerie pour consulter son contenu." : mail.Text;
+    private string AttachmentChoice(QuoteInbox.QuoteMail mail) => attachments.GetValueOrDefault(mail.Id, mail.SuggestedRef ?? "");
+    private List<QuoteInbox.LocalQuote> Filtered => (todayOnly ? Due : Items)
+        .Where(x => filter == "" ? EffectiveStatus(x) != "spam" : EffectiveStatus(x) == filter)
+        .Where(x => string.IsNullOrWhiteSpace(search) || new[] { x.Data.Ref, x.Data.FullName, x.Data.Email, x.Data.ProjectType }
+            .Any(text => System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(text, search.Trim(),
+                System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0)).ToList();
+    private int PageIndex => Math.Min(page, Math.Max(0, (Filtered.Count - 1) / PageSize));
+    private void ResetPage() => page = 0;
+    private void ClearFilters() { filter = search = ""; todayOnly = false; page = 0; }
+    private RenderFragment Pager => @<nav class="pager" aria-label="Pages des demandes">
+        @if (Filtered.Count > PageSize)
+        {
+            <button type="button" class="btn small" disabled="@(PageIndex == 0 || busy)" @onclick="() => page = PageIndex - 1">Précédent</button>
+            <span class="faint num">@(PageIndex * PageSize + 1)–@Math.Min(Filtered.Count, (PageIndex + 1) * PageSize) sur @Filtered.Count</span>
+            <button type="button" class="btn small" disabled="@((PageIndex + 1) * PageSize >= Filtered.Count || busy)" @onclick="() => page = PageIndex + 1">Suivant</button>
+        }
+    </nav>;
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new { status, action, actionDate, expires, deposit, reason, note, project, clientPath });
+    private string MailSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { mailSubject, mailBody, replyId });
+    private string OfferSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { offerLabel, paymentUrl, offerUntil });
+    private bool HasChanges => selected is not null && baseline.Length > 0 &&
+        (baseline != Snapshot() || mailBaseline != MailSnapshot() || offerBaseline != OfferSnapshot());
+    private Task<bool> CanLeave() => !HasChanges ? Task.FromResult(true) : Dialogs.Ask(new DialogRequest(
+        "Quitter la demande sans enregistrer ?", "Les modifications du suivi et le brouillon d’e-mail seront perdus. Restez sur la fiche pour les conserver.", "Abandonner les modifications", Destructive: true) { Cancel = "Rester sur la fiche" });
+    private async Task Back() { if (!busy && await CanLeave()) { selected = null; feedback = saveError = null; } }
+    private async Task Reload(QuoteInbox.LocalQuote item) { if (!busy && await CanLeave()) Select(item); }
+    private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
+    { if (busy || !await CanLeave()) context.PreventNavigation(); }
+    private async Task InsertTemplate(QuoteInbox.Quote quote)
+    { if (await CanReplaceDraft()) Draft(quote, null); }
+    private async Task Reply(QuoteInbox.Quote quote, QuoteInbox.QuoteMail mail)
+    { if (await CanReplaceDraft()) Draft(quote, mail); }
+    private Task<bool> CanReplaceDraft() => string.IsNullOrWhiteSpace(mailBody) && string.IsNullOrWhiteSpace(mailSubject)
+        ? Task.FromResult(true) : Dialogs.Ask(new DialogRequest("Remplacer le brouillon ?", "Le message en cours de rédaction sera remplacé.", "Remplacer le brouillon", Destructive: true));
+
+    private static readonly Dictionary<string, string> Stages = new()
+    {
+        ["nouveau"] = "Nouvelle", ["infos_demandees"] = "Infos demandées", ["a_chiffrer"] = "À chiffrer",
+        ["devis_envoye"] = "Devis envoyé", ["gagne"] = "Gagnée", ["perdu"] = "Perdue", ["spam"] = "Spam"
+    };
+    private static readonly Dictionary<string, string> Losses = new()
+    {
+        ["prix"] = "Trop cher", ["delai"] = "Délai trop long", ["concurrent"] = "Parti ailleurs", ["sans_reponse"] = "Plus de réponse",
+        ["budget_reporte"] = "Projet reporté", ["infaisable"] = "Pièce infaisable", ["refus_atelier"] = "Refusé par l’atelier", ["autre"] = "Autre"
+    };
+    private string offerLabel = "", paymentUrl = "";
+    private string? offerLink;
+    private DateTime? offerUntil;
+
+    private Task CreateOffer(QuoteInbox.Quote quote) => Run(async () =>
+    {
+        if (offerUntil is not { } date) return;
+        offerLink = await inbox!.CreateOfferAsync(quote.Ref, offerLabel, paymentUrl, new DateTimeOffset(date.Date.AddDays(1).AddSeconds(-1)));
+        offerBaseline = OfferSnapshot();
+        feedback = "Lien prêt à transmettre avec le devis.";
+    });
+
+    private string mailAddress = "", mailPassword = "", mailSubject = "", mailBody = "";
+    private string? replyId;
+    private bool readReplies, compose;
+    private QuoteInbox? inbox;
+    private string url = "https://ms3dprint.fr", token = "", filter = "", status = "", action = "", reason = "", note = "", project = "", clientPath = "";
+    private string? selected, feedback;
+    private DateTime? actionDate, expires, deposit;
+    private int version;
+    private bool configured, busy;
+    private List<ClientSummary> matches = [];
+    private IEnumerable<QuoteInbox.LocalQuote> Items => inbox!.Current.Items.Values.OrderByDescending(x => x.Data.CreatedAt);
+    private static long EffectiveDue(QuoteInbox.LocalQuote item) => item.Pending?.Update.NextActionAt ?? item.Data.NextActionAt;
+    private IEnumerable<QuoteInbox.LocalQuote> Due => Items.Where(x =>
+        ((IsOpen(EffectiveStatus(x)) || (x.Pending?.Update.LostReason ?? x.Data.LostReason) == "budget_reporte") &&
+            EffectiveDue(x) > 0 && LocalDate(EffectiveDue(x)) <= DateTime.Today) || EffectiveStatus(x) == "nouveau")
+        .OrderBy(x => EffectiveDue(x) == 0 ? long.MaxValue : EffectiveDue(x));
+
+    protected override void OnInitialized()
+    {
+        inbox = Services.GetService<QuoteInbox>();
+        if (inbox is null) return;
+        inbox.Changed += Changed;
+        try
+        {
+            var settings = inbox.ReadSettings();
+            var mail = inbox.ReadMailSettings();
+            mailAddress = mail?.Address ?? "";
+            readReplies = mail?.ReadReplies ?? false;
+            configured = settings is not null;
+            if (settings is not null) url = settings.Url;
+        }
+        catch (Exception ex) { failed = true; feedback = ex.Message; }
+    }
+
+    private void Changed() => _ = InvokeAsync(() =>
+    {
+        if (!busy && !HasChanges && selected is not null && inbox!.Current.Items.TryGetValue(selected, out var item) && item.Data.StageVersion != version)
+            Select(item);
+        StateHasChanged();
+    });
+    public void Dispose() { if (inbox is not null) inbox.Changed -= Changed; }
+    private static bool IsOpen(string value) => value is "nouveau" or "infos_demandees" or "a_chiffrer" or "devis_envoye";
+    private static DateTime LocalDate(long value) => DateTimeOffset.FromUnixTimeSeconds(value).LocalDateTime.Date;
+    private static DateOnly? Day(DateTime? date) => date is { } value ? DateOnly.FromDateTime(value) : null;
+    private static string MailTo(QuoteInbox.Quote data) => $"mailto:{Uri.EscapeDataString(data.Email)}?subject={Uri.EscapeDataString($"[{data.Ref}] Votre demande MS3DPRINT")}";
+
+    private void OpenMail(QuoteInbox.Quote data)
+    {
+        if (!Desktop.OpenMail(MailTo(data))) { failed = true; feedback = "Aucun logiciel de messagerie ne peut ouvrir ce lien. Copiez l’adresse e-mail dans votre messagerie."; }
+    }
+
+    private async Task Run(Func<Task> work)
+    {
+        if (busy) return;
+        busy = true;
+        failed = false;
+        feedback = null;
+        try { await work(); }
+        catch (Exception ex) { failed = true; feedback = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private Task Synchronize() => Run(async () =>
+    {
+        var preserveDraft = HasChanges;
+        await inbox!.SyncAsync();
+        if (!preserveDraft && selected is not null && inbox.Current.Items.TryGetValue(selected, out var item) && item.Data.StageVersion != version)
+            Select(item);
+    });
+
+    private Task Configure(bool save) => Run(async () =>
+    {
+        var secret = token.Length > 0 ? token : inbox!.ReadSettings()?.Token ?? "";
+        await inbox!.ConfigureAsync(url, secret, save);
+        feedback = "Connexion réussie.";
+        if (!save) return;
+        token = "";
+        configured = true;
+        await inbox.SyncAsync();
+    });
+
+    private void Select(QuoteInbox.LocalQuote item)
+    {
+        var data = item.Data;
+        saveError = feedback = saveField = null;
+        selected = data.Ref;
+        offerLabel = data.Ref;
+        offerLink = null;
+        paymentUrl = "";
+        offerUntil = item.Expires?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(30);
+        mailSubject = mailBody = "";
+        replyId = null;
+        compose = false;
+        version = data.StageVersion;
+        status = item.Pending?.Update.Status ?? data.Status;
+        action = item.Pending?.Update.NextAction ?? data.NextAction;
+        var due = item.Pending?.Update.NextActionAt ?? data.NextActionAt;
+        actionDate = due > 0 ? LocalDate(due) : null;
+        expires = item.Expires?.ToDateTime(TimeOnly.MinValue);
+        deposit = item.Deposit?.ToDateTime(TimeOnly.MinValue);
+        reason = item.Pending?.Update.LostReason ?? data.LostReason;
+        note = "";
+        project = item.ToConvert?.ProjectName ?? (string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande de devis" : data.ProjectType);
+        if (status == "gagne" && item.ProjectPath is null)
+        {
+            FindClients(data);
+            if (item.ToConvert is { } pending) clientPath = pending.ClientPath ?? "";
+        }
+        baseline = Snapshot();
+        mailBaseline = MailSnapshot();
+        offerBaseline = OfferSnapshot();
+    }
+
+    private void FindClients(QuoteInbox.Quote data)
+    {
+        var root = new WorkspaceLocation().Resolve();
+        matches = string.IsNullOrWhiteSpace(data.Email) ? [] : new WorkspaceClientReader().Load(root)
+            .Where(x => string.Equals(x.Profile?.PrimaryContact?.Email, data.Email, StringComparison.OrdinalIgnoreCase)).ToList();
+        clientPath = matches.Count == 1 ? matches[0].ClientPath : "";
+    }
+
+    private void Suggest(ChangeEventArgs args)
+    {
+        status = (string?)args.Value ?? "";
+        reason = "";
+        action = status switch { "infos_demandees" => "Relancer pour les informations", "devis_envoye" => "Première relance du devis",
+            "a_chiffrer" => "Préparer le devis", "nouveau" => "Répondre à la demande", _ => "" };
+        actionDate = IsOpen(status) ? DateTime.Today.AddDays(status is "infos_demandees" ? 2 : status is "devis_envoye" ? 3 : 0) : null;
+        if (status == "devis_envoye") expires = DateTime.Today.AddDays(30);
+        if (status == "gagne" && selected is not null) FindClients(inbox!.Current.Items[selected].Data);
+    }
+
+    private void NextReminder()
+    {
+        var previous = actionDate is { } scheduled && scheduled > DateTime.Today ? scheduled : DateTime.Today;
+        if (action == "Première relance du devis") { action = "Deuxième relance du devis"; actionDate = previous.AddDays(4); }
+        else if (action == "Deuxième relance du devis") { action = "Clôturer si le client n’a pas répondu"; actionDate = previous.AddDays(7); }
+        else { status = "perdu"; reason = "sans_reponse"; action = ""; actionDate = null; }
+        if (expires is { } deadline && actionDate > deadline) actionDate = deadline < DateTime.Today ? DateTime.Today : deadline;
+    }
+
+    private void SetReason(ChangeEventArgs args)
+    {
+        reason = (string?)args.Value ?? "";
+        action = reason == "budget_reporte" ? "Recontacter au sujet du projet reporté" : "";
+        actionDate = reason == "budget_reporte" ? DateTime.Today.AddMonths(3) : null;
+    }
+
+    private string? ValidateFollowup(QuoteInbox.LocalQuote item)
+    {
+        saveField = null;
+        if (IsOpen(status) || reason == "budget_reporte")
+        {
+            if (string.IsNullOrWhiteSpace(action)) return InvalidFollowup("demande-action", "Indiquez la prochaine action.");
+            if (actionDate is null) return InvalidFollowup("demande-action-date", "Indiquez la date de la prochaine action.");
+        }
+        if (status == "perdu" && reason.Length == 0) return InvalidFollowup("demande-reason", "Choisissez une raison de perte.");
+        if (status == "devis_envoye" && expires is null) return InvalidFollowup("demande-expires", "Indiquez la date d’expiration du devis.");
+        if (status == "gagne" && deposit is null) return InvalidFollowup("demande-deposit", "Indiquez la date de réception de l’acompte ou du bon de commande.");
+        if (status == "gagne" && item.ProjectPath is null && string.IsNullOrWhiteSpace(project))
+            return InvalidFollowup("demande-project", "Indiquez le nom du projet.");
+        return null;
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        var item = inbox!.Current.Items[selected!];
+        saveError = ValidateFollowup(item);
+        if (saveError is not null) { await JS.InvokeVoidAsync("ms3d.focus", "#" + saveField); return; }
+        long due = actionDate is { } date ? new DateTimeOffset(date).ToUnixTimeSeconds() : 0;
+        var data = item.Data;
+        var update = data.Status == status && data.NextAction == action.Trim() && data.NextActionAt == due && data.LostReason == reason
+            ? null : new QuoteInbox.StageUpdate(status, action.Trim(), due, reason, version);
+        var conversion = status == "gagne" && item.ProjectPath is null ? new QuoteInbox.Conversion(project, clientPath) : null;
+        await inbox.EditAsync(data.Ref, note, update, Day(expires), Day(deposit), item.ProjectPath, conversion);
+        await inbox.SyncAsync();
+        if (!inbox.Current.Items.TryGetValue(data.Ref, out var saved)) return;
+        var draft = (mailSubject, mailBody, replyId, compose, offerLabel, paymentUrl, offerUntil, offerLink);
+        var draftBaselines = (mailBaseline, offerBaseline);
+        Select(saved);
+        (mailSubject, mailBody, replyId, compose, offerLabel, paymentUrl, offerUntil, offerLink) = draft;
+        (mailBaseline, offerBaseline) = draftBaselines;
+        feedback = "Suivi enregistré.";
+        if (saved.Pending is not null)
+            feedback = "Changement enregistré. Il sera transmis à la prochaine connexion.";
+    });
+    private string reportMonth = DateTime.Today.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+
+    private (int Total, int Won, string Success, string Delay, string[] Losses) BuildReport()
+    {
+        if (!DateTime.TryParseExact(reportMonth + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var from))
+            return (0, 0, "—", "—", []);
+        var until = from.AddMonths(1);
+        var cohort = Items.Where(x => x.Data.Status != "spam" && LocalDate(x.Data.CreatedAt) >= from && LocalDate(x.Data.CreatedAt) < until).ToArray();
+        int won = cohort.Count(x => x.Data.Status == "gagne");
+        var lost = cohort.Where(x => x.Data.Status == "perdu").ToArray();
+        var delays = cohort.Select(x => inbox!.Current.Mail.Where(mail => mail.Ref == x.Data.Ref &&
+                (mail.State is "sent" or "sent_pending_copy") && mail.At.ToUnixTimeSeconds() >= x.Data.CreatedAt)
+            .Select(mail => (mail.At.ToUnixTimeSeconds() - x.Data.CreatedAt) / 3600d).DefaultIfEmpty(-1).Min())
+            .Where(x => x >= 0).ToArray();
+        return (cohort.Length, won, won + lost.Length == 0 ? "—" : $"{won / (double)(won + lost.Length):P0}",
+            delays.Length == 0 ? "—" : $"{delays.Average():0.#} h",
+            lost.GroupBy(x => x.Data.LostReason).OrderByDescending(x => x.Count())
+                .Select(group => $"{Losses.GetValueOrDefault(group.Key, "Raison non renseignée")} · {group.Count()}").ToArray());
+    }
+
+    private Task ConfigureMail() => Run(async () =>
+    {
+        await inbox!.ConfigureMailAsync(mailAddress, mailPassword.Length == 0 ? inbox.ReadMailSettings()?.Password ?? "" : mailPassword, readReplies);
+        mailPassword = "";
+        feedback = "Messagerie configurée.";
+    });
+
+    private Task AttachReply(string id, string? reference) => reference is null or "" ? Task.CompletedTask
+        : Run(async () => { await inbox!.AttachMailAsync(id, reference); attachments.Remove(id); feedback = $"Réponse rattachée à {reference}."; });
+
+    private void Draft(QuoteInbox.Quote quote, QuoteInbox.QuoteMail? parent)
+    {
+        replyId = parent?.Id;
+        mailSubject = parent is null ? "Votre demande MS3DPRINT" :
+            parent.Subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? parent.Subject : "Re: " + parent.Subject;
+        var template = parent is not null ? "" : quote.Status switch
+        {
+            "infos_demandees" => "Pouvez-vous me préciser les dimensions, l’usage et la quantité souhaitée ?",
+            "devis_envoye" => "Avez-vous pu consulter le devis ? Je reste disponible si vous avez des questions.",
+            "perdu" => "Je reviens vers vous au sujet de votre demande et reste disponible si le projet reprend.",
+            _ => "Merci pour votre demande. Je reviens vers vous au sujet de votre projet."
+        };
+        mailBody = $"Bonjour {quote.FullName},\n\n{template}\n\nCordialement,\nMS3DPRINT";
+        compose = true;
+    }
+
+    private Task SendMail(QuoteInbox.Quote quote) => Run(async () =>
+    {
+        await inbox!.SendMailAsync(quote.Ref, mailSubject, mailBody, replyId);
+        mailSubject = mailBody = "";
+        replyId = null;
+        compose = false;
+        mailBaseline = MailSnapshot();
+        feedback = inbox.MailError is null ? "E-mail envoyé." : "E-mail envoyé. Vérifiez le message de la messagerie ci-dessus.";
+    });
+
+    private static string MailStatus(string state) => state switch
+    {
+        "received" => "Reçu",
+        "undelivered" => "Avis de non-remise",
+        "sent" => "Envoyé",
+        "sent_pending_copy" => "Envoyé, copie en attente",
+        "rejected" => "Refusé",
+        _ => "Envoi incertain"
+    };
+}

@@ -1,0 +1,365 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace MS3DPRINT.Manager.Services;
+
+public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect, string? workspace = null) : IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly SemaphoreSlim gate = new(1);
+    private readonly CancellationTokenSource stop = new();
+    private string StatePath => Path.Combine(root, "demandes.json");
+    private string SettingsPath => Path.Combine(root, "demandes-connexion");
+    public State Current { get; private set; } = new();
+    public string? Error { get; private set; }
+    public event Action? Changed;
+
+    public sealed record Settings(string Url, string Token);
+    public sealed record QuoteFile(string Id, string Name, long Size, string Sha256, string Field);
+    public sealed record Stage(string Status, string NextAction, long NextActionAt, string LostReason, int StageVersion);
+    public sealed record Quote(string Ref, long CreatedAt, string ProjectType, string FullName, string Email, string Phone,
+        string Details, string Suspect, string Status, string NextAction, long NextActionAt, string LostReason, int StageVersion, QuoteFile[] Files, long OfferAcceptedAt = 0);
+    public sealed record StageUpdate(string Status, string NextAction, long NextActionAt, string LostReason, int ExpectedVersion);
+    public sealed record Pending(string Key, StageUpdate Update);
+    public sealed record Entry(DateTimeOffset At, string Text);
+    public sealed record Conversion(string ProjectName, string? ClientPath);
+    public sealed record LocalQuote(Quote Data, List<Entry> Journal, Pending? Pending = null, string? Conflict = null,
+        DateOnly? Expires = null, DateOnly? Deposit = null, string? ProjectPath = null, Conversion? ToConvert = null);
+    public sealed record State
+    {
+        public List<QuoteMail> Mail { get; init; } = [];
+        public uint MailUidValidity { get; set; }
+        public uint MailLastUid { get; set; }
+        public bool MailBlocked { get; set; }
+        public long Cursor { get; set; }
+        public string? Source { get; set; }
+        public DateTimeOffset? LastSync { get; set; }
+        public Dictionary<string, LocalQuote> Items { get; init; } = [];
+    }
+    private sealed record Event(string Ref, string Type);
+    private sealed record EventPage(Event[] Events, long Next, bool More);
+    private sealed record Snapshot(Quote[] Submissions, long Next);
+
+    public Settings? ReadSettings() => File.Exists(SettingsPath)
+        ? JsonSerializer.Deserialize<Settings>(unprotect(File.ReadAllBytes(SettingsPath)), Json) : null;
+
+    public async Task ConfigureAsync(string url, string token, bool save)
+    {
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.UserInfo.Length != 0 ||
+            uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+            (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback)))
+            throw new ArgumentException("Indiquez une URL HTTPS valide.");
+        var settings = new Settings(uri.AbsoluteUri.TrimEnd('/'), token.Trim());
+        if (settings.Token.Length != 64 || !settings.Token.All(Uri.IsHexDigit))
+            throw new ArgumentException("Le jeton doit contenir 64 caractères hexadécimaux.");
+        await gate.WaitAsync();
+        try
+        {
+            using var response = await Send(settings, HttpMethod.Get, "events?limit=1");
+            response.EnsureSuccessStatusCode();
+            if (save)
+                Write(SettingsPath, protect(JsonSerializer.SerializeToUtf8Bytes(settings, Json)));
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task RunAsync()
+    {
+        var delay = TimeSpan.Zero;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(delay, stop.Token);
+                await SyncAsync();
+                await SyncMailAsync();
+                delay = Error is null ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(Math.Min(30, Math.Max(1, delay.TotalMinutes * 2))) + TimeSpan.FromSeconds(Random.Shared.Next(20));
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+        }
+    }
+
+    public async Task SyncAsync()
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            Current = Load();
+            var settings = ReadSettings();
+            if (settings is null) return;
+            if (state.Source != settings.Url || state.LastSync is null)
+                await Refresh(state, settings);
+            foreach (var item in state.Items.Values.Where(x => x.Pending is not null).ToArray())
+            {
+                var pending = item.Pending!;
+                using var result = await Send(settings, HttpMethod.Post, $"submissions/{item.Data.Ref}/stage", pending);
+                if (result.StatusCode == HttpStatusCode.NotFound)
+                {
+                    Erase(state, item.Data.Ref);
+                    Save(state);
+                    continue;
+                }
+                var conflict = result.StatusCode == HttpStatusCode.Conflict;
+                if (!conflict) result.EnsureSuccessStatusCode();
+                var stage = await Read<Stage>(result);
+                var data = item.Data with { Status = stage.Status, NextAction = stage.NextAction, NextActionAt = stage.NextActionAt,
+                    LostReason = stage.LostReason, StageVersion = stage.StageVersion };
+                state.Items[item.Data.Ref] = item with { Data = data, Pending = null,
+                    Conflict = conflict ? "L’étape a changé sur le site. Vérifiez la fiche avant de réessayer." : null };
+                Save(state);
+            }
+            while (true)
+            {
+                using var response = await Send(settings, HttpMethod.Get, $"events?after={state.Cursor}");
+                if (response.StatusCode == HttpStatusCode.Gone)
+                {
+                    await Refresh(state, settings);
+                    continue;
+                }
+                response.EnsureSuccessStatusCode();
+                var page = await Read<EventPage>(response);
+                var acknowledged = new List<string>();
+                foreach (var entry in page.Events.GroupBy(e => e.Ref).Select(g => g.Last()))
+                {
+                    if (entry.Type == "erased") { Erase(state, entry.Ref); continue; }
+                    using var detail = await Send(settings, HttpMethod.Get, $"submissions/{entry.Ref}");
+                    if (detail.StatusCode == HttpStatusCode.NotFound) { Erase(state, entry.Ref); continue; }
+                    detail.EnsureSuccessStatusCode();
+                    Merge(state, await Read<Quote>(detail));
+                    acknowledged.Add(entry.Ref);
+                }
+                state.Cursor = page.Next;
+                Save(state);
+                foreach (var reference in acknowledged)
+                    using (await Send(settings, HttpMethod.Post, $"submissions/{reference}/ack")) { }
+                if (!page.More) break;
+            }
+            state.LastSync = DateTimeOffset.Now;
+            Save(state);
+            if (workspace is not null)
+            {
+                foreach (var pending in state.Items.Values.Where(item => item.ToConvert is not null && item.Data.Status == "gagne"
+                    && item.Pending is null && item.Conflict is null && item.ProjectPath is null).ToArray())
+                {
+                    var quote = pending.Data;
+                    var conversion = pending.ToConvert!;
+                    var folder = quote.Files.Length == 0 ? Folder(quote.Ref) : await Download(pending, settings);
+                    var project = new Desktop.Dashboard.QuoteProjectConversion().CreateProject(workspace, quote, conversion.ProjectName, conversion.ClientPath);
+                    Desktop.Dashboard.QuoteProjectConversion.MoveFiles(folder, project, quote.Ref);
+                    pending.Journal.Add(new(DateTimeOffset.Now, $"Projet créé : {conversion.ProjectName}"));
+                    state.Items[quote.Ref] = pending with { ProjectPath = project, ToConvert = null };
+                    Save(state);
+                }
+            }
+            Save(state);
+            Current = state;
+            Error = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException or ArgumentException)
+        {
+            try { Current = Load(); } catch (IOException) { }
+            Error = ex is OperationCanceledException ? "Le site n’a pas répondu à temps." : ex.Message;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    private async Task Refresh(State state, Settings settings)
+    {
+        using var response = await Send(settings, HttpMethod.Get, "submissions");
+        response.EnsureSuccessStatusCode();
+        var snapshot = await Read<Snapshot>(response);
+        var refs = snapshot.Submissions.Select(x => x.Ref).ToHashSet();
+        foreach (var reference in state.Items.Keys.Where(x => !refs.Contains(x) || state.Source != settings.Url).ToArray())
+            Erase(state, reference);
+        foreach (var item in snapshot.Submissions) Merge(state, item);
+        state.Cursor = snapshot.Next;
+        state.Source = settings.Url;
+        state.LastSync = DateTimeOffset.Now;
+        Save(state);
+        foreach (var item in snapshot.Submissions)
+            using (await Send(settings, HttpMethod.Post, $"submissions/{item.Ref}/ack")) { }
+    }
+
+    private sealed record OfferDraft(string Label, string PaymentUrl, long ExpiresAt);
+    private sealed record OfferLink(string Path);
+
+    public async Task<string> CreateOfferAsync(string reference, string label, string paymentUrl, DateTimeOffset expires)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            _ = Folder(reference);
+            var settings = ReadSettings() ?? throw new InvalidOperationException("Connexion non configurée.");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            using var request = Request(settings, HttpMethod.Post, $"submissions/{reference}/offer");
+            request.Content = JsonContent.Create(new OfferDraft(label.Trim(), paymentUrl.Trim(), expires.ToUnixTimeSeconds()), options: Json);
+            using var response = await http.SendAsync(request, timeout.Token);
+            if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+                throw new InvalidOperationException("Vérifiez que le devis est à l’étape Devis envoyé, sa date et le lien de paiement.");
+            if (response.StatusCode == HttpStatusCode.Conflict)
+                throw new InvalidOperationException("Ce devis est déjà accepté ou clôturé.");
+            response.EnsureSuccessStatusCode();
+            var link = await Read<OfferLink>(response);
+            const string prefix = "/accord-devis?t=";
+            if (!link.Path.StartsWith(prefix, StringComparison.Ordinal) || link.Path.Length != prefix.Length + 64 ||
+                !link.Path[prefix.Length..].All(Uri.IsHexDigit)) throw new InvalidDataException("Lien d’accord invalide.");
+            return settings.Url + link.Path;
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task EditAsync(string reference, string note, StageUpdate? update, DateOnly? expires, DateOnly? deposit, string? projectPath, Conversion? conversion = null)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            var state = Load();
+            var item = state.Items[reference];
+            if (update is not null && item.Data.StageVersion != update.ExpectedVersion)
+                throw new InvalidOperationException("La fiche a changé. Rouvrez-la avant de modifier l’étape.");
+            if (!string.IsNullOrWhiteSpace(note)) item.Journal.Add(new(DateTimeOffset.Now, note.Trim()));
+            if (update is not null) item.Journal.Add(new(DateTimeOffset.Now, $"Étape demandée : {update.Status}"));
+            state.Items[reference] = item with { Pending = update is null ? item.Pending : new(Guid.NewGuid().ToString(), update),
+                Conflict = update is null ? item.Conflict : null, Expires = expires, Deposit = deposit, ProjectPath = projectPath, ToConvert = conversion };
+            Save(state);
+            Current = state;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    public string Folder(string reference)
+    {
+        if (reference.Length == 0 || !reference.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+            throw new InvalidDataException("Référence invalide.");
+        return Path.Combine(root, "Demandes", reference);
+    }
+
+    public async Task<string> DownloadAsync(string reference)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            var item = Load().Items[reference];
+            var settings = ReadSettings() ?? throw new InvalidOperationException("Connexion non configurée.");
+            return await Download(item, settings);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<string> Download(LocalQuote item, Settings settings)
+    {
+        var folder = Folder(item.Data.Ref);
+        Directory.CreateDirectory(folder);
+        foreach (var file in item.Data.Files)
+        {
+            if (file.Id.Length != 48 || !file.Id.All(Uri.IsHexDigit)) throw new InvalidDataException("Identifiant de fichier invalide.");
+            var safeName = string.Concat(Path.GetFileName(file.Name).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).TrimEnd('.', ' ');
+            var target = Path.Combine(folder, $"{file.Id[..12]}-{safeName}");
+            if (await Valid(target, file)) continue;
+            var partial = target + ".part";
+            var offset = File.Exists(partial) && file.Sha256.Length == 64 ? new FileInfo(partial).Length : 0;
+            if (offset >= file.Size)
+            {
+                if (await Valid(partial, file)) { File.Move(partial, target, true); continue; }
+                offset = 0;
+            }
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            timeout.CancelAfter(TimeSpan.FromMinutes(15));
+            using var request = Request(settings, HttpMethod.Get, $"submissions/{item.Data.Ref}/files/{file.Id}");
+            if (offset > 0)
+            {
+                request.Headers.Range = new(offset, null);
+                request.Headers.IfRange = new(new EntityTagHeaderValue($"\"{file.Sha256}\""));
+            }
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            bool append = response.StatusCode == HttpStatusCode.PartialContent;
+            if (append && response.Content.Headers.ContentRange?.From != offset) throw new InvalidDataException("Plage de fichier incorrecte.");
+            await using (var output = new FileStream(partial, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None))
+                await response.Content.CopyToAsync(output, timeout.Token);
+            var verified = file.Sha256.Length == 0 && response.Headers.ETag is { } etag
+                ? file with { Sha256 = etag.Tag.Trim('"') } : file;
+            if (!await Valid(partial, verified))
+            {
+                File.Delete(partial);
+                throw new InvalidDataException($"Le fichier {file.Name} ne correspond pas à son empreinte.");
+            }
+            File.Move(partial, target, true);
+        }
+        return folder;
+    }
+
+    private static async Task<bool> Valid(string path, QuoteFile file)
+    {
+        if (!File.Exists(path) || new FileInfo(path).Length != file.Size || file.Sha256.Length != 64) return false;
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexString(await SHA256.HashDataAsync(stream)).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void Merge(State state, Quote quote)
+    {
+        if (state.Items.TryGetValue(quote.Ref, out var item))
+        {
+            if (item.Data.StageVersion != quote.StageVersion)
+                item.Journal.Add(new(DateTimeOffset.Now, $"Étape synchronisée : {quote.Status}"));
+            state.Items[quote.Ref] = item with { Data = quote };
+        }
+        else state.Items[quote.Ref] = new(quote, [new(DateTimeOffset.FromUnixTimeSeconds(quote.CreatedAt), "Demande reçue")]);
+    }
+
+    private void Erase(State state, string reference)
+    {
+        var path = Folder(reference);
+        if (Directory.Exists(path)) Directory.Delete(path, true);
+        state.Items.Remove(reference);
+        state.Mail.RemoveAll(mail => mail.Ref == reference || mail.SuggestedRef == reference);
+    }
+
+    private State Load() => File.Exists(StatePath)
+        ? JsonSerializer.Deserialize<State>(unprotect(File.ReadAllBytes(StatePath)), Json) ?? new()
+        : new();
+
+    private void Save(State state) => Write(StatePath, protect(JsonSerializer.SerializeToUtf8Bytes(state, Json)));
+
+    private static void Write(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path + ".tmp", bytes);
+        File.Move(path + ".tmp", path, true);
+    }
+
+    private async Task<HttpResponseMessage> Send(Settings settings, HttpMethod method, string path, Pending? pending = null)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        using var request = Request(settings, method, path);
+        if (pending is not null)
+        {
+            request.Headers.Add("Idempotency-Key", pending.Key);
+            request.Content = JsonContent.Create(pending.Update, options: Json);
+        }
+        return await http.SendAsync(request, deadline.Token);
+    }
+
+    private static HttpRequestMessage Request(Settings settings, HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, $"{settings.Url}/api/manager/v1/{path}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Token);
+        return request;
+    }
+
+    private static async Task<T> Read<T>(HttpResponseMessage response) =>
+        await response.Content.ReadFromJsonAsync<T>(Json) ?? throw new InvalidDataException("Réponse du site vide.");
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        http.Dispose();
+    }
+}

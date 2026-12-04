@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## Version 1.5.13 — 4 décembre 2026
+
+- Nouvelle page **Demandes** pour suivre les demandes du site : récupération des pièces jointes, étapes, rappels et création du client et du projet après confirmation de la commande. Les devis restent préparés dans Indy.
+- Interface intégrée aux thèmes clair et sombre : recherche, filtres, pagination, fiche de suivi et journal.
+- Notes et brouillons protégés avant abandon ; conservation des saisies lors des changements distants, validation des rattachements d’e-mails et rappels tenant compte des modifications hors ligne.
+- Messagerie IONOS configurable : préparation des e-mails, envoi et suivi des réponses. Sa validation réelle et la connexion de production restent à effectuer avant leur mise en service.
+
+- Publication : tests de concurrence et d’interface fiabilisés sur les serveurs de compilation, avec vérification des prix dans les environnements français et anglais.
+
 ## Version 1.5.12 — 3 décembre 2026
 
 - Une page qui rencontre une erreur ne bloque plus le logiciel : elle l’indique à la place de son contenu, avec **Réessayer**, **Copier le détail** et **Ouvrir le journal d’erreurs** ; le menu reste utilisable et les autres pages fonctionnent.

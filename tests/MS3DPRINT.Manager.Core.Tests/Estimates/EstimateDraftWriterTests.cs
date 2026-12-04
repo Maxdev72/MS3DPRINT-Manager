@@ -38,20 +38,22 @@ public sealed class EstimateDraftWriterTests : IDisposable
         var writer = new EstimateDraftWriter((root, draft) =>
         {
             started.TrySetResult();
-            if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            release.Wait();
             new EstimateDraftStore(root).Save(draft);
         });
         var draft = Draft();
-        var pending = Task.Run(() => writer.Save(_root, draft, 1));
+        // The deliberately blocked write must not starve the continuation that releases it.
+        var pending = Task.Factory.StartNew(() => writer.Save(_root, draft, 1), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
             var removal = Task.Run(() => writer.Remove(_root, draft.Id));
-            release.Set(); await Task.WhenAll(pending, removal);
+            release.Set(); await Task.WhenAll(pending, removal).WaitAsync(TimeSpan.FromSeconds(30));
             writer.Save(_root, draft, 2);
             Assert.Empty(new EstimateDraftStore(_root).LoadReadable());
         }
-        finally { release.Set(); await pending; }
+        finally { release.Set(); await pending.WaitAsync(TimeSpan.FromSeconds(30)); }
     }
 
     [Fact]

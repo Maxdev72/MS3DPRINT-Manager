@@ -35,6 +35,13 @@ internal sealed class WpfDesktop : IDesktop
         catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
+    public bool OpenMail(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeMailto) return false;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
+
     public void OpenFolder(string path)
     {
         // Only an existing folder, given as one argument: never a command line built from text.

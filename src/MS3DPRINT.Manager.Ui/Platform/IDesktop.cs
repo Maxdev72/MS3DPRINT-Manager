@@ -46,6 +46,8 @@ public interface IDesktop
     /// <summary>Opens a web page in the default browser (Google sign-in…); false when none opened.</summary>
     bool OpenBrowser(string url);
 
+    bool OpenMail(string url) => false;
+
     /// <summary>Shows a folder in the Windows Explorer.</summary>
     void OpenFolder(string path);
 

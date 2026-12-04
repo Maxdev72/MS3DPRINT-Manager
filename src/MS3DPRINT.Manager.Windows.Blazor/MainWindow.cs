@@ -86,6 +86,13 @@ internal sealed class MainWindow : Window
         services.AddBlazorWebViewDeveloperTools();
 #endif
         services.AddSingleton<IDesktop, WpfDesktop>();
+        services.AddSingleton(_ =>
+        {
+            var root = new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve();
+            return new MS3DPRINT.Manager.Services.QuoteInbox(Path.Combine(root, "data", "quote-inbox"),
+                MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect,
+                MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect, root);
+        });
         services.AddSingleton<UiPreferences>();
         services.AddSingleton<Notifications>();
         services.AddSingleton<MobilePublisher>();
@@ -100,6 +107,7 @@ internal sealed class MainWindow : Window
         var provider = services.BuildServiceProvider();
         ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
         provider.GetRequiredService<MS3DPRINT.Manager.Desktop.Agenda.GoogleAgenda>().StartAutoSync(() => new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve());
+        _ = provider.GetRequiredService<MS3DPRINT.Manager.Services.QuoteInbox>().RunAsync();
         return provider;
     }
 

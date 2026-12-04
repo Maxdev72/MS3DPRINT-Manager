@@ -9,6 +9,7 @@ public static class Navigation
     [
         [
             new("Accueil", "", "home"),
+            new("Demandes", "demandes", "file"),
             new("Projets", "projets", "folder"),
             new("Tâches", "taches", "check"),
             new("Calendrier", "calendrier", "calendar"),

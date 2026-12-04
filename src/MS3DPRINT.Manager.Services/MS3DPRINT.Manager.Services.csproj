@@ -26,9 +26,11 @@
 
   <ItemGroup>
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="MailKit" Version="4.17.0" />
     <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
     <!-- Same version Avalonia 12.1.4 brings, used to write render images. -->
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
   </ItemGroup>
 
 </Project>
