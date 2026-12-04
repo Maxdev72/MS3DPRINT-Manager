@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## Version 1.5.14 — 4 décembre 2026
+
+- Demandes : en cas de conflit de synchronisation, les saisies restent affichées et une alerte remplace le message de réussite.
+- Ajout de notes au journal possible pendant qu’une étape attend la synchronisation, sans remplacer la modification en attente.
+- Le modèle d’e-mail correspond à l’étape sélectionnée ; suivi, brouillon et préparation du lien d’accord affichent chacun leur état.
+- Fiche demande avec le nom du demandeur en titre, retour et pagination accessibles au clavier, y compris après de nouvelles demandes.
+- Liste avec défilement interne et titres de colonnes fixes ; suivi prioritaire en fenêtre réduite et réglages regroupés.
+- Rapport mensuel calculé à son ouverture et calculs de la liste allégés.
+
 ## Version 1.5.13 — 4 décembre 2026
 
 - Nouvelle page **Demandes** pour suivre les demandes du site : récupération des pièces jointes, étapes, rappels et création du client et du projet après confirmation de la commande. Les devis restent préparés dans Indy.

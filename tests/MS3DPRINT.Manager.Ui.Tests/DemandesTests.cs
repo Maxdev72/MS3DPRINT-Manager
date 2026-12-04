@@ -153,6 +153,128 @@ public sealed class DemandesTests : BunitContext, IDisposable
         Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus");
     }
 
+    [Fact]
+    public void EmailTemplateUsesTheStageCurrentlySelected()
+    {
+        PersistState();
+        File.WriteAllText(Path.Combine(root, "demandes-messagerie"),
+            "{\"address\":\"atelier@example.invalid\",\"password\":\"fictif\",\"read_replies\":false}");
+        var page = Render<Demandes>();
+        page.Find("table tbody button").Click();
+        page.Find(".col-side select").Change("devis_envoye");
+        page.FindAll("button").Single(x => x.TextContent.Contains("Insérer le modèle")).Click();
+        Assert.Contains("Avez-vous pu consulter le devis", page.Find("textarea[rows='8']").GetAttribute("value") ?? "");
+        Assert.DoesNotContain("Modifications non enregistrées", page.Find(".col-side").TextContent);
+        Assert.Contains("Brouillon non envoyé", page.Markup);
+    }
+
+    [Fact]
+    public async Task NavigationAndPaginationKeepAKeyboardTarget()
+    {
+        var page = Render<Demandes>();
+        page.Find("table tbody button").Click();
+        Assert.Equal("Client 052", page.Find("h1").TextContent);
+        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#demande-heading"));
+        await page.Find("button[aria-label='Retour aux demandes']").ClickAsync(new());
+        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#request-MS3-052"));
+        page.FindAll("button").First(x => x.TextContent.Contains("Suivant")).Click();
+        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#request-MS3-002"));
+        Assert.Contains("51–53 sur 53", page.Find(".pager [aria-live]").TextContent);
+    }
+
+    [Fact]
+    public async Task PendingStageStillAllowsANoteWithoutReplacingTheQueue()
+    {
+        var item = inbox.Current.Items["MS3-052"];
+        var pending = new QuoteInbox.Pending("unchanged-key", new("a_chiffrer", "Préparer", 0, "", 1));
+        inbox.Current.Items[item.Data.Ref] = item with { Pending = pending };
+        PersistState();
+        var page = Render<Demandes>();
+        page.Find("table tbody button").Click();
+        page.Find("textarea[aria-label='Note au journal']").Input("Client rappelé hors ligne");
+        await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter la note")).ClickAsync(new());
+        Assert.Equal(pending, inbox.Current.Items[item.Data.Ref].Pending);
+        Assert.Contains(inbox.Current.Items[item.Data.Ref].Journal, entry => entry.Text == "Client rappelé hors ligne");
+    }
+
+    [Fact]
+    public async Task SaveConflictKeepsTheRejectedProposalAndDoesNotAnnounceSuccess()
+    {
+        var reservation = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        reservation.Start();
+        var port = ((System.Net.IPEndPoint)reservation.LocalEndpoint).Port;
+        reservation.Stop();
+        using var listener = new System.Net.HttpListener();
+        var address = $"http://127.0.0.1:{port}";
+        listener.Prefixes.Add(address + "/");
+        listener.Start();
+        var server = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                System.Net.HttpListenerContext context;
+                try { context = await listener.GetContextAsync(); }
+                catch (Exception ex) when (ex is System.Net.HttpListenerException or ObjectDisposedException) { break; }
+                await context.Request.InputStream.CopyToAsync(Stream.Null);
+                var conflict = context.Request.HttpMethod == "POST";
+                context.Response.StatusCode = conflict ? 409 : 200;
+                context.Response.ContentType = "application/json";
+                var json = conflict
+                    ? "{\"status\":\"a_chiffrer\",\"next_action\":\"Valeur distante\",\"next_action_at\":0,\"lost_reason\":\"\",\"stage_version\":2}"
+                    : "{\"events\":[],\"next\":0,\"more\":false}";
+                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+                context.Response.ContentLength64 = bytes.Length;
+                await context.Response.OutputStream.WriteAsync(bytes);
+                context.Response.Close();
+            }
+        });
+        try
+        {
+            await inbox.ConfigureAsync(address, new string('a', 64), true);
+            inbox.Current.Source = address;
+            inbox.Current.LastSync = DateTimeOffset.Now;
+            PersistState();
+            var page = Render<Demandes>();
+            page.Find("table tbody button").Click();
+            page.Find("#demande-action").Input("Ma proposition à conserver");
+            page.Find("#demande-action-date").Change(DateTime.Today.ToString("yyyy-MM-dd"));
+            await page.FindAll("button").Single(x => x.TextContent.Contains("Enregistrer le suivi")).ClickAsync(new());
+            Assert.Equal("Ma proposition à conserver", page.Find("#demande-action").GetAttribute("value"));
+            Assert.DoesNotContain("Suivi enregistré.", page.Markup);
+            Assert.Contains("saisies", page.Find(".demandes-feedback[role=alert]").TextContent);
+        }
+        finally { listener.Stop(); await server.WaitAsync(TimeSpan.FromSeconds(5)); }
+    }
+
+    [Fact]
+    public async Task ReturningToARequestFindsItsPageAfterNewArrivals()
+    {
+        var page = Render<Demandes>();
+        page.Find("table tbody button").Click();
+        var original = inbox.Current.Items["MS3-052"];
+        for (var i = 0; i < 60; i++)
+        {
+            var data = original.Data with { Ref = $"MS3-NEW{i}", CreatedAt = original.Data.CreatedAt + i + 1 };
+            inbox.Current.Items.Add(data.Ref, new(data, []));
+        }
+        await page.Find("button[aria-label='Retour aux demandes']").ClickAsync(new());
+        Assert.NotEmpty(page.FindAll("#request-MS3-052"));
+        Assert.Contains("51–100 sur 113", page.Find(".pager [aria-live]").TextContent);
+    }
+
+    [Fact]
+    public void EmailDraftDoesNotMarkTheFollowupAsUnsaved()
+    {
+        PersistState();
+        File.WriteAllText(Path.Combine(root, "demandes-messagerie"),
+            "{\"address\":\"atelier@example.invalid\",\"password\":\"fictif\",\"read_replies\":false}");
+        var page = Render<Demandes>();
+        page.Find("table tbody button").Click();
+        page.Find("textarea[rows='8']").Input("Brouillon indépendant");
+        Assert.Contains("Brouillon non envoyé", page.Markup);
+        Assert.DoesNotContain("Suivi modifié", page.Find(".col-side").TextContent);
+    }
+
     private void PersistState()
     {
         Directory.CreateDirectory(root);

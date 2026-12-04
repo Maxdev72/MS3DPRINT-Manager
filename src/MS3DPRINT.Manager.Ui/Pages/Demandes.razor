@@ -13,7 +13,17 @@
 <NavigationLock OnBeforeInternalNavigation="BeforeNavigate" ConfirmExternalNavigation="@HasChanges" />
 <div class="page demandes" aria-busy="@busy.ToString().ToLowerInvariant()">
     <header class="page-head list-head">
-        <div class="tasks-title"><h1>Demandes</h1><span class="faint">Du premier contact à la commande</span></div>
+        <div class="demandes-heading">
+            @if (selected is not null && inbox is not null && inbox.Current.Items.TryGetValue(selected, out var headingItem))
+            {
+                <button type="button" class="lnk back-link demandes-back" aria-label="Retour aux demandes" data-key="escape" disabled="@busy" @onclick="Back"><Icon Name="back" Size="14" /> Retour aux demandes</button>
+                <div class="tasks-title"><h1 id="demande-heading" tabindex="-1">@headingItem.Data.FullName</h1><span class="faint num">@headingItem.Data.Ref</span></div>
+            }
+            else
+            {
+                <div class="tasks-title"><h1>Demandes</h1><span class="faint">Du premier contact à la commande</span></div>
+            }
+        </div>
         @if (inbox is not null)
         {
             <button type="button" class="btn" disabled="@(busy || !configured)" @onclick="Synchronize"><Icon Name="refresh" Size="15" />@(busy ? "Opération en cours…" : "Synchroniser")</button>
@@ -35,6 +45,10 @@
         @if (feedback is not null) { <p class="demandes-feedback @(failed ? "danger" : "ok")" role="@(failed ? "alert" : "status")">@feedback</p> }
         @if (selected is null)
         {
+            var shown = Filtered;
+            var currentPage = Math.Min(page, Math.Max(0, (shown.Count - 1) / PageSize));
+            <details class="demandes-disclosure demandes-settings" open="@(!configured)">
+                <summary>Connexion et messagerie <span class="faint">@(configured ? "Site configuré" : "À configurer")</span></summary>
             <section class="demandes-section" aria-label="Configuration des demandes">
                 <details class="demandes-disclosure" open="@(!configured)">
                     <summary>Connexion au site <span class="faint">@(configured ? "Configurée" : "À configurer")</span></summary>
@@ -57,8 +71,9 @@
                     </fieldset>
                 </details>
             </section>
-            <section class="demandes-section" aria-labelledby="requests-title">
-                <div class="section-head"><h2 id="requests-title">Suivi des demandes</h2><span class="faint num">@Filtered.Count demande(s)</span></div>
+            </details>
+            <section class="demandes-section demandes-list grow" aria-labelledby="requests-title">
+                <div class="section-head"><h2 id="requests-title" tabindex="-1">Suivi des demandes</h2><span class="faint num">@shown.Count demande(s)</span></div>
                 <div class="filters demandes-filters">
                     <div class="segmented" role="group" aria-label="Demandes à afficher">
                         <button aria-pressed="@((!todayOnly).ToString().ToLowerInvariant())" class="@(!todayOnly ? "on" : "")" @onclick="() => { todayOnly = false; page = 0; }">Toutes</button>
@@ -67,22 +82,22 @@
                     <label class="field demandes-stage-filter">Étape <select @bind="filter" @bind:after="ResetPage"><option value="">Toutes sauf spam</option>@foreach (var stage in Stages) { <option value="@stage.Key">@stage.Value</option> }</select></label>
                     <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, référence, e-mail…" data-key="ctrl+f" aria-label="Rechercher une demande" @bind="search" @bind:event="oninput" @bind:after="ResetPage" /></label>
                 </div>
-                @if (Filtered.Count == 0)
+                @if (shown.Count == 0)
                 {
                     <div class="state"><strong>@(Items.Any() ? "Aucune demande trouvée" : "Aucune demande pour l’instant")</strong><p class="muted">@(Items.Any() ? "Modifiez la recherche ou réaffichez toutes les demandes." : configured ? "Synchronisez pour récupérer les demandes déposées sur le site." : "Configurez la connexion au site pour recevoir les premières demandes.")</p>@if (Items.Any()) { <button type="button" class="btn" @onclick="ClearFilters">Effacer les filtres</button> }</div>
                 }
                 else
                 {
-                    @Pager
+                    @Pager(shown, currentPage, true)
                     <div class="demandes-table-wrap"><table class="table demandes-table">
                         <thead><tr><th scope="col">Demandeur / référence</th><th scope="col">Étape</th><th scope="col">Prochaine action</th><th scope="col">Reçue le</th></tr></thead>
                         <tbody>
-                            @foreach (var entry in Filtered.Skip(PageIndex * PageSize).Take(PageSize))
+                            @foreach (var entry in shown.Skip(currentPage * PageSize).Take(PageSize))
                             {
                                 var stage = EffectiveStatus(entry);
                                 var due = entry.Pending?.Update.NextActionAt ?? entry.Data.NextActionAt;
                                 <tr @key="entry.Data.Ref">
-                                    <td><button type="button" class="demandes-row-link" disabled="@busy" @onclick="() => Select(entry)"><strong>@entry.Data.FullName</strong><span class="faint num">@entry.Data.Ref · @entry.Data.ProjectType</span></button></td>
+                                    <td><button type="button" id="@("request-" + entry.Data.Ref)" class="demandes-row-link" disabled="@busy" @onclick="() => Select(entry)"><strong>@entry.Data.FullName</strong><span class="faint num">@entry.Data.Ref · @entry.Data.ProjectType</span></button></td>
                                     <td><span class="badge @StageClass(stage)">@Stages.GetValueOrDefault(stage, stage)</span>@if (entry.Conflict is not null) { <span class="demandes-row-hint danger">À vérifier</span> } else if (entry.Pending is not null) { <span class="demandes-row-hint faint">En attente d’envoi</span> }</td>
                                     <td><span>@(entry.Pending?.Update.NextAction ?? entry.Data.NextAction)</span>@if (due > 0) { <span class="demandes-row-hint num @(LocalDate(due) < DateTime.Today ? "warn" : "faint")">@LocalDate(due).ToString("dd/MM/yyyy")@(LocalDate(due) < DateTime.Today ? " · En retard" : "")</span> } else if (stage == "nouveau") { <span class="faint">À prendre en charge</span> }</td>
                                     <td class="num nowrap">@LocalDate(entry.Data.CreatedAt).ToString("dd/MM/yyyy")</td>
@@ -90,7 +105,7 @@
                             }
                         </tbody>
                     </table></div>
-                    @Pager
+                    @Pager(shown, currentPage, false)
                 }
             </section>
             @if (inbox.Current.Mail.Any(mail => mail.State == "received" && mail.Ref is null))
@@ -106,62 +121,30 @@
                     }
                 </section>
             }
-            <details class="demandes-disclosure"><summary>Tableau de bord mensuel</summary><div class="demandes-fields">
+            <section class="demandes-section demandes-disclosure">
+                <button type="button" class="demandes-disclosure-toggle" aria-expanded="@reportOpen.ToString().ToLowerInvariant()" aria-controls="demandes-report" @onclick="() => reportOpen = !reportOpen"><Icon Name="@(reportOpen ? "chevron" : "chevron-right")" Size="14" />Tableau de bord mensuel</button>
+                @if (reportOpen)
+                {
+                <div id="demandes-report" class="demandes-fields">
                 <label class="field demandes-month">Mois <input type="month" value="@reportMonth" @onchange="args => reportMonth = (string?)args.Value ?? reportMonth" /></label>
                 @{ var report = BuildReport(); }
                 <dl class="facts"><div><dt>Demandes reçues</dt><dd class="num">@report.Total</dd></div><div><dt>Demandes gagnées</dt><dd class="num">@report.Won</dd></div><div><dt>Réussite des demandes clôturées</dt><dd class="num">@report.Success</dd></div><div><dt>Délai moyen du premier e-mail dans Manager</dt><dd class="num">@report.Delay</dd></div></dl>
                 @foreach (var loss in report.Losses) { <p class="muted">@loss</p> }
-            </div></details>
+                </div>
+                }
+            </section>
         }
         else if (inbox.Current.Items.TryGetValue(selected, out var item))
         {
             var data = item.Data;
             <div class="demandes-section">
-                <div class="row-actions"><button type="button" class="btn" aria-label="Retour aux demandes" data-key="escape" disabled="@busy" @onclick="Back"><Icon Name="back" Size="14" />Retour aux demandes</button><span class="badge @StageClass(EffectiveStatus(item))">@Stages.GetValueOrDefault(EffectiveStatus(item), EffectiveStatus(item))</span></div>
-                <div class="sheet-head"><div><h2>@data.FullName</h2><p class="faint num">@data.Ref · Reçue le @LocalDate(data.CreatedAt).ToString("dd/MM/yyyy")</p></div></div>
+                <div class="row-actions"><span class="badge @StageClass(EffectiveStatus(item))">@Stages.GetValueOrDefault(EffectiveStatus(item), EffectiveStatus(item))</span></div>
+                <p class="faint num">Reçue le @LocalDate(data.CreatedAt).ToString("dd/MM/yyyy")</p>
                 <dl class="facts"><div><dt>Projet</dt><dd>@data.ProjectType</dd></div><div><dt>E-mail</dt><dd>@data.Email</dd></div><div><dt>Téléphone</dt><dd>@(string.IsNullOrWhiteSpace(data.Phone) ? "Non renseigné" : data.Phone)</dd></div></dl>
                 <div class="row-actions"><button type="button" class="btn" disabled="@(busy || data.Email.Length == 0)" @onclick='() => JS.InvokeVoidAsync("ms3d.copy", data.Email).AsTask()'>Copier l’e-mail</button><button type="button" class="btn" disabled="@(busy || data.Email.Length == 0)" @onclick="() => OpenMail(data)">Ouvrir la messagerie</button></div>
                 @if (data.Suspect.Length > 0) { <p class="warn" role="status">À vérifier · @data.Suspect</p> }
             </div>
             <div class="columns demandes-columns">
-                <div class="col-main demandes-section">
-                    <section class="demandes-section"><div class="section-head"><h2>La demande</h2></div><p class="notes-text demandes-message">@data.Details</p></section>
-                    <section class="demandes-section"><div class="section-head"><h2>Pièces jointes</h2><span class="faint num">@data.Files.Length fichier(s)</span></div>
-                        @if (data.Files.Length == 0) { <p class="muted">Aucune pièce jointe.</p> }
-                        else
-                        {
-                            <ul class="demandes-files">@foreach (var file in data.Files) { <li><Icon Name="file" Size="15" /><span>@file.Name</span><span class="faint num">@FileSize(file.Size)</span></li> }</ul>
-                            <div class="row-actions"><button type="button" class="btn" disabled="@busy" @onclick="() => Run(async () => Desktop.OpenFolder(await inbox.DownloadAsync(data.Ref)))"><Icon Name="download" Size="15" />Télécharger et ouvrir le dossier</button></div>
-                        }
-                    </section>
-                    @if (mailAddress.Length > 0 && data.Email.Length > 0 && data.Status != "spam")
-                    {
-                        <details class="demandes-disclosure" open="@compose"><summary>Préparer un e-mail</summary>
-                            <fieldset class="demandes-fields" disabled="@busy">
-                                <p class="muted">Destinataire · @data.Email</p>
-                                <div class="row-actions"><button type="button" class="btn" @onclick="() => InsertTemplate(data)">Insérer le modèle de cette étape</button></div>
-                                <label class="field">Objet <input @bind="mailSubject" @bind:event="oninput" maxlength="200" /></label>
-                                <label class="field">Message <textarea @bind="mailBody" @bind:event="oninput" rows="8"></textarea></label>
-                                <div class="row-actions"><button type="button" class="btn primary" disabled="@(string.IsNullOrWhiteSpace(mailSubject) || string.IsNullOrWhiteSpace(mailBody))" @onclick="() => SendMail(data)">Envoyer à @data.FullName</button></div>
-                            </fieldset>
-                        </details>
-                    }
-                    <section class="demandes-section"><div class="section-head"><h2>Correspondance</h2></div>
-                        @if (!inbox.Current.Mail.Any(mail => mail.Ref == data.Ref)) { <p class="muted">Aucun e-mail enregistré pour cette demande.</p> }
-                        @foreach (var mail in inbox.Current.Mail.Where(x => x.Ref == data.Ref).OrderByDescending(x => x.At))
-                        {
-                            <details class="demandes-disclosure"><summary>@mail.Subject <span class="faint">@mail.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @MailStatus(mail.State)</span></summary>
-                                <div class="demandes-fields"><p class="notes-text demandes-message">@MailText(mail)</p>
-                                    @if (mail.State == "received" && string.Equals(mail.Sender, data.Email, StringComparison.OrdinalIgnoreCase)) { <div class="row-actions"><button type="button" class="btn" disabled="@busy" @onclick="() => Reply(data, mail)">Répondre</button></div> }
-                                </div>
-                            </details>
-                        }
-                    </section>
-                    <section class="demandes-section"><div class="section-head"><h2>Journal</h2></div>
-                        @if (item.Journal.Count == 0) { <p class="muted">Aucune action enregistrée.</p> }
-                        <ol class="demandes-journal">@foreach (var entry in item.Journal.AsEnumerable().Reverse()) { <li><time class="faint num">@entry.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</time><span>@entry.Text</span></li> }</ol>
-                    </section>
-                </div>
                 <section class="col-side demandes-section" aria-labelledby="followup-title">
                     <div class="section-head"><h2 id="followup-title">Suivi de la demande</h2></div>
                     <p class="muted">Préparez le devis dans Indy, puis indiquez ici son envoi et la prochaine relance.</p>
@@ -200,8 +183,13 @@
                         }
                         <label class="field">Note au journal <textarea aria-label="Note au journal" @bind="note" @bind:event="oninput" rows="3"></textarea></label>
                         @if (saveError is not null) { <p id="demandes-save-error" class="demandes-feedback danger" role="alert">@saveError</p> }
+                        @if (item.Pending is not null)
+                        {
+                            <div class="row-actions"><button type="button" class="btn" disabled="@string.IsNullOrWhiteSpace(note)" @onclick="SaveNote">Ajouter la note au journal</button></div>
+                            <span class="faint">Les notes restent enregistrables pendant la synchronisation de l’étape.</span>
+                        }
                         <div class="row-actions"><button type="button" class="btn primary" disabled="@(item.Pending is not null || data.StageVersion != version)" aria-describedby="@(saveError is null ? null : "demandes-save-error")" @onclick="Save">Enregistrer le suivi</button></div>
-                        @if (HasChanges) { <span class="faint">Modifications non enregistrées</span> }
+                        @if (HasFollowupChanges) { <span class="faint">Suivi modifié, à enregistrer</span> }
                     </fieldset>
                     @if (data.OfferAcceptedAt > 0) { <p class="ok">Accord reçu le @DateTimeOffset.FromUnixTimeSeconds(data.OfferAcceptedAt).LocalDateTime.ToString("dd/MM/yyyy à HH:mm")</p> }
                     else if (data.Status == "devis_envoye")
@@ -214,11 +202,51 @@
                                 <label class="field">Expiration du lien <input type="date" @bind="offerUntil" /></label>
                                 <div class="row-actions"><button type="button" class="btn" disabled="@(string.IsNullOrWhiteSpace(offerLabel) || offerUntil is null)" @onclick="() => CreateOffer(data)">Créer le lien</button></div>
                                 @if (offerLink is not null) { <label class="field">Lien à transmettre <input readonly value="@offerLink" /></label><div class="row-actions"><button type="button" class="btn" @onclick='() => JS.InvokeVoidAsync("ms3d.copy", offerLink).AsTask()'>Copier le lien</button></div> }
+                                @if (HasOfferChanges) { <span class="faint">Préparation du lien non enregistrée</span> }
                                 <p class="faint">Créer un nouveau lien remplace le précédent tant que le devis est en attente d’accord.</p>
                             </fieldset>
                         </details>
                     }
                 </section>
+                <div class="col-main demandes-section">
+                    <section class="demandes-section"><div class="section-head"><h2>La demande</h2></div><p class="notes-text demandes-message">@data.Details</p></section>
+                    <section class="demandes-section"><div class="section-head"><h2>Pièces jointes</h2><span class="faint num">@data.Files.Length fichier(s)</span></div>
+                        @if (data.Files.Length == 0) { <p class="muted">Aucune pièce jointe.</p> }
+                        else
+                        {
+                            <ul class="demandes-files">@foreach (var file in data.Files) { <li><Icon Name="file" Size="15" /><span>@file.Name</span><span class="faint num">@FileSize(file.Size)</span></li> }</ul>
+                            <div class="row-actions"><button type="button" class="btn" disabled="@busy" @onclick="() => Run(async () => Desktop.OpenFolder(await inbox.DownloadAsync(data.Ref)))"><Icon Name="download" Size="15" />Télécharger et ouvrir le dossier</button></div>
+                        }
+                    </section>
+                    @if (mailAddress.Length > 0 && data.Email.Length > 0 && data.Status != "spam")
+                    {
+                        <details class="demandes-disclosure" open="@compose"><summary>Préparer un e-mail</summary>
+                            <fieldset class="demandes-fields" disabled="@busy">
+                                <p class="muted">Destinataire · @data.Email</p>
+                                <div class="row-actions"><button type="button" class="btn" @onclick="() => InsertTemplate(data)">Insérer le modèle de cette étape</button></div>
+                                <label class="field">Objet <input @bind="mailSubject" @bind:event="oninput" maxlength="200" /></label>
+                                <label class="field">Message <textarea @bind="mailBody" @bind:event="oninput" rows="8"></textarea></label>
+                                @if (HasMailChanges) { <span class="faint">Brouillon non envoyé</span> }
+                                <div class="row-actions"><button type="button" class="btn primary" disabled="@(string.IsNullOrWhiteSpace(mailSubject) || string.IsNullOrWhiteSpace(mailBody))" @onclick="() => SendMail(data)">Envoyer à @data.FullName</button></div>
+                            </fieldset>
+                        </details>
+                    }
+                    <section class="demandes-section"><div class="section-head"><h2>Correspondance</h2></div>
+                        @if (!inbox.Current.Mail.Any(mail => mail.Ref == data.Ref)) { <p class="muted">Aucun e-mail enregistré pour cette demande.</p> }
+                        @foreach (var mail in inbox.Current.Mail.Where(x => x.Ref == data.Ref).OrderByDescending(x => x.At))
+                        {
+                            <details class="demandes-disclosure"><summary>@mail.Subject <span class="faint">@mail.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @MailStatus(mail.State)</span></summary>
+                                <div class="demandes-fields"><p class="notes-text demandes-message">@MailText(mail)</p>
+                                    @if (mail.State == "received" && string.Equals(mail.Sender, data.Email, StringComparison.OrdinalIgnoreCase)) { <div class="row-actions"><button type="button" class="btn" disabled="@busy" @onclick="() => Reply(data, mail)">Répondre</button></div> }
+                                </div>
+                            </details>
+                        }
+                    </section>
+                    <section class="demandes-section"><div class="section-head"><h2>Journal</h2></div>
+                        @if (item.Journal.Count == 0) { <p class="muted">Aucune action enregistrée.</p> }
+                        <ol class="demandes-journal">@foreach (var entry in item.Journal.AsEnumerable().Reverse()) { <li><time class="faint num">@entry.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</time><span>@entry.Text</span></li> }</ol>
+                    </section>
+                </div>
             </div>
         }
         else
@@ -231,7 +259,8 @@
 @code {
     private const int PageSize = 50;
     private int page;
-    private bool todayOnly, failed;
+    private bool todayOnly, failed, reportOpen;
+    private string? focusAfterRender;
     private string search = "", baseline = "", mailBaseline = "", offerBaseline = "";
     private string? saveError;
     private string? saveField;
@@ -249,25 +278,41 @@
         .Where(x => string.IsNullOrWhiteSpace(search) || new[] { x.Data.Ref, x.Data.FullName, x.Data.Email, x.Data.ProjectType }
             .Any(text => System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(text, search.Trim(),
                 System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0)).ToList();
-    private int PageIndex => Math.Min(page, Math.Max(0, (Filtered.Count - 1) / PageSize));
     private void ResetPage() => page = 0;
     private void ClearFilters() { filter = search = ""; todayOnly = false; page = 0; }
-    private RenderFragment Pager => @<nav class="pager" aria-label="Pages des demandes">
-        @if (Filtered.Count > PageSize)
+    private void ChangePage(int next, IReadOnlyList<QuoteInbox.LocalQuote> shown)
+    {
+        page = Math.Clamp(next, 0, Math.Max(0, (shown.Count - 1) / PageSize));
+        focusAfterRender = shown.Skip(page * PageSize).FirstOrDefault() is { } first ? "#request-" + first.Data.Ref : "#requests-title";
+    }
+    private RenderFragment Pager(IReadOnlyList<QuoteInbox.LocalQuote> shown, int currentPage, bool announce) => @<nav class="pager" aria-label="Pages des demandes">
+        @if (shown.Count > PageSize)
         {
-            <button type="button" class="btn small" disabled="@(PageIndex == 0 || busy)" @onclick="() => page = PageIndex - 1">Précédent</button>
-            <span class="faint num">@(PageIndex * PageSize + 1)–@Math.Min(Filtered.Count, (PageIndex + 1) * PageSize) sur @Filtered.Count</span>
-            <button type="button" class="btn small" disabled="@((PageIndex + 1) * PageSize >= Filtered.Count || busy)" @onclick="() => page = PageIndex + 1">Suivant</button>
+            <button type="button" class="btn small" disabled="@(currentPage == 0 || busy)" @onclick="() => ChangePage(currentPage - 1, shown)">Précédent</button>
+            <span class="faint num" aria-live="@(announce ? "polite" : null)" aria-atomic="true">@(currentPage * PageSize + 1)–@Math.Min(shown.Count, (currentPage + 1) * PageSize) sur @shown.Count</span>
+            <button type="button" class="btn small" disabled="@((currentPage + 1) * PageSize >= shown.Count || busy)" @onclick="() => ChangePage(currentPage + 1, shown)">Suivant</button>
         }
     </nav>;
     private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new { status, action, actionDate, expires, deposit, reason, note, project, clientPath });
     private string MailSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { mailSubject, mailBody, replyId });
     private string OfferSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { offerLabel, paymentUrl, offerUntil });
-    private bool HasChanges => selected is not null && baseline.Length > 0 &&
-        (baseline != Snapshot() || mailBaseline != MailSnapshot() || offerBaseline != OfferSnapshot());
+    private bool HasFollowupChanges => selected is not null && baseline.Length > 0 && baseline != Snapshot();
+    private bool HasMailChanges => selected is not null && mailBaseline.Length > 0 && mailBaseline != MailSnapshot();
+    private bool HasOfferChanges => selected is not null && offerBaseline.Length > 0 && offerBaseline != OfferSnapshot();
+    private bool HasChanges => HasFollowupChanges || HasMailChanges || HasOfferChanges;
+    private string UnsavedItems => string.Join(", ", new[] { HasFollowupChanges ? "le suivi" : null, HasMailChanges ? "le brouillon d’e-mail" : null, HasOfferChanges ? "la préparation du lien d’accord" : null }.OfType<string>());
     private Task<bool> CanLeave() => !HasChanges ? Task.FromResult(true) : Dialogs.Ask(new DialogRequest(
-        "Quitter la demande sans enregistrer ?", "Les modifications du suivi et le brouillon d’e-mail seront perdus. Restez sur la fiche pour les conserver.", "Abandonner les modifications", Destructive: true) { Cancel = "Rester sur la fiche" });
-    private async Task Back() { if (!busy && await CanLeave()) { selected = null; feedback = saveError = null; } }
+        "Quitter la demande sans enregistrer ?", $"Éléments non enregistrés : {UnsavedItems}. Restez sur la fiche pour les conserver.", "Abandonner les modifications", Destructive: true) { Cancel = "Rester sur la fiche" });
+    private async Task Back()
+    {
+        if (busy || !await CanLeave()) return;
+        var reference = selected;
+        selected = null;
+        feedback = saveError = null;
+        var index = Filtered.FindIndex(x => x.Data.Ref == reference);
+        if (index >= 0) page = index / PageSize;
+        focusAfterRender = index >= 0 ? "#request-" + reference : "#requests-title";
+    }
     private async Task Reload(QuoteInbox.LocalQuote item) { if (!busy && await CanLeave()) Select(item); }
     private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
     { if (busy || !await CanLeave()) context.PreventNavigation(); }
@@ -337,7 +382,7 @@
     private void Changed() => _ = InvokeAsync(() =>
     {
         if (!busy && !HasChanges && selected is not null && inbox!.Current.Items.TryGetValue(selected, out var item) && item.Data.StageVersion != version)
-            Select(item);
+            Select(item, focus: false);
         StateHasChanged();
     });
     public void Dispose() { if (inbox is not null) inbox.Changed -= Changed; }
@@ -367,7 +412,7 @@
         var preserveDraft = HasChanges;
         await inbox!.SyncAsync();
         if (!preserveDraft && selected is not null && inbox.Current.Items.TryGetValue(selected, out var item) && item.Data.StageVersion != version)
-            Select(item);
+            Select(item, focus: false);
     });
 
     private Task Configure(bool save) => Run(async () =>
@@ -381,8 +426,16 @@
         await inbox.SyncAsync();
     });
 
-    private void Select(QuoteInbox.LocalQuote item)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (focusAfterRender is not { } target) return;
+        focusAfterRender = null;
+        await JS.InvokeVoidAsync("ms3d.focus", target);
+    }
+
+    private void Select(QuoteInbox.LocalQuote item, bool focus = true)
+    {
+        if (focus) focusAfterRender = "#demande-heading";
         var data = item.Data;
         saveError = feedback = saveField = null;
         selected = data.Ref;
@@ -477,15 +530,30 @@
         await inbox.EditAsync(data.Ref, note, update, Day(expires), Day(deposit), item.ProjectPath, conversion);
         await inbox.SyncAsync();
         if (!inbox.Current.Items.TryGetValue(data.Ref, out var saved)) return;
+        if (saved.Conflict is not null)
+        {
+            failed = true;
+            feedback = saved.Conflict + " Vos saisies sont conservées pour comparaison avant de recharger la fiche.";
+            return;
+        }
         var draft = (mailSubject, mailBody, replyId, compose, offerLabel, paymentUrl, offerUntil, offerLink);
         var draftBaselines = (mailBaseline, offerBaseline);
-        Select(saved);
+        Select(saved, focus: false);
         (mailSubject, mailBody, replyId, compose, offerLabel, paymentUrl, offerUntil, offerLink) = draft;
         (mailBaseline, offerBaseline) = draftBaselines;
         feedback = "Suivi enregistré.";
         if (saved.Pending is not null)
             feedback = "Changement enregistré. Il sera transmis à la prochaine connexion.";
     });
+    private Task SaveNote() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(note)) return;
+        var item = inbox!.Current.Items[selected!];
+        await inbox.EditAsync(item.Data.Ref, note, null, item.Expires, item.Deposit, item.ProjectPath, item.ToConvert);
+        note = "";
+        feedback = "Note enregistrée dans le journal de ce PC.";
+    });
+
     private string reportMonth = DateTime.Today.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
 
     private (int Total, int Won, string Success, string Delay, string[] Losses) BuildReport()
@@ -497,10 +565,11 @@
         var cohort = Items.Where(x => x.Data.Status != "spam" && LocalDate(x.Data.CreatedAt) >= from && LocalDate(x.Data.CreatedAt) < until).ToArray();
         int won = cohort.Count(x => x.Data.Status == "gagne");
         var lost = cohort.Where(x => x.Data.Status == "perdu").ToArray();
-        var delays = cohort.Select(x => inbox!.Current.Mail.Where(mail => mail.Ref == x.Data.Ref &&
-                (mail.State is "sent" or "sent_pending_copy") && mail.At.ToUnixTimeSeconds() >= x.Data.CreatedAt)
-            .Select(mail => (mail.At.ToUnixTimeSeconds() - x.Data.CreatedAt) / 3600d).DefaultIfEmpty(-1).Min())
-            .Where(x => x >= 0).ToArray();
+        var createdByRef = cohort.ToDictionary(x => x.Data.Ref, x => x.Data.CreatedAt);
+        var delays = inbox!.Current.Mail.Where(mail => mail.Ref is not null &&
+                (mail.State is "sent" or "sent_pending_copy") && createdByRef.TryGetValue(mail.Ref, out var created) && mail.At.ToUnixTimeSeconds() >= created)
+            .GroupBy(mail => mail.Ref!)
+            .Select(group => group.Min(mail => (mail.At.ToUnixTimeSeconds() - createdByRef[group.Key]) / 3600d)).ToArray();
         return (cohort.Length, won, won + lost.Length == 0 ? "—" : $"{won / (double)(won + lost.Length):P0}",
             delays.Length == 0 ? "—" : $"{delays.Average():0.#} h",
             lost.GroupBy(x => x.Data.LostReason).OrderByDescending(x => x.Count())
@@ -522,7 +591,7 @@
         replyId = parent?.Id;
         mailSubject = parent is null ? "Votre demande MS3DPRINT" :
             parent.Subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? parent.Subject : "Re: " + parent.Subject;
-        var template = parent is not null ? "" : quote.Status switch
+        var template = parent is not null ? "" : status switch
         {
             "infos_demandees" => "Pouvez-vous me préciser les dimensions, l’usage et la quantité souhaitée ?",
             "devis_envoye" => "Avez-vous pu consulter le devis ? Je reste disponible si vous avez des questions.",
