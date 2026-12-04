@@ -53,7 +53,10 @@ public sealed class GuidedWorkspaceMigrationUiTests
         {
             await session.Dispatch(async () =>
             {
-                var window = new MainWindow(new HttpClient(handler), new RemoteWorkspaceCache(Path.Combine(temporary, "cache.json")), mode); window.Show();
+                var window = new MainWindow(new HttpClient(handler), new RemoteWorkspaceCache(Path.Combine(temporary, "cache.json")), mode);
+                // The normal entry point pauses mobile writes before preparing the migration.
+                typeof(MainWindow).GetField("_migrationOpen", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, true);
+                window.Show();
                 var type = typeof(MainWindow).GetNestedType("GuidedMigrationPanel", BindingFlags.NonPublic)!;
                 var dialog = (DialogWindow)Activator.CreateInstance(type, [pc, (Func<bool>)(() => true), new HttpClient(handler), Path.Combine(temporary, "private"),
                     rememberedSession ? new RemoteDeviceSession("https://ms3dforge.fr/", "owner", "remembered", DateTimeOffset.UtcNow.AddDays(10)) : null])!;
@@ -63,7 +66,9 @@ public sealed class GuidedWorkspaceMigrationUiTests
                     await Task.Yield(); Dispatcher.UIThread.RunJobs();
                     if (!rememberedSession) { Find<TextBox>(window, "MigrationAccount").Text = "owner"; Find<TextBox>(window, "MigrationPassword").Text = "fake password"; }
                     await Next(dialog);
-                    Assert.Equal(rememberedSession ? 0 : 1, handler.Logins); Assert.Equal(1, handler.ChoiceSaves); Assert.Equal(0, handler.Applies);
+                    Assert.Equal(rememberedSession ? 0 : 1, handler.Logins);
+                    Assert.True(handler.ChoiceSaves == 1, $"Choix non préparés ({handler.ChoiceSaves}). État : {Find<TextBlock>(window, "MigrationStatus").Text}. Détail : {string.Join(" | ", window.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text))}");
+                    Assert.Equal(0, handler.Applies);
                     Assert.Equal("Confirmer la synchronisation", Find<Button>(window, "MigrationNext").Content);
                     var body = (Control)type.GetField("_body", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(dialog)!;
                     Assert.Empty(body.GetLogicalDescendants().OfType<CheckBox>());

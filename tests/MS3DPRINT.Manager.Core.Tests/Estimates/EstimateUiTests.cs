@@ -597,8 +597,10 @@ public sealed partial class EstimateUiTests : IDisposable
             ((TextBox)typeof(CreateClientWindow).GetField("_lastName", flags)!.GetValue(clientDialog)!).Text = "Atelier";
             DialogAction(owner, "Créer le client");
             var clients = new MS3DPRINT.Manager.Desktop.Dashboard.WorkspaceClientReader();
-            await WaitForWrite(() => clients.Load(_root).Count > 0, "création du client");
+            await WaitForWrite(() => clients.Load(_root).Any(c => c.Profile is not null && !string.IsNullOrWhiteSpace(c.ClientCode)), "création complète de la fiche client");
             var client = Assert.Single(clients.Load(_root));
+            Assert.NotNull(client.Profile);
+            Assert.False(string.IsNullOrWhiteSpace(client.ClientCode));
             Invoke(owner, "CreateProjectForClient_Click", new Button { Tag = client }, new RoutedEventArgs());
             var projectDialog = await WaitForDialog<CreateProjectWindow>(owner);
             ((TextBox)typeof(CreateProjectWindow).GetField("_name", flags)!.GetValue(projectDialog)!).Text = "Support de démonstration";

@@ -72,7 +72,7 @@ public sealed partial class EstimateUiTests
             var day=DateTime.Today.AddDays(3);
             await Task.Delay(280);CaptureDraftUi(owner,"project-calendar-date-picker");
             calendar.SelectedDate=day;DialogAction(owner,"Enregistrer l’échéance");
-            for(var i=0;i<100 && store.LoadAll().Single().DueDate!=DateOnly.FromDateTime(day);i++)await Task.Delay(20);
+            await WaitForWrite(() => !Field<bool>(owner, "_projectDeadlineBusy"), "enregistrement de l’échéance");
             Assert.Equal(DateOnly.FromDateTime(day),store.LoadAll().Single().DueDate);
             await Task.Delay(80);Dispatcher.UIThread.RunJobs();owner.UpdateLayout();
             Action("Vue à venir des échéances").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -89,7 +89,7 @@ public sealed partial class EstimateUiTests
             body=owner.FindControl<Border>("SidePanelBody")!;
             calendar=body.GetVisualDescendants().OfType<Calendar>().Single();
             calendar.SelectedDate=day.AddDays(4);DialogAction(owner,"Enregistrer l’échéance");
-            for(var i=0;i<100 && store.LoadAll().Single().DueDate!=DateOnly.FromDateTime(day.AddDays(4));i++)await Task.Delay(20);
+            await WaitForWrite(() => !Field<bool>(owner, "_projectDeadlineBusy"), "déplacement de l’échéance");
             Assert.Equal(DateOnly.FromDateTime(day.AddDays(4)),store.LoadAll().Single().DueDate);
             await Task.Delay(80);Dispatcher.UIThread.RunJobs();owner.UpdateLayout();
             Action("Retirer l’échéance : Pièce vélo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -97,7 +97,7 @@ public sealed partial class EstimateUiTests
             Assert.NotNull(store.LoadAll().Single().DueDate);
             Action("Retirer l’échéance : Pièce vélo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitForDialog<ConfirmRemovalWindow>(owner);DialogAction(owner,"Confirmer le retrait");
-            for(var i=0;i<100 && store.LoadAll().Single().DueDate is not null;i++)await Task.Delay(20);
+            await WaitForWrite(() => !Field<bool>(owner, "_projectDeadlineBusy") && store.LoadAll().Single().DueDate is null, "retrait de l’échéance");
             Assert.Null(store.LoadAll().Single().DueDate);
             Assert.Equal("Faire valider",Assert.Single(store.LoadAll().Single().Tasks!).Title);
             Assert.Equal(ProjectStatus.Quote,store.LoadAll().Single().Status);

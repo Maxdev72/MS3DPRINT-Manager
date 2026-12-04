@@ -57,11 +57,12 @@ public sealed partial class EstimateUiTests
             void Archive() => list.GetVisualDescendants().OfType<Button>().Single(b=>b.Content as string=="Archiver la fiche").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Archive();await WaitForDialog<ConfirmRemovalWindow>(owner);DialogAction(owner,"Annuler");Assert.False(store.LoadReadable().Single().IsArchived);
             Archive();await WaitForDialog<ConfirmRemovalWindow>(owner);DialogAction(owner,"Confirmer le retrait");
-            for(var i=0;i<100 && !store.LoadReadable().Single().IsArchived;i++)await Task.Delay(20);
+            await WaitForWrite(() => !Field<bool>(owner, "_expenseMutationBusy") && store.LoadReadable().Single().IsArchived, "archivage et rechargement de la fiche");
             Assert.True(store.LoadReadable().Single().IsArchived);
-            await Task.Delay(100);owner.FindControl<CheckBox>("ExpenseArchivedBox")!.IsChecked=true;Dispatcher.UIThread.RunJobs();owner.UpdateLayout();
+            owner.FindControl<CheckBox>("ExpenseArchivedBox")!.IsChecked=true;Dispatcher.UIThread.RunJobs();owner.UpdateLayout();
+            await WaitForWrite(() => list.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Restaurer la fiche"), "affichage de la fiche archivée");
             list.GetVisualDescendants().OfType<Button>().Single(b=>b.Content as string=="Restaurer la fiche").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for(var i=0;i<100 && store.LoadReadable().Single().IsArchived;i++)await Task.Delay(20);
+            await WaitForWrite(() => !Field<bool>(owner, "_expenseMutationBusy") && !store.LoadReadable().Single().IsArchived, "restauration et rechargement de la fiche");
             Assert.False(store.LoadReadable().Single().IsArchived);
         }
         finally{CloseInvoiceTestPanel(owner);owner.Close();}
