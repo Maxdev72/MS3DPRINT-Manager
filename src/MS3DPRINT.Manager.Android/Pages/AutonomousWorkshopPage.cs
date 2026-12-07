@@ -25,7 +25,7 @@ public sealed class AutonomousWorkshopPage : UserControl
     private readonly Func<string, byte[], Task> _openDocument;
     private readonly ContentControl _content = new();
     private readonly StackPanel _status = new() { Spacing = 6 };
-    private readonly StackPanel _results = new() { Spacing = 8 };
+    private readonly StackPanel _results = new() { Spacing = 8, Margin = new Thickness(0, 0, 0, 88) }; // room for the + button over the last row
     private readonly TextBox _search = WorkshopControls.Identify(UiKit.Input(new TextBox()), "WorkshopSearch", "Rechercher dans l’atelier");
     private readonly ScrollViewer _browse;
     private readonly Grid _browseHost;
