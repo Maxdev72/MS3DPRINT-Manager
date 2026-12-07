@@ -14,7 +14,6 @@
 @inject Notifications Notifications
 @inject NavigationManager Nav
 @inject MobilePublisher Mobile
-@inject ServerWorkspace Server
 @using MS3DPRINT.Manager.Core.Mobile
 
 @*
@@ -92,18 +91,6 @@
                     </div>
                 </section>
             }
-            @if (Show("online"))
-            {
-                <section class="card">
-                    @CardHead("refresh", "Accès serveur · clients, projets et tâches", "Clients, projets et tâches actualisés automatiquement toutes les 10 secondes après connexion. Dernière copie consultable hors connexion. L’atelier local reste indépendant.")
-                    <p class="muted">@(Server.IsServer ? "Atelier en ligne · " + Server.Status : "Atelier local indépendant · aucune synchronisation serveur")</p>
-                    <div class="row-actions wrap">
-                        <button class="btn" @onclick="SwitchMode">@(Server.IsServer ? "Revenir à l’atelier local" : "Ouvrir l’atelier distant MS3DForge")</button>
-                        @if (!Server.IsServer) { <button class="btn" @onclick="() => migrating = true">Synchroniser cet atelier</button> }
-                    </div>
-                </section>
-            }
-
             @if (Show("template"))
             {
                 <section class="card">
@@ -205,10 +192,6 @@
     </div>
 </div>
 
-@if (migrating)
-{
-    <MigrationWizard Root="@root" Saved="SavedSession()" OnDone="Migrated" />
-}
 @if (editingCompany)
 {
     <CompanyForm Current="company" OnDone="CompanyDone" />
@@ -255,7 +238,6 @@
         ["company"] = ("entreprise", "Mon entreprise entreprise entrepreneur SIRET adresse e-mail téléphone livre des recettes registre des achats"),
         ["workshop"] = ("tarifs", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
         ["mobile"] = ("connexions", "Application mobile téléphone dossier d’échange publier saisies photos"),
-        ["online"] = ("connexions", "Accès serveur MS3DForge atelier en ligne distant connexion Atelier en ligne serveur MS3DForge synchroniser application mobile téléphone"),
         ["template"] = ("projets", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
         ["workspace"] = ("storage", "Espace de travail dossier ouvrir vérifier l’arborescence changer"),
         ["backup"] = ("storage", "Sauvegarde et restauration copie ZIP documents restaurer"),
@@ -428,42 +410,6 @@
         try { await Task.Run(write); Notifications.Notify(done); return true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
         { Notifications.Notify(e.Message, error: true); return false; }
-    }
-
-    // ───── Online workshop ─────
-
-    private bool migrating;
-
-    private static MS3DPRINT.Manager.Core.Remote.RemoteDeviceSession? SavedSession()
-    {
-        try { return ServerWorkspace.SessionStoreFactory?.Invoke().Load(); }
-        catch (Exception e) when (e is InvalidDataException or IOException or System.ComponentModel.Win32Exception) { return null; }
-    }
-
-    /// <summary>Once the online workshop holds this one, the application starts again on it with the account just used.</summary>
-    private void Migrated(MS3DPRINT.Manager.Core.Remote.RemoteDeviceSession? session)
-    {
-        migrating = false;
-        if (session is null) return;
-        try
-        {
-            ServerWorkspace.SessionStoreFactory?.Invoke().Save(session);
-            Server.SaveMode(true);
-            Desktop.Restart();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Notifications.Notify("Atelier synchronisé, mais l’ouverture du serveur a échoué : " + e.Message, error: true); }
-    }
-
-    /// <summary>The PC data stay where they are; the application starts again on the chosen workshop.</summary>
-    private async Task SwitchMode()
-    {
-        var toServer = !Server.IsServer;
-        if (toServer && WorkspaceStartupMode.HasLocalBusinessData(root) && !await Dialogs.Ask(new DialogRequest("Conserver les données de ce PC",
-            "Les clients, projets, tâches et fichiers du PC peuvent être plus récents que le serveur. Ouvrir le serveur ne transfère ni ne synchronise les fichiers du PC : ils restent sur cet ordinateur, et vous pourrez revenir à l’atelier local.",
-            "Ouvrir le serveur indépendant") { Cancel = "Rester sur ce PC" })) return;
-        try { Server.SaveMode(toServer); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Notifications.Notify("Choix du mode non enregistré : " + e.Message, error: true); return; }
-        Desktop.Restart();
     }
 
     // ───── Phone ─────

@@ -15,7 +15,7 @@ public sealed class ServerWorkspace : IDisposable
     public static Func<IRemoteSessionStore>? SessionStoreFactory { get; set; }
 
     private static readonly string Directory_ = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "MS3DPRINT Manager");
-    private readonly string _modePath = Path.Combine(Directory_, "workspace-mode.txt");
+    private readonly string _modePath;
 #pragma warning disable CA1416 // the pages run in a desktop WebView, never in a browser
     private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(20) };
 #pragma warning restore CA1416
@@ -25,20 +25,25 @@ public sealed class ServerWorkspace : IDisposable
     private string? _syncRoot;
     private int _busy;
 
-    public ServerWorkspace(Notifications notifications)
+    public ServerWorkspace(Notifications notifications, string? modeFile = null)
     {
         _notifications = notifications;
-        string? explicitMode = null;
-        var unreadable = false;
-        try { if (File.Exists(_modePath)) explicitMode = File.ReadAllText(_modePath).Trim(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unreadable = true; }
-        var location = new WorkspaceLocation();
-        var root = location.Resolve();
-        var explicitLocal = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MS3DPRINT_WORKSPACE"));
-        IsServer = !unreadable && !WorkspaceStartupMode.UseLocal(root, explicitMode, explicitLocal, !Directory.Exists(root) && !location.NeedsSetup);
+        _modePath = modeFile ?? Path.Combine(Directory_, "workspace-mode.txt");
+        // The PC no longer opens the online workshop: a saved "server" choice goes back to local, once, and is logged.
+        // Only this flag changes; the workshop, the offline intents and the server's data are never touched.
+        try
+        {
+            if (File.Exists(_modePath) && File.ReadAllText(_modePath).Trim() == "server")
+            {
+                AtomicFile.WriteAllText(_modePath, "local");
+                ErrorLog.Write(new InvalidOperationException("Mode serveur abandonné : le PC démarre sur l’atelier local (" + new WorkspaceLocation().Resolve() + ")."));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ErrorLog.Write(e); }
     }
 
-    public bool IsServer { get; }
+    /// <summary>Always false: the PC only opens the local workshop (kept for the pages that still read it).</summary>
+    public bool IsServer => false;
     public RemoteWorkspaceConnection? Connection { get; private set; }
     public string? LastError { get; private set; }
     public bool Busy => _busy != 0;
