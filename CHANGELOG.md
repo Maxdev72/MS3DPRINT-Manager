@@ -1,6 +1,11 @@
 # Journal des modifications
 
-## Version 1.5.20 — 7 décembre 2026
+## Version 1.5.21 — 7 décembre 2026
+
+- Publication de la 1.5.20, dont la vérification automatique avait échoué : les tests d’écrans attendent désormais la fin réelle des actions au lieu d’un délai fixe.
+- Compagnon Android 1.6.1 : la saisie manuelle WebDAV est rangée derrière « Connexion avancée » ; l’assistant par le navigateur reste la voie normale.
+
+## Version 1.5.20 — 7 décembre 2026 (non publiée)
 
 - Première publication qui regroupe les versions locales 1.5.16 à 1.5.19 ci-dessous.
 - Achats et Recettes mis de côté : la comptabilité se fait dans Indy. Le menu, le bouton « Encaissement » et les indicateurs d’encaissement de l’accueil, le bilan financier de la fiche projet, les seuils d’activité et la notification des saisies du téléphone sont retirés. Les pages, le code et les données restent en place.

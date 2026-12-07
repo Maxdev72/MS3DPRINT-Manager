@@ -30,6 +30,7 @@ public sealed class NextcloudConnectionPage : UserControl
     private readonly Func<HttpMessageHandler?> _network;
     private readonly TextBox _server = Ui.Ui.Input(new TextBox { Name = "WorkshopWizardServer", PlaceholderText = "cloud.exemple.fr" });
     private readonly StackPanel _wizard = new() { Spacing = 10 };
+    private readonly StackPanel _advanced = new() { Spacing = 14, IsVisible = false };
     private CancellationTokenSource? _wizardOperation;
     private (Uri Server, NextcloudCredentials Account)? _account;
     private string _folder = "";
@@ -51,6 +52,17 @@ public sealed class NextcloudConnectionPage : UserControl
         _forget.Click += (_, _) => _confirm("Déconnecter cet atelier ?",
             "L’accès mémorisé sera retiré. Les copies hors ligne et changements en attente sont conservés dans le stockage privé du téléphone. Reconnectez le même atelier pour les retrouver.", async () => await DisconnectAsync());
         var open = Ui.Ui.Secondary("Ouvrir mon atelier", Glyph.Projects); open.Click += (_, _) => openWorkshop();
+        // The manual WebDAV form is a fallback for when the browser approval cannot be used.
+        _advanced.Children.Add(Ui.Ui.Field("Adresse du dossier atelier (WebDAV)", _url,
+            "Dans Nextcloud, ouvrez Fichiers → Paramètres pour retrouver l’adresse WebDAV. Ajoutez le chemin du dossier racine de votre atelier, pas « Echanges mobile »."));
+        _advanced.Children.Add(Ui.Ui.Field("Identifiant", _user));
+        _advanced.Children.Add(Ui.Ui.Field("Mot de passe d’application", _password,
+            "À créer dans Nextcloud → Paramètres personnels → Sécurité. L’accès est chiffré sur ce téléphone. Laissez vide pour conserver le mot de passe d’une connexion inchangée."));
+        _advanced.Children.Add(_save);
+        var advancedToggle = Ui.Ui.Quiet("Connexion avancée (adresse WebDAV)", Glyph.Settings);
+        advancedToggle.Name = "WorkshopAdvancedToggle";
+        AutomationProperties.SetName(advancedToggle, "Connexion avancée");
+        advancedToggle.Click += (_, _) => _advanced.IsVisible = !_advanced.IsVisible;
         var body = new StackPanel
         {
             Spacing = 14, Margin = new Thickness(16, 12, 16, 28),
@@ -61,13 +73,9 @@ public sealed class NextcloudConnectionPage : UserControl
                 _notice,
                 Ui.Ui.Section("Assistant de connexion"),
                 _wizard,
-                Ui.Ui.Section("Saisie manuelle"),
-                Ui.Ui.Field("Adresse du dossier atelier (WebDAV)", _url,
-                    "Dans Nextcloud, ouvrez Fichiers → Paramètres pour retrouver l’adresse WebDAV. Ajoutez le chemin du dossier racine de votre atelier, pas « Echanges mobile »."),
-                Ui.Ui.Field("Identifiant", _user),
-                Ui.Ui.Field("Mot de passe d’application", _password,
-                    "À créer dans Nextcloud → Paramètres personnels → Sécurité. L’accès est chiffré sur ce téléphone. Laissez vide pour conserver le mot de passe d’une connexion inchangée."),
-                _save, open, _forget,
+                advancedToggle,
+                _advanced,
+                open, _forget,
                 Ui.Ui.Muted("Les changements sont enregistrés d’abord sur le téléphone, puis dans Nextcloud. À sa prochaine ouverture, le PC les reprend ou signale un conflit en conservant votre proposition. Les autres rubriques gardent leur fonctionnement actuel.", 13)
             }
         };

@@ -227,7 +227,7 @@ public sealed class AutonomousWorkshopUiTests
 
     private static async Task WaitFor(Func<bool> condition)
     {
-        for (var attempt = 0; attempt < 25 && !condition(); attempt++)
+        for (var attempt = 0; attempt < 500 && !condition(); attempt++)
             await System.Threading.Tasks.Task.Delay(10);
         Assert.True(condition());
     }

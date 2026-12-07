@@ -30,7 +30,7 @@ public sealed class AndroidTaskEditorTests
             {
                 editor.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "MobileTaskTitle").Text = "Ma proposition";
                 editor.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MobileTaskSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(20);
+                for (var i = 0; i < 500 && submitted is null; i++) await Task.Delay(10);
                 Assert.NotNull(submitted);
                 Assert.Equal(version, submitted.ExpectedVersion);
                 Assert.False(closed);
@@ -82,7 +82,7 @@ public sealed class AndroidTaskEditorTests
                 editor.GetVisualDescendants().OfType<TextBox>().Single(b => b.PlaceholderText == "Nouvelle sous-tâche").Text = "Emballer";
                 Assert.True(editor.HasChanges);
                 editor.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MobileTaskSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(20);
+                for (var i = 0; i < 500 && submitted is null; i++) await Task.Delay(10);
                 Assert.Equal("Emballer", Assert.Single(submitted!.Steps!).Title);
             }
             finally { window.Close(); }
@@ -108,7 +108,7 @@ public sealed class AndroidTaskEditorTests
             {
                 Assert.True(string.IsNullOrEmpty(editor.GetVisualDescendants().OfType<TextBox>().Single(b => b.AcceptsReturn).Text));
                 editor.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MobileTaskSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(20);
+                for (var i = 0; i < 500 && submitted is null; i++) await Task.Delay(10);
                 Assert.Null(submitted!.Notes);
                 Assert.Empty(submitted.Steps!);
             }

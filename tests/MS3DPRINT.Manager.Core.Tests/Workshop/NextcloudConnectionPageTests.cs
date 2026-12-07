@@ -55,10 +55,10 @@ public sealed class NextcloudConnectionPageTests
                 var boxes = page.GetVisualDescendants().OfType<TextBox>().ToDictionary(b => b.Name!);
                 boxes["WorkshopDavUser"].Text = "other"; boxes["WorkshopDavPassword"].Text = "new-password";
                 page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "WorkshopDavConnect").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(20);
-                Assert.Equal(0, calls); Assert.NotNull(confirm);
+                await WaitFor(() => confirm is not null);
+                Assert.Equal(0, calls);
                 Assert.Equal("other", boxes["WorkshopDavUser"].Text);
-                confirm!(); await Task.Delay(20);
+                confirm!(); await WaitFor(() => calls == 1);
                 Assert.Equal(1, calls);
             }
             finally { window.Close(); }
@@ -87,8 +87,7 @@ public sealed class NextcloudConnectionPageTests
                 Assert.Equal(0, calls);
                 boxes["WorkshopDavUrl"].Text = "https://example.invalid/Atelier/";
                 save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(20);
-                Assert.Equal(1, calls);
+                await WaitFor(() => calls == 1 && page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("Connexion impossible") == true));
                 Assert.Equal("secret", boxes["WorkshopDavPassword"].Text);
                 Assert.True(page.HasChanges);
                 Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("Connexion impossible") == true);
@@ -129,13 +128,35 @@ public sealed class NextcloudConnectionPageTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task Manual_webdav_form_stays_hidden_until_advanced_connection_is_opened()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));
+        await session.Dispatch(() =>
+        {
+            var page = new NextcloudConnectionPage(() => null, () => null, _ => Task.CompletedTask,
+                () => Task.CompletedTask, () => { }, (_, _, confirm) => confirm());
+            var window = new Window { Content = page }; window.Show();
+            try
+            {
+                TextBox Url() => page.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "WorkshopDavUrl");
+                Assert.False(Url().IsEffectivelyVisible);
+                Assert.True(page.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "WorkshopWizardServer").IsEffectivelyVisible);
+                Click(page, "WorkshopAdvancedToggle");
+                Assert.True(Url().IsEffectivelyVisible);
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static bool Has(Control page, string name) => page.GetVisualDescendants().OfType<Button>().Any(b => b.Name == name);
     private static void Click(Control page, string name) =>
         page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static async Task WaitFor(Func<bool> condition)
     {
-        for (var attempt = 0; attempt < 200 && !condition(); attempt++) await Task.Delay(10);
+        for (var attempt = 0; attempt < 500 && !condition(); attempt++) await Task.Delay(10);
         Assert.True(condition());
     }
 
