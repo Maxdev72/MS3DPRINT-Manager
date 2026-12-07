@@ -15,7 +15,8 @@ public sealed class MainView : UserControl
 {
     private readonly AppServices _app = AppServices.Current;
     private readonly string[] _titles = ["Saisir", "Projets", "Activité", "Envois", "Réglages", "Serveur", "Atelier", "Plus", "Surveillance", "Mon atelier", "Connexion Nextcloud"];
-    private readonly int[] _navPages = [0, 1, 6, 2, 7];
+    // Saisir (achats/recettes) et Activité mis de côté le 7 décembre 2026 : la comptabilité se fait dans Indy.
+    private readonly int[] _navPages = [1, 6, 7];
     private readonly MS3DPRINT.Manager.Native.RemoteWorkspaceView _remote = new();
     private readonly Control[] _pages;
     private readonly EntryPage _entry = new();
@@ -40,14 +41,15 @@ public sealed class MainView : UserControl
     public MainView()
     {
         Background = Pal.Canvas;
-        _projects = new ProjectsPage(OpenEntryFor);
+        _projects = new ProjectsPage();
         _outbox = new OutboxPage(Confirm);
         _workshop = new WorkshopPage(() => _app.Snapshot, () => _app.TaskChanges, _app.QueueTaskChangeAsync, Confirm, () => Go(8));
         _monitoring = new MonitoringPage(() => _app.Snapshot, () => _app.SnapshotProblem, _app.RefreshSnapshotAsync);
-        _atelier = new AutonomousWorkshopPage(() => _app.Workshop, () => Go(10), Confirm, WorkshopDocumentOpener.OpenAsync);
+        _atelier = new AutonomousWorkshopPage(() => _app.Workshop, () => Go(10), Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync);
         _connection = new NextcloudConnectionPage(() => _app.WorkshopConnection,
             () => _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
-            _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Go(9), Confirm, () => _app.Workshop?.PendingCount ?? 0);
+            _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Go(9), Confirm, () => _app.Workshop?.PendingCount ?? 0,
+            OpenBrowserAsync);
         _atelier.SectionChanged += () => { if (_current == 9) PaintNavigation(); };
         _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); });
         _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(_monitoring.Refresh);
@@ -64,7 +66,7 @@ public sealed class MainView : UserControl
         Grid.SetColumn(titleBlock, 1); Grid.SetColumn(_refresh, 2);
 
         var nav = new Grid { Background = Pal.Sidebar };
-        string[] icons = [Glyph.Plus, Glyph.Projects, Glyph.Check, Glyph.Activity, Glyph.Settings];
+        string[] icons = [Glyph.Projects, Glyph.Check, Glyph.Settings];
         for (var i = 0; i < _navPages.Length; i++)
         {
             nav.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
@@ -89,7 +91,7 @@ public sealed class MainView : UserControl
         var shell = new Grid { Children = { root, _overlay } };
         Content = shell;
         _app.Changed += UpdateChrome;
-        Go(0);
+        Go(1);
         Loaded += async (_, _) =>
         {
             if (TopLevel.GetTopLevel(this)?.StorageProvider is { } storage) await _app.InitializeAsync(storage);
@@ -110,7 +112,8 @@ public sealed class MainView : UserControl
         if (_current == 6 && _workshop.CanGoBack) { _workshop.GoBack(); return true; }
         if (_current == 9 && _atelier.CanGoBack) { _atelier.RequestBack(); return true; }
         if (_current == 10) { _connection.RequestLeave(() => GoCore(_app.Workshop is not null ? 9 : 7)); return true; }
-        if (_current != 0) { Go(0); return true; }
+        var home = _app.Workshop?.State is not null ? 9 : 1;
+        if (_current != home) { Go(home); return true; }
         return false;
     }
 
@@ -126,6 +129,18 @@ public sealed class MainView : UserControl
             if (failure is not null) _entry.ShowProblem(failure);
             else if (shared is { } file) _entry.Receive(file.Bytes, file.Name);
         });
+    }
+
+    private static Task OpenBrowserAsync(Uri address)
+    {
+        var activity = MainActivity.Instance ?? throw new IOException("Le navigateur ne peut pas être ouvert.");
+        try
+        {
+            using var intent = new Android.Content.Intent(Android.Content.Intent.ActionView, Android.Net.Uri.Parse(address.AbsoluteUri));
+            activity.StartActivity(intent);
+        }
+        catch (Java.Lang.Exception exception) { throw new IOException("Aucun navigateur n’est disponible sur ce téléphone.", exception); }
+        return Task.CompletedTask;
     }
 
     public void PhotoRecovered()
@@ -208,12 +223,6 @@ public sealed class MainView : UserControl
         body.Children.Add(Ui.Ui.Muted("L’atelier serveur utilise ses propres données. Il ne modifie pas les projets de votre dossier Nextcloud."));
         body.Children.Add(server);
         return new ScrollViewer { Content = body };
-    }
-
-    private void OpenEntryFor(bool revenue, SnapshotProject project)
-    {
-        _entry.Prefill(revenue, project);
-        Go(0);
     }
 
     private async Task RefreshAsync()

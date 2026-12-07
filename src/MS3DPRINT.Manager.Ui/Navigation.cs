@@ -24,9 +24,8 @@ public static class Navigation
             new("Rendu produit", "rendu", "cube"),
             new("Estimations", "estimations", "calc"),
         ],
+        // Recettes et Achats mis de côté le 7 décembre 2026 : la comptabilité se fait dans Indy. Pages et données conservées.
         [
-            new("Recettes", "recettes", "trend"),
-            new("Achats", "achats", "cart"),
             new("Documents", "documents", "file"),
         ],
     ];

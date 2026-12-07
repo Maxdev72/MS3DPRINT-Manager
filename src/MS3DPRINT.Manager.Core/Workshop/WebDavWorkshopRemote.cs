@@ -28,7 +28,8 @@ public sealed class WebDavWorkshopRemote : IWorkshopRemote, IDisposable
         Identity = WorkshopCodec.Digest(Encoding.UTF8.GetBytes(_root.AbsoluteUri + "\n" + username));
         if (handler is HttpClientHandler clientHandler) clientHandler.AllowAutoRedirect = false;
         if (handler is SocketsHttpHandler socketsHandler) socketsHandler.AllowAutoRedirect = false;
-        _http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        // A 32 Mio photo or document sent over a slow mobile uplink needs more than the default 100 s.
+        _http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromMinutes(10) };
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(username + ":" + appPassword)));
     }
@@ -152,15 +153,17 @@ public sealed class WebDavWorkshopRemote : IWorkshopRemote, IDisposable
 
     public async Task CreateAsync(string relativePath, byte[] content, CancellationToken cancellationToken = default)
     {
-        if (await TryCreateAsync(relativePath, content, cancellationToken).ConfigureAwait(false)) return;
+        if (await TryCreateAsync(relativePath, content, cancellationToken, WorkshopCodec.SyncLimit).ConfigureAwait(false)) return;
         var existing = await ReadAsync(relativePath, content.Length, cancellationToken).ConfigureAwait(false);
         if (existing == null || !existing.Content.AsSpan().SequenceEqual(content))
             throw new IOException("Ce nom de fichier immuable contient déjà un autre changement.");
     }
 
-    internal async Task<bool> TryCreateAsync(string relativePath, byte[] content, CancellationToken cancellationToken)
+    internal async Task<bool> TryCreateAsync(string relativePath, byte[] content, CancellationToken cancellationToken,
+        int limit = WorkshopCodec.MetadataLimit)
     {
-        if (content.Length > WorkshopCodec.MetadataLimit) throw new InvalidDataException("Le changement dépasse 256 Kio.");
+        if (content.Length > limit) throw new InvalidDataException(limit == WorkshopCodec.MetadataLimit
+            ? "Le changement dépasse 256 Kio." : "Le fichier dépasse 32 Mio.");
         using var request = new HttpRequestMessage(HttpMethod.Put, Address(relativePath));
         request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         request.Content = new ByteArrayContent(content);

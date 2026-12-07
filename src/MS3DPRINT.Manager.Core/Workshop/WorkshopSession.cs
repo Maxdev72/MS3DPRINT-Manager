@@ -25,6 +25,8 @@ public sealed class WorkshopSession : IWorkshopSession
     public string? Problem { get; private set; }
     public bool IsBusy => Volatile.Read(ref _busy) != 0;
     public int PendingCount { get; private set; }
+    public IReadOnlyList<WorkshopUpload> Uploads { get; private set; } = [];
+    private readonly Dictionary<Guid, string> _uploadProblems = [];
     public event Action? Changed;
 
     private sealed record Snapshot(Guid Id, ClientProfile[] Clients, ProjectProfile[] Projects, WorkTask[] Tasks,
@@ -51,6 +53,7 @@ public sealed class WorkshopSession : IWorkshopSession
         var id = Guid.Parse(File.ReadAllText(ActivePath));
         var snapshot = ReadCache(id) ?? throw new InvalidDataException("La copie privée de l’atelier manque.");
         Install(snapshot, ReadQueue(id));
+        LoadUploads(id);
     }
 
     private Snapshot? ReadCache(Guid id)
@@ -243,6 +246,7 @@ public sealed class WorkshopSession : IWorkshopSession
             _tips = tips;
             PendingCount = local.Keys.Count(key => !verified.ContainsKey(key));
             Problem = null;
+            await SendUploads(id, snapshot, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) when (IsDataFailure(ex)) { Problem = Describe(ex); }
@@ -389,6 +393,126 @@ public sealed class WorkshopSession : IWorkshopSession
         finally { _gate.Release(); }
     }
 
+    // No gate: a long upload in RefreshAsync must not block adding photos. Files are new and uniquely named.
+    public Task AddProjectFileAsync(Guid projectId, string folder, string fileName, byte[] content, CancellationToken cancellationToken = default)
+    {
+        if (content.Length is 0 or > WorkshopCodec.SyncLimit) throw new InvalidDataException("Le fichier doit être non vide et ne pas dépasser 32 Mio.");
+        var name = SafeFileName(fileName);
+        CheckDocumentPath(folder + "/" + name, false);
+        var id = VisibleWorkspace();
+        if (State!.Projects.All(project => project.Id != projectId)) throw new InvalidOperationException("Ce projet n’existe plus dans l’atelier.");
+        cancellationToken.ThrowIfCancellationRequested();
+        var upload = new WorkshopUpload(Guid.NewGuid(), projectId, folder, name, content.Length, WorkshopCodec.Digest(content), DateTimeOffset.UtcNow);
+        // Content first: a description without its content is never listed.
+        WriteAtomic(UploadPath(id, upload.Id, ".bin"), content, false);
+        WriteAtomic(UploadPath(id, upload.Id, ".json"), JsonSerializer.SerializeToUtf8Bytes(upload), false);
+        LoadUploads(id);
+        Changed?.Invoke();
+        return Task.CompletedTask;
+    }
+
+    private string UploadPath(Guid workspace, Guid upload, string extension) =>
+        Path.Combine(WorkspaceDirectory(workspace), "uploads", upload.ToString("N") + extension);
+
+    private void LoadUploads(Guid id)
+    {
+        var directory = Path.Combine(WorkspaceDirectory(id), "uploads");
+        var uploads = new List<WorkshopUpload>();
+        if (Directory.Exists(directory))
+            foreach (var file in Directory.EnumerateFiles(directory, "*.json"))
+            {
+                var upload = JsonSerializer.Deserialize<WorkshopUpload>(File.ReadAllBytes(file));
+                if (upload is null || Path.GetFileName(file) != upload.Id.ToString("N") + ".json")
+                    throw new InvalidDataException("La description d’un fichier en attente est invalide.");
+                uploads.Add(upload);
+            }
+        lock (_uploadProblems)
+            Uploads = uploads.OrderBy(upload => upload.CreatedAt)
+                .Select(upload => upload with { Problem = _uploadProblems.GetValueOrDefault(upload.Id) }).ToArray();
+    }
+
+    private async Task SendUploads(Guid id, Snapshot snapshot, CancellationToken token)
+    {
+        LoadUploads(id);
+        foreach (var upload in Uploads)
+        {
+            string? problem = null;
+            try
+            {
+                // Only the PC creates project folders: a file for a phone-made project waits for the PC fiche.
+                if (ProjectFolder(snapshot, upload.ProjectId) is not { } project)
+                    problem = "En attente du dossier du projet : il sera créé à la prochaine ouverture du PC.";
+                else
+                {
+                    var folder = project + "/" + upload.Folder;
+                    CheckDocumentPath(folder + "/" + upload.FileName, false);
+                    var content = File.ReadAllBytes(UploadPath(id, upload.Id, ".bin"));
+                    if (content.Length != upload.Length || WorkshopCodec.Digest(content) != upload.ContentHash)
+                        throw new InvalidDataException("La copie du fichier sur le téléphone est abîmée.");
+                    await VerifyIdentity(id, token).ConfigureAwait(false);
+                    await _remote.EnsureDirectoryAsync(folder, token).ConfigureAwait(false);
+                    await Place(folder, upload, content, token).ConfigureAwait(false);
+                    File.Delete(UploadPath(id, upload.Id, ".json"));
+                    File.Delete(UploadPath(id, upload.Id, ".bin"));
+                }
+            }
+            // The fiches are already synchronized: an interrupted file only waits for the next synchronization.
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { problem = "Envoi interrompu : il reprendra à la prochaine synchronisation."; }
+            catch (Exception ex) when (IsDataFailure(ex)) { problem = Describe(ex); }
+            lock (_uploadProblems)
+            {
+                if (problem is null) _uploadProblems.Remove(upload.Id);
+                else _uploadProblems[upload.Id] = problem;
+            }
+            if (token.IsCancellationRequested) break;
+        }
+        LoadUploads(id);
+    }
+
+    private static string? ProjectFolder(Snapshot snapshot, Guid projectId)
+    {
+        if (snapshot.Projects.FirstOrDefault(project => project.Id == projectId) is not { } project) return null;
+        if (project.RelativePath is { } path) return path.Replace('\\', '/');
+        if (snapshot.Clients.FirstOrDefault(client => client.Id == project.ClientId) is not { } client) return null;
+        return (client.RelativePath?.Replace('\\', '/') ?? "01_CLIENTS/" + client.FolderName) + "/" + project.FolderName;
+    }
+
+    /// <summary>Never overwrites: an identical file (an earlier attempt whose answer was lost) counts as sent, another one gets « nom (2) ».</summary>
+    private async Task Place(string folder, WorkshopUpload upload, byte[] content, CancellationToken token)
+    {
+        var existing = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in await _remote.ListAsync(folder, token).ConfigureAwait(false))
+            existing.TryAdd(ChildName(folder, entry.Path), entry.IsDirectory ? -1 : entry.Length);
+        var stem = Path.GetFileNameWithoutExtension(upload.FileName);
+        var extension = Path.GetExtension(upload.FileName);
+        for (var copy = 1; copy <= 100; copy++)
+        {
+            var path = folder + "/" + (copy == 1 ? upload.FileName : $"{stem} ({copy}){extension}");
+            if (existing.TryGetValue(NameOf(path), out var length))
+            {
+                if (length == content.Length && await _remote.ReadAsync(path, content.Length, token).ConfigureAwait(false) is { } file
+                    && WorkshopCodec.Digest(file.Content) == upload.ContentHash) return;
+                continue;
+            }
+            await _remote.CreateAsync(path, content, token).ConfigureAwait(false);
+            return;
+        }
+        throw new IOException("Trop de fichiers portent déjà ce nom dans le dossier du projet.");
+    }
+
+    private static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    internal static string SafeFileName(string name)
+    {
+        var clean = new string(Path.GetFileName(name.Replace('\\', '/')).Select(c => char.IsControl(c) || "/\\:*?\"<>|".Contains(c) ? '_' : c).ToArray())
+            .Trim().TrimEnd('.').Trim();
+        var extension = Path.GetExtension(clean);
+        if (extension.Length > 16) extension = "";
+        var stem = clean[..^extension.Length].TrimEnd('.', ' ');
+        if (stem.Length > 120) stem = stem[..120].TrimEnd('.', ' ');
+        return (stem.Length == 0 || stem.StartsWith('.') ? "fichier" + stem : stem) + extension;
+    }
+
     private Guid VisibleWorkspace() => State?.WorkspaceId ?? throw new InvalidOperationException("Chargez d’abord l’atelier.");
 
     private void RequireVisibleWorkspace(Guid expected)
@@ -418,6 +542,8 @@ public sealed class WorkshopSession : IWorkshopSession
     private static string Describe(Exception ex) => ex switch
     {
         HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden } => "Nextcloud a refusé l’accès. Vérifiez le compte et le mot de passe d’application.",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.Conflict } => "Le dossier du projet est introuvable sur Nextcloud. Le fichier reste sur le téléphone.",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.RequestEntityTooLarge or System.Net.HttpStatusCode.InsufficientStorage } => "Nextcloud refuse ce fichier : espace ou taille insuffisants. Le fichier reste sur le téléphone.",
         HttpRequestException or OperationCanceledException => "Connexion Nextcloud indisponible. La copie privée et les changements sont conservés.",
         JsonException or System.Xml.XmlException => "Un fichier Nextcloud est illisible. La dernière copie valide est conservée.",
         _ => ex.Message

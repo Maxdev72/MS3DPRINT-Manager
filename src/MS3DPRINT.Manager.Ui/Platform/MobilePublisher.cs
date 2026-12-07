@@ -15,7 +15,7 @@ public sealed class MobilePublisher(Notifications notifications, MS3DPRINT.Manag
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(3), MinimumGap = TimeSpan.FromSeconds(20);
     private Timer? _timer;
-    private int _publishing, _pendingSeen;
+    private int _publishing;
 
     public DateTimeOffset PublishedAt { get; private set; } = DateTimeOffset.MinValue;
     public string? Error { get; private set; }
@@ -72,10 +72,6 @@ public sealed class MobilePublisher(Notifications notifications, MS3DPRINT.Manag
             PublishedAt = DateTimeOffset.Now; Error = workshopError ?? taskProcessor.Errors.FirstOrDefault() ?? requestsError ?? monitoringError;
             if (taskResults.Count > 0)
                 notifications.Notify($"Téléphone : {taskResults.Count(r => r.Status == "Applied")} modification(s) de tâche appliquée(s), {taskResults.Count(r => r.Status != "Applied")} à vérifier sur le téléphone.");
-            var pending = snapshot.Activity.PendingFromPhone;
-            if (pending > Interlocked.Exchange(ref _pendingSeen, pending))
-                notifications.Notify(pending == 1 ? "1 saisie du téléphone à importer (pages Achats et Recettes, bouton « Téléphone »)."
-                    : $"{pending} saisies du téléphone à importer (pages Achats et Recettes, bouton « Téléphone »).");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
         { Error = exception.Message; }

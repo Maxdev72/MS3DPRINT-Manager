@@ -44,14 +44,20 @@ public sealed class AutonomousWorkshopPage : UserControl
     private string? _documentError;
     private CancellationTokenSource? _documentOperation;
     private string? _openingDocument;
+    private readonly Func<bool, Task<IReadOnlyList<(string Name, byte[] Content)>>> _pickFiles;
+    private Guid? _detailsProject;
+    private (Guid Project, string Text, BannerKind Kind)? _fileMessage;
+    private bool _addingFiles;
 
+    /// <param name="pickFiles">true: one photo from the camera; false: files chosen by the user.</param>
     public AutonomousWorkshopPage(Func<IWorkshopSession?> session, Action openSettings, Action<string, string, Action> confirm,
-        Func<string, byte[], Task> openDocument)
+        Func<string, byte[], Task> openDocument, Func<bool, Task<IReadOnlyList<(string Name, byte[] Content)>>> pickFiles)
     {
         _session = session;
         _openSettings = openSettings;
         _confirm = confirm;
         _openDocument = openDocument;
+        _pickFiles = pickFiles;
         _sync = WorkshopControls.Identify(UiKit.Quiet("Synchroniser", Glyph.Refresh), "WorkshopSynchronize");
         _sync.Click += async (_, _) => await SynchronizeAsync();
 
@@ -133,6 +139,8 @@ public sealed class AutonomousWorkshopPage : UserControl
     {
         _back = null;
         _hasDraft = _saving = null;
+        _detailsProject = null;
+        _fileMessage = null;
         _content.Content = _browse;
         _browse.ScrollToHome();
         if (loadDocuments) Refresh();
@@ -143,6 +151,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         _back = back;
         _hasDraft = hasDraft;
         _saving = saving;
+        _detailsProject = null;
         _content.Content = page;
     }
 
@@ -175,6 +184,8 @@ public sealed class AutonomousWorkshopPage : UserControl
         if (_localMessage is not null) _status.Children.Add(UiKit.Banner(_localMessage, BannerKind.Success));
         var pending = session.PendingCount;
         _status.Children.Add(UiKit.Muted(pending == 1 ? "1 modification en attente d’envoi" : $"{pending} modifications en attente d’envoi"));
+        if (session.Uploads.Count is var files and > 0)
+            _status.Children.Add(UiKit.Muted(files == 1 ? "1 fichier en attente d’envoi" : $"{files} fichiers en attente d’envoi"));
         if (session.State is { } state)
             _status.Children.Add(UiKit.Muted($"Dernière synchronisation Nextcloud le {state.RefreshedAt.ToLocalTime():dd/MM/yyyy à HH:mm}"));
         if ((_refreshError ?? session.Problem) is { } problem)
@@ -277,9 +288,59 @@ public sealed class AutonomousWorkshopPage : UserControl
         ActionButton("Modifier le client", Glyph.Edit, "WorkshopEditClient", () => EditClient(client, null, () => ShowClient(client))),
         BackToBrowse, ClientDetails(client));
 
-    private void ShowProject(ProjectProfile project) => ShowDetails(project.ProjectName,
-        ActionButton("Modifier le projet", Glyph.Edit, "WorkshopEditProject", () => EditProject(project, null, () => ShowProject(project))),
-        BackToBrowse, ProjectDetails(project));
+    private void ShowProject(ProjectProfile project)
+    {
+        ShowDetails(project.ProjectName,
+            ActionButton("Modifier le projet", Glyph.Edit, "WorkshopEditProject", () => EditProject(project, null, () => ShowProject(project))),
+            BackToBrowse, ProjectFiles(project, ProjectDetails(project)));
+        _detailsProject = project.Id;
+    }
+
+    private StackPanel ProjectFiles(ProjectProfile project, StackPanel details)
+    {
+        details.Children.Add(UiKit.Section("Photos et fichiers"));
+        if (_fileMessage is { } message && message.Project == project.Id) details.Children.Add(UiKit.Banner(message.Text, message.Kind));
+        var photo = ActionButton("Photographier", Glyph.Camera, "WorkshopProjectPhoto", () => _ = AddFilesAsync(project, camera: true));
+        var files = ActionButton("Ajouter des fichiers", Glyph.Plus, "WorkshopProjectFiles", () => _ = AddFilesAsync(project, camera: false));
+        photo.IsEnabled = files.IsEnabled = !_addingFiles;
+        details.Children.Add(photo);
+        details.Children.Add(files);
+        details.Children.Add(UiKit.Muted("Photos dans " + ProjectLocator.PhotosFolderName + ", autres fichiers dans " + ClientFilesFolder + "."));
+        foreach (var upload in (_session()?.Uploads ?? []).Where(upload => upload.ProjectId == project.Id))
+            details.Children.Add(UiKit.Muted(upload.FileName + " · " + (upload.Problem ?? "en attente de synchronisation")));
+        return details;
+    }
+
+    private const string ClientFilesFolder = "02_FICHIERS_CLIENT";
+
+    private async Task AddFilesAsync(ProjectProfile project, bool camera)
+    {
+        if (_addingFiles || ObservedSession() is not { } session) return;
+        _addingFiles = true;
+        _fileMessage = null;
+        try
+        {
+            var files = await _pickFiles(camera);
+            if (files.Count == 0) return;
+            foreach (var (name, content) in files)
+                await session.AddProjectFileAsync(project.Id, IsImage(name) ? ProjectLocator.PhotosFolderName : ClientFilesFolder, name, content);
+            _fileMessage = (project.Id, files.Count == 1 ? "Fichier enregistré sur le téléphone." : $"{files.Count} fichiers enregistrés sur le téléphone.", BannerKind.Success);
+        }
+        catch (Exception exception) when (WorkshopControls.IsExpectedFailure(exception))
+        {
+            _fileMessage = (project.Id, "Ajout impossible. " + exception.Message, BannerKind.Error);
+        }
+        finally
+        {
+            _addingFiles = false;
+            if (_detailsProject == project.Id) ShowProject(project);
+        }
+        await SynchronizeAsync();
+        if (_detailsProject == project.Id) ShowProject(project);
+    }
+
+    private static bool IsImage(string name) =>
+        Path.GetExtension(name).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp" or ".heic" or ".heif";
 
     private void ShowTask(WorkTask task) => ShowDetails(task.Title,
         ActionButton("Modifier la tâche", Glyph.Edit, "WorkshopEditTask", () => EditTask(task, null, () => ShowTask(task))),
@@ -296,7 +357,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         ("Adresse", client.Address),
         ("Notes", client.Notes));
 
-    private Control ProjectDetails(ProjectProfile project) => Details(
+    private StackPanel ProjectDetails(ProjectProfile project) => Details(
         ("Référence", project.Reference),
         ("Client", ClientName(project.ClientId) ?? project.ClientCode),
         ("Statut", WorkshopProjectEditor.StatusLabel(project.Status)),

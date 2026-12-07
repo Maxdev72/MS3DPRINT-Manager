@@ -170,6 +170,21 @@ public sealed class AutonomousWorkshopUiTests
         await WaitFor(() => HasText(page, "Papiers") && !HasText(page, "Bon.pdf"));
     });
 
+    [Fact]
+    public Task Project_photo_and_file_go_to_their_project_folders_and_show_as_waiting() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Projets");
+        Click(page, "WorkshopProjectRow");
+        Click(page, "WorkshopProjectPhoto");
+        await WaitFor(() => HasText(page, "photo.jpg"));
+        Assert.Equal((session.Project.Id, "06_PHOTOS_RENDUS", "photo.jpg"), (session.Added!.Value.Project, session.Added.Value.Folder, session.Added.Value.Name));
+        Click(page, "WorkshopProjectFiles");
+        await WaitFor(() => HasText(page, "devis.pdf"));
+        Assert.Equal("02_FICHIERS_CLIENT", session.Added!.Value.Folder);
+        page.GoBack();
+        Assert.True(HasText(page, "2 fichiers en attente"));
+    });
+
     private static async Task WithPage(Func<AutonomousWorkshopPage, FakeSession, Confirmation, Task> test)
     {
         await using var headless = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));
@@ -183,7 +198,9 @@ public sealed class AutonomousWorkshopUiTests
                     session.OpenedDocument = path;
                     session.OpenedBytes = bytes;
                     return System.Threading.Tasks.Task.CompletedTask;
-                });
+                },
+                camera => System.Threading.Tasks.Task.FromResult<IReadOnlyList<(string, byte[])>>(
+                    camera ? [("photo.jpg", new byte[] { 7 })] : [("devis.pdf", new byte[] { 8 })]));
             var window = new Window { Content = page };
             window.Show();
             try { await test(page, session, confirmation); }
@@ -294,6 +311,16 @@ public sealed class AutonomousWorkshopUiTests
                 "Papiers" => [new("Papiers/Bon.pdf", false, 2, null)],
                 _ => []
             });
+
+        public IReadOnlyList<WorkshopUpload> Uploads { get; set; } = [];
+        public (Guid Project, string Folder, string Name, byte[] Content)? Added { get; private set; }
+
+        public Task AddProjectFileAsync(Guid projectId, string folder, string fileName, byte[] content, CancellationToken cancellationToken = default)
+        {
+            Added = (projectId, folder, fileName, content);
+            Uploads = [.. Uploads, new(Guid.NewGuid(), projectId, folder, fileName, content.Length, "", DateTimeOffset.UtcNow)];
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
 
         public Task<byte[]> ReadDocumentAsync(string relativePath, CancellationToken cancellationToken = default) =>
             DocumentError is { } error

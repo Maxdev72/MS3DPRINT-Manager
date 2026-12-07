@@ -1,0 +1,61 @@
+using System.Net;
+using System.Text;
+using MS3DPRINT.Manager.Core.Workshop;
+
+namespace MS3DPRINT.Manager.Core.Tests.Workshop;
+
+public sealed class NextcloudLoginFlowTests
+{
+    [Theory]
+    [InlineData("cloud.exemple.fr", "https://cloud.exemple.fr/")]
+    [InlineData(" https://exemple.fr/nextcloud/index.php/apps/files/?dir=/ ", "https://exemple.fr/nextcloud/")]
+    [InlineData("https://exemple.fr:8443/remote.php/dav/files/lea/Atelier", "https://exemple.fr:8443/")]
+    public void Server_address_is_reduced_to_the_nextcloud_base(string input, string expected) =>
+        Assert.Equal(expected, NextcloudLoginFlow.NormalizeServer(input).AbsoluteUri);
+
+    [Theory]
+    [InlineData("http://cloud.exemple.fr")]
+    [InlineData("https://lea:secret@cloud.exemple.fr")]
+    [InlineData("")]
+    public void Unsafe_or_empty_addresses_are_refused(string input) =>
+        Assert.Throws<ArgumentException>(() => NextcloudLoginFlow.NormalizeServer(input));
+
+    [Fact]
+    public async Task Browser_approval_returns_login_app_password_and_webdav_account_folder()
+    {
+        var polls = 0;
+        using var flow = new NextcloudLoginFlow(new Handler(request => (request.Method.Method, request.RequestUri!.AbsoluteUri) switch
+        {
+            ("POST", "https://cloud.test/nc/index.php/login/v2") => Json("""{"poll":{"token":"t","endpoint":"https://cloud.test/nc/login/v2/poll"},"login":"https://cloud.test/nc/login/v2/flow/x"}"""),
+            ("POST", "https://cloud.test/nc/login/v2/poll") => ++polls < 2 ? new(HttpStatusCode.NotFound)
+                : Json("""{"server":"https://cloud.test/nc","loginName":"lea@exemple.fr","appPassword":"app"}"""),
+            ("GET", "https://cloud.test/nc/ocs/v2.php/cloud/user?format=json") when request.Headers.Authorization is not null
+                => Json("""{"ocs":{"data":{"id":"lea martin"}}}"""),
+            _ => new(HttpStatusCode.InternalServerError)
+        }));
+        var server = NextcloudLoginFlow.NormalizeServer("cloud.test/nc");
+        var login = await flow.StartAsync(server);
+        Assert.Equal("https://cloud.test/nc/login/v2/flow/x", login.LoginPage.AbsoluteUri);
+        var credentials = await flow.WaitAsync(server, login, TimeSpan.Zero);
+        Assert.Equal(("lea@exemple.fr", "app", "lea martin"), (credentials.LoginName, credentials.AppPassword, credentials.UserId));
+        Assert.DoesNotContain("app", credentials.ToString());
+        Assert.Equal("https://cloud.test/nc/remote.php/dav/files/lea%20martin/", NextcloudLoginFlow.FilesRoot(server, credentials.UserId).AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task A_poll_address_on_another_server_is_refused()
+    {
+        using var flow = new NextcloudLoginFlow(new Handler(_ =>
+            Json("""{"poll":{"token":"t","endpoint":"https://evil.test/poll"},"login":"https://cloud.test/login/v2/flow/x"}""")));
+        await Assert.ThrowsAsync<InvalidDataException>(() => flow.StartAsync(NextcloudLoginFlow.NormalizeServer("cloud.test")));
+    }
+
+    private static HttpResponseMessage Json(string body) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(answer(request));
+    }
+}

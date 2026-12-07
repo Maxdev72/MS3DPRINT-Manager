@@ -1,6 +1,5 @@
 @page "/"
 @using MS3DPRINT.Manager.Core.Projects
-@using MS3DPRINT.Manager.Core.Revenues
 @using MS3DPRINT.Manager.Core.Storage
 @using MS3DPRINT.Manager.Core.Tasks
 @using MS3DPRINT.Manager.Desktop
@@ -18,7 +17,7 @@
 
 @*
     Home: what to do now and what runs in the workshop. One exact sentence and the quick actions, the printers (read only),
-    four counters that each lead to an action, the projects to resume with why, the tasks late or due today (ticked here),
+    two counters that each lead to an action, the projects to resume with why, the tasks late or due today (ticked here),
     and the recent files.
 *@
 <div class="page home">
@@ -29,7 +28,6 @@
         </div>
         <div class="row-actions wrap">
             <a class="btn" href="estimations"><Icon Name="calc" Size="15" />Nouvelle estimation</a>
-            <a class="btn" href="recettes?nouveau=1"><Icon Name="trend" Size="15" />Encaissement</a>
             <a class="btn primary" href="projets?nouveau=1"><Icon Name="plus" Size="15" />Nouveau projet</a>
         </div>
     </header>
@@ -71,8 +69,6 @@
         <section class="kpis" aria-label="À traiter">
             <a class="kpi" href="taches"><span class="muted">Tâches en retard</span><span class="kpi-value num @(lateTasks > 0 ? "warn" : "")">@lateTasks</span><span class="faint">@(todayTasks == 0 ? "rien de prévu aujourd’hui" : Plural(todayTasks, "autre prévue aujourd’hui", "autres prévues aujourd’hui"))</span></a>
             <a class="kpi" href="projets?statut=A_FAIRE"><span class="muted">Devis en attente</span><span class="kpi-value num">@dashboard.QuoteCount</span><span class="faint">projets à chiffrer ou relancer</span></a>
-            <a class="kpi" href="recettes?suivi=1"><span class="muted">Factures à encaisser</span><span class="kpi-value num">@(unpaid?.Count.ToString() ?? "…")</span><span class="faint">@(unpaid is null ? "lecture des factures…" : unpaid.Count == 0 ? "tout est encaissé" : "reste " + RevenueExporter.Money(unpaid.Sum(i => i.Remaining)))</span></a>
-            <a class="kpi" href="recettes"><span class="muted">Encaissé en @MonthName</span><span class="kpi-value num">@(month is { } m ? RevenueExporter.Money(m.Total) : "…")</span><span class="faint">@(month is { } n ? (n.Count == 0 ? "aucune recette ce mois-ci" : Plural(n.Count, "recette", "recettes")) : "")</span></a>
         </section>
 
         <div class="columns grow">
@@ -180,9 +176,6 @@
     private string? error, recentError;
     private IReadOnlyList<(RecentFile Entry, string Path, bool Available, bool Safe)> recent = [];
     private int recentShown = 4;
-    private IReadOnlyList<InvoiceReceivable>? unpaid;
-    private (decimal Total, int Count)? month;
-    private bool disposed;
 
     protected override async Task OnInitializedAsync()
     {
@@ -191,7 +184,6 @@
         Server.DataChanged += OnServerData;
         Monitor.Changed += OnMonitor;
         await LoadDashboard();
-        _ = LoadMoneyAsync();
     }
 
     private void OnServerData() => _ = InvokeAsync(async () => { await LoadDashboard(); StateHasChanged(); });
@@ -229,31 +221,6 @@
         lateTasks = open.Count(t => t.DueDate < today);
         todayTasks = dueTaskCount - lateTasks;
         dueTasks = open.OrderBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).Take(TasksShown).ToArray();
-    }
-
-    /// <summary>The month's takings come fast; unpaid invoices need every invoice PDF of the workshop read, so they follow.</summary>
-    private async Task LoadMoneyAsync()
-    {
-        try
-        {
-            month = await Task.Run(() =>
-            {
-                var lines = new RevenueJournal(root).Load(today.Year).Lines.Where(l => !l.IsCancelled && l.Entry.ReceivedOn.Month == today.Month).ToArray();
-                return (lines.Sum(l => l.Entry.Amount), lines.Length);
-            });
-            if (!disposed) await InvokeAsync(StateHasChanged);
-            unpaid = await Task.Run(() =>
-            {
-                var scan = InvoiceCatalog.Scan(root);
-                return InvoiceReceivables.Build(scan.Candidates, new RevenueJournal(root).LoadInvoiceLines()).Where(i => i.Remaining > 0).ToArray();
-            });
-        }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
-        {
-            unpaid ??= [];
-            Notifications.Notify("Recettes illisibles sur l’accueil : " + e.Message, error: true);
-        }
-        if (!disposed) await InvokeAsync(StateHasChanged);
     }
 
     private async Task Tick(WorkTask task, bool completed)
@@ -301,7 +268,6 @@
 
     public void Dispose()
     {
-        disposed = true;
         Opener.RecentChanged -= OnRecentChanged;
         Server.DataChanged -= OnServerData;
         Monitor.Changed -= OnMonitor;
@@ -321,7 +287,6 @@
         }
     }
 
-    private string MonthName => today.ToDateTime(TimeOnly.MinValue).ToString("MMMM", French);
     private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpper(text[0], French) + text[1..];
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
 

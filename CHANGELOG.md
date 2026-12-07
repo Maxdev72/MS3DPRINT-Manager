@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Version 1.5.20 — 7 décembre 2026
+
+- Première publication qui regroupe les versions locales 1.5.16 à 1.5.19 ci-dessous.
+- Achats et Recettes mis de côté : la comptabilité se fait dans Indy. Le menu, le bouton « Encaissement » et les indicateurs d’encaissement de l’accueil, le bilan financier de la fiche projet, les seuils d’activité et la notification des saisies du téléphone sont retirés. Les pages, le code et les données restent en place.
+- Compagnon Android 1.6 : photos et fichiers ajoutés aux projets depuis le téléphone, gardés hors ligne puis envoyés dans le dossier du projet sans jamais écraser un fichier ; assistant de connexion Nextcloud par le navigateur, sans adresse WebDAV ni mot de passe à recopier ; onglets Saisir et Activité retirés.
+
 ## Version 1.5.19 — 6 décembre 2026 (préparation locale)
 
 - Compagnon Android 1.5 : connexion directe HTTPS à l’atelier Nextcloud et accès autonome aux fiches clients, projets, tâches et documents existants, sans snapshot préparé par le PC.

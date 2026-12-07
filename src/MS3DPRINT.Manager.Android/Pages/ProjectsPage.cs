@@ -24,19 +24,17 @@ public sealed class ProjectsPage : UserControl
     ];
 
     private readonly AppServices _app = AppServices.Current;
-    private readonly Action<bool, SnapshotProject> _openEntry;
     private readonly TextBox _search = Ui.Ui.Input(new TextBox { PlaceholderText = "Rechercher un projet, un client, une référence" });
     private readonly StackPanel _list = new() { Spacing = 10 };
     private readonly TextBlock _count = Ui.Ui.Muted("");
-    private readonly Grid _tiles = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 8 };
+    private readonly Grid _tiles = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
     private readonly List<Button> _chips = [];
     private readonly ContentControl _host = new();
     private readonly Control _listView;
     private int _filter;
 
-    public ProjectsPage(Action<bool, SnapshotProject> openEntry)
+    public ProjectsPage()
     {
-        _openEntry = openEntry;
         var chipRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         for (var i = 0; i < Filters.Length; i++)
         {
@@ -80,8 +78,7 @@ public sealed class ProjectsPage : UserControl
         {
             var live = snapshot.Projects.Where(p => !p.Archived && p.Status != "Completed").ToList();
             var late = live.Count(p => p.DueDate is { } d && d < DateOnly.FromDateTime(DateTime.Today));
-            var left = snapshot.Projects.Where(p => !p.Archived && p.Quoted is { } q && q > p.Collected).Sum(p => p.Quoted!.Value - p.Collected);
-            Control[] tiles = [Look.Tile("projets actifs", live.Count.ToString(CultureInfo.InvariantCulture)), Look.Tile("en retard", late.ToString(CultureInfo.InvariantCulture), late > 0 ? Pal.Danger : Pal.Text), Look.Tile("à encaisser", RevenueExporter.Money(left), left > 0 ? Pal.Warning : Pal.Text)];
+            Control[] tiles = [Look.Tile("projets actifs", live.Count.ToString(CultureInfo.InvariantCulture)), Look.Tile("en retard", late.ToString(CultureInfo.InvariantCulture), late > 0 ? Pal.Danger : Pal.Text)];
             for (var i = 0; i < tiles.Length; i++) { Grid.SetColumn(tiles[i], i); _tiles.Children.Add(tiles[i]); }
         }
         if (snapshot is null)
@@ -119,11 +116,6 @@ public sealed class ProjectsPage : UserControl
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12, Children = { left, right } };
         Grid.SetColumn(right, 1);
         var body = new StackPanel { Spacing = 10, Children = { row } };
-        if (project.Quoted is { } quoted && quoted > 0)
-        {
-            body.Children.Add(new ProgressBar { Minimum = 0, Maximum = 1, Value = Math.Min(1, (double)(project.Collected / quoted)), Height = 6, Foreground = project.Collected >= quoted ? Pal.Success : Pal.Accent, Background = Pal.Raised });
-            body.Children.Add(new TextBlock { Text = $"{RevenueExporter.Money(project.Collected)} encaissés sur {RevenueExporter.Money(quoted)}", FontSize = 12, Foreground = Pal.Faint });
-        }
         var stripe = new Border { Width = 5, Background = project.Archived ? Pal.Neutral : fore, CornerRadius = new CornerRadius(14, 0, 0, 14) };
         var inner = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { stripe, new Border { Padding = new Thickness(14, 14, 16, 14), Child = body } } };
         Grid.SetColumn(inner.Children[1], 1);
@@ -144,20 +136,9 @@ public sealed class ProjectsPage : UserControl
         {
             Row("Client", project.ClientName),
             Row("Échéance", project.DueDate is { } d ? d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "Non définie"),
+            Row("Prix estimé (dernier devis)", project.Quoted is { } q ? RevenueExporter.Money(q) : "Pas de devis"),
             Row("Priorité", project.Priority switch { "High" => "Haute", "Medium" => "Moyenne", "Low" => "Basse", _ => "Aucune" })
         } }));
-        stack.Children.Add(Ui.Ui.Section("Bilan du projet"));
-        var balance = new StackPanel { Spacing = 0 };
-        balance.Children.Add(Row("Prix estimé (dernier devis)", project.Quoted is { } q ? RevenueExporter.Money(q) : "Pas de devis"));
-        balance.Children.Add(Row("Encaissé", RevenueExporter.Money(project.Collected)));
-        if (project.Quoted is { } quoted && quoted > project.Collected) balance.Children.Add(Row("Reste à encaisser", RevenueExporter.Money(quoted - project.Collected), Pal.Warning));
-        balance.Children.Add(Row("Achats liés", RevenueExporter.Money(project.Purchases)));
-        balance.Children.Add(Row("Encaissé − achats", RevenueExporter.Money(project.Collected - project.Purchases), project.Collected - project.Purchases < 0 ? Pal.Danger : Pal.Success));
-        stack.Children.Add(Ui.Ui.Card(balance));
-        stack.Children.Add(Ui.Ui.Muted("Cotisations, électricité et usure des machines ne sont pas déduites.", 12));
-        var revenue = Ui.Ui.Primary("Noter un encaissement", Glyph.Plus); revenue.Click += (_, _) => _openEntry(true, project);
-        var purchase = Ui.Ui.Secondary("Noter un achat pour ce projet", Glyph.Plus); purchase.Click += (_, _) => _openEntry(false, project);
-        stack.Children.Add(revenue); stack.Children.Add(purchase);
         return new ScrollViewer { Content = stack, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     }
 

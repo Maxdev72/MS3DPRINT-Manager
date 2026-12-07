@@ -14,11 +14,11 @@
 
 ### Connexion directe à Nextcloud
 
-Dans Plus → Connexion directe Nextcloud : adresse **HTTPS WebDAV du dossier racine de l’atelier**, identifiant et mot de passe d’application. Les accès sont chiffrés dans le stockage privé Android avec Keystore ; aucun secret dans l’atelier partagé. Le compte réel de l’utilisateur n’a pas été configuré par l’agent.
+Dans Plus → Connexion directe Nextcloud, un assistant (7 décembre 2026, `Core/Workshop/NextcloudLoginFlow.cs`) demande seulement l’adresse du Nextcloud, fait valider l’accès dans le navigateur (Login Flow v2 : Nextcloud crée le mot de passe d’application), retrouve l’identifiant de compte WebDAV, puis fait choisir le dossier de l’atelier (reconnu s’il contient `.ms3dprint-manager` ou `01_CLIENTS`). Non validé contre un vrai Nextcloud. La saisie manuelle reste disponible : adresse **HTTPS WebDAV du dossier racine de l’atelier**, identifiant et mot de passe d’application. Les accès sont chiffrés dans le stockage privé Android avec Keystore ; aucun secret dans l’atelier partagé. Le compte réel de l’utilisateur n’a pas été configuré par l’agent.
 
 Mon atelier autonome contient Clients, Projets, Tâches et Documents. Après connexion, les onglets Atelier/Projets pointent vers ces données. Création/modification clients et projets, tâches/sous-tâches et achèvement sont disponibles. Les chemins, UUID, codes et références des fiches existantes ne sont pas modifiables dans ce lot. Pas de suppression client/projet.
 
-Documents parcourt les fichiers existants de l’atelier et ouvre/télécharge une copie jusqu’à 32 Mio. Le cache sert hors ligne après téléchargement. **L’ajout de photos/fichiers aux projets n’est pas encore développé.** Les dossiers historiques sans fiche sont parcourables, sans création automatique de profils.
+Documents parcourt les fichiers existants de l’atelier et ouvre/télécharge une copie jusqu’à 32 Mio. Le cache sert hors ligne après téléchargement. Fiche projet → Photographier / Ajouter des fichiers (7 décembre 2026) : le fichier est d’abord gardé dans le stockage privé du téléphone (`uploads/`), puis envoyé à la synchronisation dans `06_PHOTOS_RENDUS` (images) ou `02_FICHIERS_CLIENT` (autres), 32 Mio maximum, sans jamais écraser (« nom (2) ») ; une copie identique déjà présente compte comme envoyée. Pour un projet créé sur le téléphone, le fichier attend que le PC ait créé le dossier et publié la fiche. Pas encore : retirer un fichier en attente, ajout depuis le menu Partager Android ou l’onglet Documents ; une photo récupérée après fermeture de l’application par Android part vers la saisie d’achat. Non validé sur émulateur ni téléphone. Les dossiers historiques sans fiche sont parcourables, sans création automatique de profils.
 
 ### Fonctions historiques conservées
 
@@ -85,7 +85,7 @@ Les scripts `tools/android/smoke.py`, `autonomous_smoke.py`, `monitoring_smoke.p
 
 1. Valider le lot actuel sur le téléphone et le compte Nextcloud réels, PC éteint, hors ligne puis synchronisation, conflits et reprise PC. Les identifiants doivent être saisis dans l’APK, pas transmis dans le chat.
 2. Ajouter photos/fichiers/documents aux projets depuis le téléphone, en traitant aussi les nouveaux dossiers et les reprises d’envoi.
-3. Rendre achats/recettes et registres autonomes, puis compléter demandes/calendrier.
+3. Compléter demandes/calendrier. **Achats et Recettes sont mis de côté (7 décembre 2026)** : la comptabilité se fait dans Indy. Menus, liens, indicateurs, seuils, bilan projet et saisie Android (onglets Saisir et Activité, partage Android) sont retirés ; les pages, le code et les données restent en place. Les scripts émulateur `smoke.py` et `monitoring_smoke.py` touchent encore ces onglets et sont à adapter.
 4. Ajouter surveillance/caméras directement sur le réseau atelier ou via VPN, sans publier les codes d’accès imprimante dans Nextcloud.
 5. Ensuite : filaments et estimation rapide ; production-signature/mises à jour/publication avant diffusion large.
 

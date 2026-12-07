@@ -99,6 +99,70 @@ public sealed class NextcloudConnectionPageTests
     }
 
     [Fact]
+    public async Task Wizard_logs_in_through_the_browser_and_connects_the_chosen_workshop_folder()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));
+        await session.Dispatch(async () =>
+        {
+            MS3DPRINT.Manager.Companion.Services.NextcloudConnection? connected = null;
+            Uri? browser = null;
+            var page = new NextcloudConnectionPage(() => connected, () => null, value => { connected = value; return Task.CompletedTask; },
+                () => Task.CompletedTask, () => { }, (_, _, confirm) => confirm(), null,
+                address => { browser = address; return Task.CompletedTask; }, () => new FakeNextcloud());
+            var window = new Window { Content = page }; window.Show();
+            try
+            {
+                page.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "WorkshopWizardServer").Text = "cloud.test";
+                Click(page, "WorkshopWizardStart");
+                await WaitFor(() => Has(page, "WorkshopWizardFolder-Atelier"));
+                Assert.Equal("https://cloud.test/login/v2/flow/x", browser!.AbsoluteUri);
+                Assert.False(Has(page, "WorkshopWizardFolder-.cache"));
+                Click(page, "WorkshopWizardFolder-Atelier");
+                await WaitFor(() => page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("Atelier MS3DPRINT reconnu") == true));
+                Click(page, "WorkshopWizardUse");
+                await WaitFor(() => connected is not null);
+                Assert.Equal(("https://cloud.test/remote.php/dav/files/lea/Atelier/", "lea@exemple.fr", "app"),
+                    (connected!.WorkshopUrl, connected.Username, connected.AppPassword));
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static bool Has(Control page, string name) => page.GetVisualDescendants().OfType<Button>().Any(b => b.Name == name);
+    private static void Click(Control page, string name) =>
+        page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static async Task WaitFor(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 200 && !condition(); attempt++) await Task.Delay(10);
+        Assert.True(condition());
+    }
+
+    private sealed class FakeNextcloud : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult((request.Method.Method, request.RequestUri!.AbsoluteUri) switch
+            {
+                ("POST", "https://cloud.test/index.php/login/v2") => Json("""{"poll":{"token":"t","endpoint":"https://cloud.test/login/v2/poll"},"login":"https://cloud.test/login/v2/flow/x"}"""),
+                ("POST", "https://cloud.test/login/v2/poll") => Json("""{"server":"https://cloud.test","loginName":"lea@exemple.fr","appPassword":"app"}"""),
+                ("GET", "https://cloud.test/ocs/v2.php/cloud/user?format=json") => Json("""{"ocs":{"data":{"id":"lea"}}}"""),
+                ("PROPFIND", "https://cloud.test/remote.php/dav/files/lea/") => Listing("/remote.php/dav/files/lea/", "Atelier", ".cache"),
+                ("PROPFIND", "https://cloud.test/remote.php/dav/files/lea/Atelier/") => Listing("/remote.php/dav/files/lea/Atelier/", ".ms3dprint-manager", "01_CLIENTS"),
+                _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+            });
+
+        private static HttpResponseMessage Json(string body) => new(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) };
+
+        private static HttpResponseMessage Listing(string folder, params string[] children)
+        {
+            static string Item(string href) => $"<d:response><d:href>{href}</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>";
+            var body = "<d:multistatus xmlns:d=\"DAV:\">" + Item(folder) + string.Concat(children.Select(child => Item(folder + child + "/"))) + "</d:multistatus>";
+            return new((System.Net.HttpStatusCode)207) { Content = new StringContent(body) };
+        }
+    }
+
+    [Fact]
     public async Task Leaving_typed_credentials_requires_confirmation()
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));

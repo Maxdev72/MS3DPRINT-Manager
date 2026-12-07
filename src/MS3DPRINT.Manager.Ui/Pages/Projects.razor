@@ -128,7 +128,6 @@
             }
 
             <ProjectClassification Root="@root" Project="sheet" />
-        <ProjectBalanceSection Root="@root" Reference="@sheet.Reference" />
         @if (linkedEstimates.Count > 0)
             {
                 <details class="section-fold">
@@ -318,10 +317,6 @@
                     break;
                 case Pop.Menu:
                     <div class="pop-list" role="menu">
-                        @if (Selected is not null)
-                        {
-                            <button class="pop-item" role="menuitem" @onclick="@(() => Run(() => Nav.NavigateTo("recettes?projet=" + Uri.EscapeDataString(p.Reference))))"><Icon Name="trend" Size="14" /><span>Enregistrer un encaissement</span></button>
-                        }
                         @if (Selected is null)
                         {
                             @foreach (var (s, label, _) in ProjectVisuals.Statuses.Where(x => x.Status != ProjectVisuals.StatusOf(p)))

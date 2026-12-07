@@ -258,6 +258,53 @@ public sealed class WorkshopAutonomyTests : IDisposable
         Assert.Equal(0, session.PendingCount);
     }
 
+    [Fact]
+    public async Task Project_files_survive_offline_restart_never_overwrite_and_wait_for_the_pc_folder()
+    {
+        var client = new ClientProfile(Guid.NewGuid(), ClientKind.Professional, "ACME", "ACME", "Acme", null, null,
+            null, null, new PrimaryContact(null, null, null, null, null), _now, _now, RelativePath: "CLIENTS/ACME");
+        var project = new ProjectProfile(Guid.NewGuid(), client.Id, "ACME", "ACME-2026-001", "ACME-2026-001_PLAN",
+            "Plan", ProjectStatus.Quote, _now, null, null, null, _now, "CLIENTS/ACME/ACME-2026-001_PLAN");
+        const string photos = "CLIENTS/ACME/ACME-2026-001_PLAN/06_PHOTOS_RENDUS/";
+        _remote.Files[$".ms3dprint-manager/clients/{client.Id}.json"] = JsonSerializer.SerializeToUtf8Bytes(client);
+        _remote.Files[$".ms3dprint-manager/projects/{project.Id}.json"] = JsonSerializer.SerializeToUtf8Bytes(project);
+        _remote.Files[photos + "photo.jpg"] = "PC"u8.ToArray();
+        var session = new WorkshopSession(_private, _remote);
+        await session.RefreshAsync();
+
+        _remote.Offline = true;
+        await session.AddProjectFileAsync(project.Id, "06_PHOTOS_RENDUS", "../dcim/photo.jpg", "Téléphone"u8.ToArray());
+        await session.RefreshAsync();
+        var restart = new WorkshopSession(_private, _remote);
+        Assert.Equal("photo.jpg", Assert.Single(restart.Uploads).FileName);
+        _remote.Offline = false;
+        await restart.RefreshAsync();
+        Assert.Empty(restart.Uploads);
+        Assert.Equal("PC"u8.ToArray(), _remote.Files[photos + "photo.jpg"]);
+        Assert.Equal("Téléphone"u8.ToArray(), _remote.Files[photos + "photo (2).jpg"]);
+
+        // An identical copy (a resend whose answer was lost) is recognized instead of duplicated.
+        await restart.AddProjectFileAsync(project.Id, "06_PHOTOS_RENDUS", "photo.jpg", "Téléphone"u8.ToArray());
+        await restart.RefreshAsync();
+        Assert.Empty(restart.Uploads);
+        Assert.Equal(2, _remote.Files.Keys.Count(key => key.StartsWith(photos, StringComparison.Ordinal)));
+
+        var fresh = project with { Id = Guid.NewGuid(), Reference = "ACME-2026-002", FolderName = "ACME-2026-002_PIECE",
+            ProjectName = "Pièce", RelativePath = "CLIENTS/ACME/ACME-2026-002_PIECE" };
+        await restart.SaveProjectAsync(fresh, null);
+        await restart.AddProjectFileAsync(fresh.Id, "02_FICHIERS_CLIENT", "plan.pdf", [1, 2, 3]);
+        await restart.RefreshAsync();
+        Assert.Contains("PC", Assert.Single(restart.Uploads).Problem);
+        Assert.DoesNotContain(_remote.Files.Keys, key => key.StartsWith(fresh.RelativePath, StringComparison.Ordinal));
+        _remote.Files[$".ms3dprint-manager/projects/{fresh.Id}.json"] = JsonSerializer.SerializeToUtf8Bytes(fresh);
+        await restart.RefreshAsync();
+        Assert.Empty(restart.Uploads);
+        Assert.Equal(new byte[] { 1, 2, 3 }, _remote.Files[fresh.RelativePath + "/02_FICHIERS_CLIENT/plan.pdf"]);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => restart.AddProjectFileAsync(project.Id, ".ms3dprint-manager", "a.json", [1]));
+        await Assert.ThrowsAnyAsync<Exception>(() => restart.AddProjectFileAsync(project.Id, "06_PHOTOS_RENDUS", "vide.jpg", []));
+    }
+
     private sealed class MemoryRemote : IWorkshopRemote
     {
         public string Identity => "test-account/workshop";

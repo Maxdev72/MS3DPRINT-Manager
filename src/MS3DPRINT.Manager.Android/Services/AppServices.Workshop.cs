@@ -95,7 +95,8 @@ public sealed partial class AppServices
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            // Long enough for a 32 Mio file on a slow uplink; each request is also bounded by the HTTP timeout.
+            timeout.CancelAfter(TimeSpan.FromMinutes(15));
             await session.RefreshAsync(timeout.Token);
             if (ReferenceEquals(session, Workshop)) WorkshopConnectionProblem = null;
         }
