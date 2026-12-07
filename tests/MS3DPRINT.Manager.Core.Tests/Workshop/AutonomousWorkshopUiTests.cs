@@ -71,7 +71,7 @@ public sealed class AutonomousWorkshopUiTests
     public Task New_project_gets_the_next_reference_without_changing_the_existing_project() => WithPage(async (page, session, _) =>
     {
         page.SelectSection("Projets");
-        Click(page, "WorkshopNewProject");
+        Click(page, "WorkshopAdd");
         Find<ComboBox>(page, "WorkshopProjectClient").SelectedIndex = 0;
         Find<TextBox>(page, "WorkshopProjectTitle").Text = "Pièce neuve";
         Click(page, "WorkshopSaveProject");
@@ -199,6 +199,26 @@ public sealed class AutonomousWorkshopUiTests
         string[] expected = ["En retard", "Aujourd’hui", "Sans échéance"];
         var titles = VisibleControls<TextBlock>(page).Select(block => block.Text!).Where(expected.Contains).ToArray();
         Assert.Equal(expected, titles);
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("Clients", "WorkshopClientCompany")]
+    [InlineData("Projets", "WorkshopProjectTitle")]
+    [InlineData("Tâches", "MobileTaskTitle")]
+    public Task Add_button_opens_the_form_of_the_current_section(string section, string field) => WithPage((page, _, _) =>
+    {
+        page.SelectSection(section);
+        Click(page, "WorkshopAdd");
+        Find<TextBox>(page, field);
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Add_button_is_hidden_in_documents() => WithPage((page, _, _) =>
+    {
+        page.SelectSection("Documents");
+        Assert.Empty(VisibleControls<Button>(page).Where(button => AutomationProperties.GetAutomationId(button) == "WorkshopAdd"));
         return System.Threading.Tasks.Task.CompletedTask;
     });
 

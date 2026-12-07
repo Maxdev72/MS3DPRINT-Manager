@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -27,6 +28,8 @@ public sealed class AutonomousWorkshopPage : UserControl
     private readonly StackPanel _results = new() { Spacing = 8 };
     private readonly TextBox _search = WorkshopControls.Identify(UiKit.Input(new TextBox()), "WorkshopSearch", "Rechercher dans l’atelier");
     private readonly ScrollViewer _browse;
+    private readonly Grid _browseHost;
+    private readonly Button _add;
     private readonly Action<int> _selectTab;
     private readonly Button _sync;
     private IWorkshopSession? _observedSession;
@@ -72,6 +75,17 @@ public sealed class AutonomousWorkshopPage : UserControl
         // The app's bottom bar selects the section; the segmented control only keeps the page's own state.
         tabs.View.IsVisible = false;
         _browse = Scroll(Panel(_status, tabs.View, _search, _results));
+        _add = new Button
+        {
+            Width = 56, Height = 56, MinWidth = 56, MinHeight = 56, Padding = new Thickness(0), CornerRadius = new CornerRadius(28),
+            Background = Pal.Accent, Content = Glyph.Icon(Glyph.Plus, 26, Pal.Canvas),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16)
+        };
+        WorkshopControls.Identify(_add, "WorkshopAdd");
+        _add.Click += (_, _) => AddItem();
+        _browseHost = new Grid { Children = { _browse, _add } };
         Content = _content;
         AttachedToVisualTree += (_, _) => { _attached = true; Refresh(); };
         DetachedFromVisualTree += (_, _) => { _attached = false; ResetDocuments(); };
@@ -132,7 +146,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         }
         RenderStatus(session);
         RenderResults();
-        if (_attached && IsEffectivelyVisible && _content.Content == _browse && _section == 3 && session?.State is not null
+        if (_attached && IsEffectivelyVisible && _content.Content == _browseHost && _section == 3 && session?.State is not null
             && _documents is null && _documentError is null && _documentOperation is null)
             OpenFolder(_documentPath);
     }
@@ -143,7 +157,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         _hasDraft = _saving = null;
         _detailsProject = null;
         _fileMessage = null;
-        _content.Content = _browse;
+        _content.Content = _browseHost;
         _browse.ScrollToHome();
         if (loadDocuments) Refresh();
     }
@@ -221,6 +235,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         _search.IsVisible = session?.State is not null;
         _search.PlaceholderText = "Rechercher · " + Sections[_section];
         _results.Children.Clear();
+        _add.IsVisible = session?.State is not null && _section != 3;
         if (session is null) return;
         if (session.State is not { } state)
         {
@@ -244,9 +259,25 @@ public sealed class AutonomousWorkshopPage : UserControl
             _results.Children.Add(query.Length > 0 ? UiKit.Muted("Aucun résultat pour cette recherche.") : UiKit.Muted("Aucune fiche dans cette section."));
     }
 
+    private void SetAdd(string name, bool enabled)
+    {
+        AutomationProperties.SetName(_add, name);
+        _add.IsEnabled = enabled;
+    }
+
+    private void AddItem()
+    {
+        switch (_section)
+        {
+            case 0: EditClient(null, null, BackToBrowse); break;
+            case 1: EditProject(null, null, BackToBrowse); break;
+            case 2: EditTask(null, null, BackToBrowse); break;
+        }
+    }
+
     private int ClientRows(WorkshopState state, string query)
     {
-        _results.Children.Add(ActionButton("Nouveau client", Glyph.Plus, "WorkshopNewClient", () => EditClient(null, null, BackToBrowse)));
+        SetAdd("Nouveau client", true);
         var clients = state.Clients.Where(client => Matches(query, WorkshopControls.ClientName(client), client.ClientCode,
             client.PrimaryContact?.Email)).OrderBy(WorkshopControls.ClientName, StringComparer.CurrentCultureIgnoreCase).ToArray();
         foreach (var client in clients)
@@ -257,10 +288,8 @@ public sealed class AutonomousWorkshopPage : UserControl
 
     private int ProjectRows(WorkshopState state, string query)
     {
-        var create = ActionButton("Nouveau projet", Glyph.Plus, "WorkshopNewProject", () => EditProject(null, null, BackToBrowse));
-        create.IsEnabled = state.Clients.Count > 0;
-        _results.Children.Add(create);
-        if (!create.IsEnabled) _results.Children.Add(UiKit.Muted("Créez un client pour lui rattacher un projet."));
+        SetAdd("Nouveau projet", state.Clients.Count > 0);
+        if (state.Clients.Count == 0) _results.Children.Add(UiKit.Muted("Créez un client pour lui rattacher un projet."));
         var clients = state.Clients.ToDictionary(client => client.Id, WorkshopControls.ClientName);
         var projects = state.Projects.Where(project => Matches(query, project.ProjectName, project.Reference, clients.GetValueOrDefault(project.ClientId)))
             .OrderByDescending(project => project.UpdatedAt).ToArray();
@@ -272,7 +301,7 @@ public sealed class AutonomousWorkshopPage : UserControl
 
     private int TaskRows(WorkshopState state, string query)
     {
-        _results.Children.Add(ActionButton("Nouvelle tâche", Glyph.Plus, "WorkshopNewTask", () => EditTask(null, null, BackToBrowse)));
+        SetAdd("Nouvelle tâche", true);
         var projects = state.Projects.ToDictionary(project => project.Id, project => project.ProjectName);
         var found = state.Tasks.Where(task => !task.IsDeleted && Matches(query, task.Title, task.Notes, task.List,
             task.ProjectId is { } id ? projects.GetValueOrDefault(id) : null)).ToArray();
@@ -678,7 +707,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         try
         {
             var bytes = await session.ReadDocumentAsync(path, operation.Token);
-            if (IsCurrent(operation, session) && IsEffectivelyVisible && _section == 3 && _content.Content == _browse)
+            if (IsCurrent(operation, session) && IsEffectivelyVisible && _section == 3 && _content.Content == _browseHost)
                 await _openDocument(path, bytes);
         }
         catch (Exception exception) when (WorkshopControls.IsExpectedFailure(exception))
