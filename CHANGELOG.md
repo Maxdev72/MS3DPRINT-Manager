@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Version 1.6.3 — 7 décembre 2026
+
+- Compagnon : l’adresse du serveur est de nouveau cherchée par Android. La 1.6.2 la cherchait elle-même et ne la trouvait pas sur certains téléphones (« hostname nor servname provided ») ; la mise à jour automatique en profite aussi.
+- Compagnon : une adresse introuvable a son propre message au lieu de « ne répond pas ».
+
 ## Version 1.6.2 — 7 décembre 2026
 
 - Compagnon : la connexion à l’atelier fonctionne enfin sur un vrai téléphone. Le réseau d’Android refusait la lecture des dossiers Nextcloud (WebDAV « PROPFIND ») ; le Compagnon utilise désormais le réseau de .NET, qui vérifie toujours les certificats.

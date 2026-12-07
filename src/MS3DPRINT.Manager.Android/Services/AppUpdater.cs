@@ -12,7 +12,7 @@ public static class AppUpdater
     private const long ApkLimit = 200L * 1024 * 1024;
     private static DateTimeOffset _lastCheck;
     // Redirects are followed by hand so that only the APK download may leave github.com, and only for GitHub's file hosts.
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
+    private static readonly HttpClient Http = new(AndroidNetwork.Handler()) { Timeout = TimeSpan.FromMinutes(10) };
     private static readonly string[] DownloadHosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 
     static AppUpdater() => Http.DefaultRequestHeaders.UserAgent.ParseAdd("MS3DPRINT-Compagnon/1.0");

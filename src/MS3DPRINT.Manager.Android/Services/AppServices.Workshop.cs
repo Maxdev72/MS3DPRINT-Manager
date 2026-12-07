@@ -21,7 +21,7 @@ public sealed partial class AppServices
         {
             var connection = ConnectionStore.Load();
             if (connection is null) return;
-            var remote = new WebDavWorkshopRemote(connection.ValidateAndGetUri(), connection.Username, connection.AppPassword);
+            var remote = new WebDavWorkshopRemote(connection.ValidateAndGetUri(), connection.Username, connection.AppPassword, AndroidNetwork.Handler());
             try { AdoptWorkshop(connection, remote, NewWorkshopSession(remote)); }
             catch { remote.Dispose(); throw; }
         }
@@ -61,7 +61,7 @@ public sealed partial class AppServices
     public async Task ConnectWorkshopAsync(NextcloudConnection connection)
     {
         if (!_storageReady) throw new IOException(StorageProblem ?? "Le stockage du téléphone est indisponible.");
-        var remote = new WebDavWorkshopRemote(connection.ValidateAndGetUri(), connection.Username, connection.AppPassword);
+        var remote = new WebDavWorkshopRemote(connection.ValidateAndGetUri(), connection.Username, connection.AppPassword, AndroidNetwork.Handler());
         var adopted = false;
         try
         {

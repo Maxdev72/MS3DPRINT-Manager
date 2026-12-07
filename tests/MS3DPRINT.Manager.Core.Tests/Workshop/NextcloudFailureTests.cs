@@ -20,6 +20,13 @@ public sealed class NextcloudFailureTests
         Assert.StartsWith("Le certificat de cloud.test a été refusé", NextcloudFailure.Describe(failure, "cloud.test"));
     }
 
+    [Fact]
+    public void An_unknown_address_is_named_as_such()
+    {
+        var failure = new HttpRequestException("hostname nor servname provided", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostNotFound));
+        Assert.StartsWith("Adresse cloud.test introuvable", NextcloudFailure.Describe(failure, "cloud.test"));
+    }
+
     private sealed class SSLHandshakeException(string message) : Exception(message);
 
     [Fact]
