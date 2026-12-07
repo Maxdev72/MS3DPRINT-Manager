@@ -33,32 +33,7 @@ internal sealed class MainWindow : Window
         // Same colour as the page background, so nothing flashes white while WebView2 starts.
         Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D));
 
-        var view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services, StartPath = startPath };
-        view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Ui.App) });
-        // WebView2 profile with the user's data, not next to the executable that Velopack replaces at each update.
-        // A test run (MS3DPRINT_WINDOW_FILE) gets its own profile, so it never joins the browser of the installed application.
-        view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder = Environment.GetEnvironmentVariable("MS3DPRINT_WINDOW_FILE") is { } test
-            ? Path.Combine(Path.GetDirectoryName(test)!, "WebView2") : Path.Combine(ApplicationPaths.DataDirectory, "WebView2");
-        view.BlazorWebViewInitialized += (_, e) =>
-        {
-            e.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0B, 0x0B, 0x0D);
-            ServeLocalResources(e.WebView.CoreWebView2);
-            e.WebView.CoreWebView2.WebMessageReceived += (_, message) => OnMessage(message);
-            // An element shown full screen (Surveillance): the window fills the screen while it lasts.
-            e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
-            // Out of sight (minimised or in the notification area), the pages give memory back; they keep running.
-            var web = e.WebView.CoreWebView2;
-            // The page is told it is hidden too (document.hidden): cameras and animations stop until it shows again.
-            void Fit()
-            {
-                var hidden = WindowState == WindowState.Minimized || !IsVisible;
-                e.WebView.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
-                web.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
-            }
-            StateChanged += (_, _) => Fit();
-            IsVisibleChanged += (_, _) => Fit();
-        };
-        Content = view;
+        Content = NewView(services, startPath);
 
         // Size and place kept between launches, in the files of the current version.
         var placement = startPath == "/" ? new WindowPlacementFile("window.json") : startPath.Contains("surveillance") ? new WindowPlacementFile("surveillance-window.json") : null;
@@ -74,8 +49,68 @@ internal sealed class MainWindow : Window
             }
             placement?.Save(this);
         };
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        Closed += (_, _) => Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SourceInitialized += (_, _) => UseDarkTitleBar(new WindowInteropHelper(this).Handle);
         if (startPath == "/") Activated += (_, _) => _desktop.RaiseActivated();
+    }
+
+    private CoreWebView2? _web;
+
+    private BlazorWebView NewView(IServiceProvider services, string startPath)
+    {
+        var view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services, StartPath = startPath };
+        view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Ui.App) });
+        // WebView2 profile with the user's data, not next to the executable that Velopack replaces at each update.
+        // A test run (MS3DPRINT_WINDOW_FILE) gets its own profile, so it never joins the browser of the installed application.
+        view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder = Environment.GetEnvironmentVariable("MS3DPRINT_WINDOW_FILE") is { } test
+            ? Path.Combine(Path.GetDirectoryName(test)!, "WebView2") : Path.Combine(ApplicationPaths.DataDirectory, "WebView2");
+        view.BlazorWebViewInitialized += (_, e) =>
+        {
+            e.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0B, 0x0B, 0x0D);
+            ServeLocalResources(e.WebView.CoreWebView2);
+            e.WebView.CoreWebView2.WebMessageReceived += (_, message) => OnMessage(message);
+            // An element shown full screen (Surveillance): the window fills the screen while it lasts.
+            e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
+            // Out of sight (minimised or in the notification area), the pages give memory back; they keep running.
+            var web = _web = e.WebView.CoreWebView2;
+            web.ProcessFailed += (_, failure) =>
+            {
+                ErrorLog.Write(new InvalidOperationException("WebView2 : processus arrêté (" + failure.ProcessFailedKind + "), page relancée."));
+                switch (WebViewRecovery.Decide((int)failure.ProcessFailedKind))
+                {
+                    case WebViewRecovery.RecoveryAction.Reload: Dispatcher.BeginInvoke(() => web.Reload()); break;
+                    case WebViewRecovery.RecoveryAction.Recreate: Dispatcher.BeginInvoke(() => Content = NewView(services, startPath)); break;
+                }
+            };
+            // The page is told it is hidden too (document.hidden): cameras and animations stop until it shows again.
+            void Fit()
+            {
+                var hidden = WindowState == WindowState.Minimized || !IsVisible;
+                e.WebView.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
+                web.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            }
+            StateChanged += (_, _) => Fit(); // shortcut: a rebuilt view leaves these handlers of the old one behind, harmless and rare
+            IsVisibleChanged += (_, _) => Fit();
+        };
+        return view;
+    }
+
+    // After sleep the renderer may hang without a failure event: ask the page for a sign of life.
+    private async void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs change)
+    {
+        if (change.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        try
+        {
+            await Dispatcher.InvokeAsync(async () =>
+            {
+                if (_web is not { } web) return;
+                var alive = web.ExecuteScriptAsync("1");
+                if (await Task.WhenAny(alive, Task.Delay(TimeSpan.FromSeconds(5))) != alive) web.Reload();
+            }).Task.Unwrap();
+        }
+        catch (Exception exception) when (exception is COMException or InvalidOperationException or ObjectDisposedException) { ErrorLog.Write(exception); }
     }
 
     public static IServiceProvider BuildServices()
