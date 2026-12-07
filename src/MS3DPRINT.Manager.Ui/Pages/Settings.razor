@@ -2,7 +2,6 @@
 @using System.Globalization
 @using MS3DPRINT.Estimator
 @using MS3DPRINT.Manager.Core.Estimates
-@using MS3DPRINT.Manager.Core.Revenues
 @using MS3DPRINT.Manager.Core.Storage
 @using MS3DPRINT.Manager.Core.Templates
 @using MS3DPRINT.Manager.Core.Workspace
@@ -42,17 +41,9 @@
         <div class="settings-cards" @ref="cards">
             @if (Searching && !Shown.Any())
             {
-                <div class="state"><strong>Aucun réglage trouvé</strong><p class="muted">Essayez un autre mot, par exemple « sauvegarde », « SIRET » ou « électricité ».</p></div>
+                <div class="state"><strong>Aucun réglage trouvé</strong><p class="muted">Essayez un autre mot, par exemple « sauvegarde » ou « électricité ».</p></div>
             }
 
-            @if (Show("company"))
-            {
-                <section class="card">
-                    @CardHead("home", "Mon entreprise", "Identité de l’atelier.", "Modifier", () => editingCompany = true)
-                    @Value("Entreprise", Filled(company.BusinessName)) @Value("Entrepreneur", Filled(company.OwnerName)) @Value("SIRET", Filled(company.Siret))
-                    @Value("Adresse", Filled(company.Address)) @Value("E-mail", Filled(company.Email)) @Value("Téléphone", Filled(company.Phone))
-                </section>
-            }
             @if (Show("workshop"))
             {
                 var c = workshop.Charges;
@@ -81,7 +72,7 @@
             {
                 <section class="card">
                     @CardHead("download", "Application mobile", "Le téléphone lit l’atelier dans le dossier « " + MobileExchange.FolderName + " ». Les modifications de tâches sont appliquées automatiquement si leur version est à jour.")
-                    <label class="check"><input type="checkbox" checked="@mobilePublish" @onchange="ChangeMobile" /> Partager l’atelier avec le téléphone (projets, clients, tâches, demandes, activité et surveillance)</label>
+                    <label class="check"><input type="checkbox" checked="@mobilePublish" @onchange="ChangeMobile" /> Partager l’atelier avec le téléphone (projets, clients, tâches, demandes et surveillance)</label>
                     <p class="muted">La surveillance transmet les derniers états et alertes des imprimantes, sans leurs codes d’accès. Les observations sont datées ; le PC doit rester ouvert. Les caméras restent consultables sur le PC.</p>
                     @Value("Dossier d’échange", MobileExchange.FolderName)
                     @Value("État de l’atelier", (Mobile.PublishedAt == DateTimeOffset.MinValue ? "pas encore publié depuis l’ouverture du logiciel" : $"publié à {Mobile.PublishedAt:HH:mm}") + (Mobile.Error is null ? "" : " · erreur : " + Mobile.Error))
@@ -192,10 +183,6 @@
     </div>
 </div>
 
-@if (editingCompany)
-{
-    <CompanyForm Current="company" OnDone="CompanyDone" />
-}
 @if (editingWorkshop)
 {
     <WorkshopSettingsForm Current="workshop" OnDone="WorkshopDone" />
@@ -223,11 +210,10 @@
     [SupplyParameterFromQuery(Name = "section")] public string? SectionQuery { get; set; }
 
     private string root = "", section = "entreprise", query = "", backupStatus = "";
-    private RevenueHeader company = new();
     private WorkshopEstimateSettings workshop = new(new());
     private ProjectTemplate template = ProjectTemplate.Default;
     private IReadOnlyList<StorageProviderDefinition> providers = [];
-    private bool editingCompany, editingWorkshop, editingTemplate, withDocuments = true, backupBusy;
+    private bool editingWorkshop, editingTemplate, withDocuments = true, backupBusy;
     private Reading? reading;
     private bool Searching => query.Trim().Length > 0;
     private IEnumerable<string> Shown => Cards.Keys.Where(Show);
@@ -235,7 +221,6 @@
     /// <summary>Each card: its section and the words a search finds it by.</summary>
     private static readonly Dictionary<string, (string Section, string Words)> Cards = new()
     {
-        ["company"] = ("entreprise", "Mon entreprise entreprise entrepreneur SIRET adresse e-mail téléphone livre des recettes registre des achats"),
         ["workshop"] = ("tarifs", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
         ["mobile"] = ("connexions", "Application mobile téléphone dossier d’échange publier saisies photos"),
         ["template"] = ("projets", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
@@ -289,7 +274,6 @@
 
     private async Task LoadAsync()
     {
-        company = await Read(() => new RevenueHeaderStore(root).Load(), new RevenueHeader(), "Les informations de l’entreprise ne peuvent pas être lues : ");
         workshop = await Read(() => new WorkshopEstimateSettingsStore(root).Load() ?? new(new()), new WorkshopEstimateSettings(new()), "Les réglages de l’atelier ne peuvent pas être lus : ");
         template = await Read(() => new ProjectTemplateStore(new WorkspaceMetadataPaths(root)).Load(), ProjectTemplate.Default, "L’arborescence des projets ne peut pas être lue : ");
         backupStatus = await Task.Run(() => WorkspaceBackupHistory.Status(root));
@@ -325,7 +309,6 @@
 
     private static string Exact(decimal value) => value.ToString("0.############################", French);
     private static string Money(decimal value) => value.ToString("N2", French) + " €";
-    private static string Filled(string text) => string.IsNullOrWhiteSpace(text) ? "À renseigner" : text.Trim();
     private static string Rate(decimal amount, bool enabled) => enabled ? Exact(amount) + " %" : "Désactivé";
     private string PresetName => workshop.PresetId is { } id ? EstimateChargeCatalog.Load().Presets.FirstOrDefault(p => p.Id == id)?.Name ?? "Taux personnalisés" : "Taux personnalisés / autre régime";
 
@@ -379,14 +362,6 @@
     };
 
     // ───── Forms ─────
-
-    private async Task CompanyDone(RevenueHeader? value)
-    {
-        editingCompany = false;
-        if (value is null) return;
-        if (await Write(() => new RevenueHeaderStore(root).Save(value), "Informations de l’entreprise enregistrées.")) company = value;
-    }
-
 
     private async Task WorkshopDone(WorkshopEstimateSettings? value)
     {

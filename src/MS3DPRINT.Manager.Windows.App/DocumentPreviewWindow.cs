@@ -7,16 +7,14 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using MS3DPRINT.Manager.Windows;
 using MS3DPRINT.Manager.Core.Files;
-using MS3DPRINT.Manager.Core.Recognition;
 using UglyToad.PdfPig;
 
 namespace MS3DPRINT.Manager.Windows.App;
 
 /// <summary>
 /// Avalonia PDF/image viewer: all pages in one scrolling column (only those near the screen are drawn), selectable text,
-/// search (Ctrl+F), zoom (Ctrl+wheel, Ctrl +/-/0) and text recognition for scanned pages.
+/// search (Ctrl+F), zoom (Ctrl+wheel, Ctrl +/-/0).
 /// </summary>
 public sealed class DocumentPreviewWindow : Window
 {
@@ -63,17 +61,18 @@ public sealed class DocumentPreviewWindow : Window
     private readonly TextBox _searchBox = new() { Width = 280, PlaceholderText = "Rechercher dans le document…" };
     private readonly TextBlock _searchCount = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 90 };
     private readonly object _gate = new();
-    private readonly SemaphoreSlim _ocrGate = new(1, 1);
     private readonly Dictionary<int, List<PdfWord>> _words = [];
     private readonly Dictionary<int, (string Text, int[] Starts)> _folded = [];
-    private readonly HashSet<int> _ocrDone = [];
     private List<Found> _found = [];
     private int _current = -1;
     private PdfPageRenderer? _pdf;
     private PdfDocument? _text;
     private int _pageIndex;
     private int _renderVersion;
-    private bool _rendering, _renderAgain, _closed, _wordsLoaded, _ocrAllStarted;
+    private bool _rendering, _renderAgain, _closed;
+#pragma warning disable CS0414
+    private bool _wordsLoaded; // read by the preview test (reflection)
+#pragma warning restore CS0414
     private bool _fitWidth = true;
     private double _zoom = 1;
     private double _lastViewportWidth;
@@ -363,13 +362,9 @@ public sealed class DocumentPreviewWindow : Window
             ReplaceImage(view, bitmap);
             view.RenderedPixels = pixels;
         }
-        // A scanned page on screen gets its text recognised, so it can be selected and searched.
-        foreach (var view in near.Where(v => Top(v) + v.Bounds.Height >= top && Top(v) <= top + height))
-            if (_wordsLoaded && !_closed && _words.TryGetValue(view.Index, out var words) && words.Count == 0 && !_ocrDone.Contains(view.Index))
-                await RecognizeAsync(view);
     }
 
-    // ---- text: digital PDF first, text recognition for scans
+    // ---- text: digital PDF
 
     private async Task LoadWordsAsync()
     {
@@ -395,45 +390,12 @@ public sealed class DocumentPreviewWindow : Window
             SetWords(view, words);
         }
         _wordsLoaded = true;
-        _scrollTimer.Stop(); _scrollTimer.Start(); // scanned pages already on screen
-        if (_searchBar.IsVisible) _ = RecognizeAllAsync();
     }
 
     private void SetWords(PageView view, List<PdfWord> words)
     {
         _words[view.Index] = words; _folded.Remove(view.Index);
         view.Layer.SetWords(words);
-    }
-
-    private async Task RecognizeAsync(PageView view)
-    {
-        _ocrDone.Add(view.Index);
-        if (DocumentReader.Ocr is not WindowsOcrEngine { IsAvailable: true } engine || _pdf is null) return;
-        await _ocrGate.WaitAsync();
-        try
-        {
-            if (_closed) return;
-            _message.Text = $"Reconnaissance du texte de la page {view.Index + 1}…";
-            var bytes = await _pdf.RenderPageAsync(view.Index, 1800);
-            var (found, width, height) = await engine.RecognizeWordsAsync(bytes);
-            if (_closed || width <= 0) return;
-            double sx = view.PageWidth / width, sy = view.PageHeight / height;
-            SetWords(view, PdfTextLayer.InReadingOrder(found.Select(word => (word.Text, new Rect(word.X * sx, word.Y * sy, word.Width * sx, word.Height * sy)))));
-            if (_searchBar.IsVisible) RunSearch(jump: false);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or ArgumentException or System.Runtime.InteropServices.COMException)
-        { /* this page stays an image */ }
-        finally { _ocrGate.Release(); if (!_closed) _message.Text = Hint; }
-    }
-
-    /// <summary>Reads every scanned page (once), so a search covers the whole document.</summary>
-    private async Task RecognizeAllAsync()
-    {
-        if (_ocrAllStarted || !_wordsLoaded) return;
-        _ocrAllStarted = true;
-        foreach (var view in _views.ToList())
-            if (!_closed && _words.TryGetValue(view.Index, out var words) && words.Count == 0 && !_ocrDone.Contains(view.Index))
-                await RecognizeAsync(view);
     }
 
     // ---- search
@@ -446,7 +408,6 @@ public sealed class DocumentPreviewWindow : Window
         if (visible)
         {
             _searchBox.Focus(); _searchBox.SelectAll();
-            _ = RecognizeAllAsync();
         }
         else
         {

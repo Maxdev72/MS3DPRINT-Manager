@@ -38,9 +38,6 @@ internal static class Program
         // Before any settings store is created: bring the preferences once kept next to the executable into the profile.
         try { LegacySettingsMigration.Run(ApplicationPaths.LegacyDataDirectory, ApplicationPaths.DataDirectory); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { ErrorLog.Write(exception); }
-        var ocr = new WindowsOcrEngine();
-        if (ocr.IsAvailable) Core.Recognition.DocumentReader.Ocr = ocr;
-        Core.Recognition.DocumentReader.Rasterizer = new WindowsPdfRasterizer();
         LocalProtection.Protect = Remote.WindowsDataProtection.Protect;
         LocalProtection.Unprotect = Remote.WindowsDataProtection.Unprotect;
         // Share of the processor the heavy work may take (Paramètres → Application → Performances).
