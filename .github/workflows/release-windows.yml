@@ -34,7 +34,8 @@ jobs:
       # After the Windows upload: an APK failure fails the job but never blocks the Windows release (the phone tolerates a release without APK).
       - name: Android APK skipped
         if: env.HAS_ANDROID_KEY != 'true'
-        run: Write-Host "::warning::ANDROID_KEYSTORE_BASE64 is not set: the Compagnon APK is skipped, this release carries Windows only."
+        run: |
+          Write-Host "::warning::ANDROID_KEYSTORE_BASE64 is not set: the Compagnon APK is skipped, this release carries Windows only."
       - name: Android workload
         if: env.HAS_ANDROID_KEY == 'true'
         run: dotnet workload install android
