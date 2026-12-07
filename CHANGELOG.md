@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Version 1.6.2 — 7 décembre 2026
+
+- Compagnon : la connexion à l’atelier fonctionne enfin sur un vrai téléphone. Le réseau d’Android refusait la lecture des dossiers Nextcloud (WebDAV « PROPFIND ») ; le Compagnon utilise désormais le réseau de .NET, qui vérifie toujours les certificats.
+
 ## Version 1.6.1 — 7 décembre 2026
 
 - Compagnon : la connexion à Nextcloud ne ferme plus l’application en cas d’erreur imprévue ; la cause s’affiche en rouge, et la dernière erreur reste lisible en bas de Réglages pour être transmise.

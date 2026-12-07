@@ -15,6 +15,8 @@
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <!-- Do not set AndroidLinkMode=None: with it the Mono runtime aborts at startup (class-init instance_size assertion). -->
     <RootNamespace>MS3DPRINT.Manager.Companion</RootNamespace>
+    <!-- Android's own HTTP stack (HttpURLConnection) refuses WebDAV methods such as PROPFIND, MKCOL and MOVE: use .NET's. -->
+    <UseNativeHttpHandler>false</UseNativeHttpHandler>
   </PropertyGroup>
 
   <!-- Android adds its own global usings (Application, Button, DatePicker...) that clash with the Avalonia types. -->
