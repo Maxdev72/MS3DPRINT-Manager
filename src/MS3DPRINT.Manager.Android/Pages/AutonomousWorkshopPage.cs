@@ -69,7 +69,9 @@ public sealed class AutonomousWorkshopPage : UserControl
         var columns = ((Grid)tabs.View).ColumnDefinitions;
         columns[3].Width = new GridLength(1.3, GridUnitType.Star);
         _search.TextChanged += (_, _) => RenderResults();
-        _browse = Scroll(Panel(UiKit.Title("Mon atelier"), _status, tabs.View, _search, _results));
+        // The app's bottom bar selects the section; the segmented control only keeps the page's own state.
+        tabs.View.IsVisible = false;
+        _browse = Scroll(Panel(_status, tabs.View, _search, _results));
         Content = _content;
         AttachedToVisualTree += (_, _) => { _attached = true; Refresh(); };
         DetachedFromVisualTree += (_, _) => { _attached = false; ResetDocuments(); };
@@ -182,18 +184,15 @@ public sealed class AutonomousWorkshopPage : UserControl
         }
 
         if (_localMessage is not null) _status.Children.Add(UiKit.Banner(_localMessage, BannerKind.Success));
-        var pending = session.PendingCount;
-        _status.Children.Add(UiKit.Muted(pending == 1 ? "1 modification en attente d’envoi" : $"{pending} modifications en attente d’envoi"));
+        // The last synchronisation is in the app's title bar; only what waits is repeated here.
+        if (session.PendingCount is var pending and > 0)
+            _status.Children.Add(UiKit.Muted(pending == 1 ? "1 modification en attente d’envoi" : $"{pending} modifications en attente d’envoi"));
         if (session.Uploads.Count is var files and > 0)
             _status.Children.Add(UiKit.Muted(files == 1 ? "1 fichier en attente d’envoi" : $"{files} fichiers en attente d’envoi"));
-        if (session.State is { } state)
-            _status.Children.Add(UiKit.Muted($"Dernière synchronisation Nextcloud le {state.RefreshedAt.ToLocalTime():dd/MM/yyyy à HH:mm}"));
         if ((_refreshError ?? session.Problem) is { } problem)
             _status.Children.Add(UiKit.Banner(problem, BannerKind.Warning));
         if (session.State?.Issues.Count is int count && count > 0)
             _status.Children.Add(ActionButton(count == 1 ? "1 conflit à revoir" : $"{count} conflits à revoir", Glyph.Alert, "WorkshopIssues", ShowIssues));
-        _sync.IsEnabled = !session.IsBusy && !_refreshing;
-        _status.Children.Add(_sync);
         if (session.IsBusy || _refreshing)
             _status.Children.Add(UiKit.Muted("Synchronisation en cours…"));
     }
@@ -275,9 +274,11 @@ public sealed class AutonomousWorkshopPage : UserControl
     {
         _results.Children.Add(ActionButton("Nouvelle tâche", Glyph.Plus, "WorkshopNewTask", () => EditTask(null, null, BackToBrowse)));
         var projects = state.Projects.ToDictionary(project => project.Id, project => project.ProjectName);
-        var tasks = state.Tasks.Where(task => !task.IsDeleted && Matches(query, task.Title, task.Notes, task.List,
-                task.ProjectId is { } id ? projects.GetValueOrDefault(id) : null))
-            .OrderBy(task => task.IsCompleted).ThenBy(task => task.Order).ToArray();
+        var found = state.Tasks.Where(task => !task.IsDeleted && Matches(query, task.Title, task.Notes, task.List,
+            task.ProjectId is { } id ? projects.GetValueOrDefault(id) : null)).ToArray();
+        // Same order as the PC page: its project blocks, then the tasks done in the last days.
+        var (blocks, done) = TaskViews.ByProject(found, DateOnly.FromDateTime(DateTime.Now));
+        var tasks = blocks.SelectMany(block => block.Tasks).Concat(done).ToArray();
         foreach (var task in tasks)
             _results.Children.Add(Row(task.Title, Joined(task.IsCompleted ? "Terminée" : "À faire", DateLabel(task.DueDate), task.List),
                 "WorkshopTaskRow-" + task.Id, () => ShowTask(task)));

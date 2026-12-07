@@ -185,6 +185,23 @@ public sealed class AutonomousWorkshopUiTests
         Assert.True(HasText(page, "2 fichiers en attente"));
     });
 
+    [Fact]
+    public Task Tasks_are_listed_in_the_same_order_as_on_the_pc() => WithPage((page, session, _) =>
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        WorkTask Make(string title, DateOnly? due) => WorkTask.New(title, 0) with { DueDate = due };
+        session.State = session.State with
+        {
+            Tasks = [Make("Sans échéance", null), Make("Aujourd’hui", today), Make("En retard", today.AddDays(-1))]
+        };
+        page.Refresh();
+        page.SelectSection("Tâches");
+        string[] expected = ["En retard", "Aujourd’hui", "Sans échéance"];
+        var titles = VisibleControls<TextBlock>(page).Select(block => block.Text!).Where(expected.Contains).ToArray();
+        Assert.Equal(expected, titles);
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
     private static async Task WithPage(Func<AutonomousWorkshopPage, FakeSession, Confirmation, Task> test)
     {
         await using var headless = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));

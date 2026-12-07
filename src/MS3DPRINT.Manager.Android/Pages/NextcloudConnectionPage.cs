@@ -18,65 +18,86 @@ public sealed class NextcloudConnectionPage : UserControl
     private readonly Func<Task> _disconnect;
     private readonly Action<string, string, Action> _confirm;
     private readonly Func<int> _pendingCount;
-    private readonly TextBox _url = Ui.Ui.Input(new TextBox { Name = "WorkshopDavUrl", PlaceholderText = "https://…/remote.php/dav/files/…/MS3DPRINT/" });
-    private readonly TextBox _user = Ui.Ui.Input(new TextBox { Name = "WorkshopDavUser", PlaceholderText = "Votre identifiant Nextcloud" });
-    private readonly TextBox _password = Ui.Ui.Input(new TextBox { Name = "WorkshopDavPassword", PasswordChar = '●', PlaceholderText = "Mot de passe d’application" });
+    private readonly TextBox _signServer = Ui.Ui.Input(new TextBox { Name = "WorkshopSignInServer", Text = "cloud.ms3dprint.fr", IsReadOnly = true });
+    private readonly TextBox _signUser = Ui.Ui.Input(new TextBox { Name = "WorkshopSignInUser", PlaceholderText = "Votre identifiant Nextcloud" });
+    private readonly TextBox _signPassword = Ui.Ui.Input(new TextBox { Name = "WorkshopSignInPassword", PasswordChar = '●', PlaceholderText = "Votre mot de passe Nextcloud" });
+    private readonly Button _signIn = Ui.Ui.Primary("Se connecter", Glyph.Check);
     private readonly StackPanel _notice = new() { Spacing = 8 };
-    private readonly Button _save = Ui.Ui.Primary("Connecter mon atelier", Glyph.Check);
     private readonly Button _forget = Ui.Ui.Quiet("Déconnecter cet atelier");
-    private NextcloudConnection? _initial;
     private bool _busy;
+    private bool _signingIn;
     private readonly Func<Uri, Task> _openBrowser;
     private readonly Func<HttpMessageHandler?> _network;
     private readonly TextBox _server = Ui.Ui.Input(new TextBox { Name = "WorkshopWizardServer", PlaceholderText = "cloud.exemple.fr" });
-    private readonly StackPanel _wizard = new() { Spacing = 10 };
-    private readonly StackPanel _advanced = new() { Spacing = 14, IsVisible = false };
+    private readonly StackPanel _wizard = new() { Spacing = 10, IsVisible = false };
     private CancellationTokenSource? _wizardOperation;
     private (Uri Server, NextcloudCredentials Account)? _account;
     private string _folder = "";
+    private readonly Action _openWorkshop;
+    private readonly Func<string> _describe;
+    private readonly Func<int> _legacyUnsent;
+    private readonly Button _sync = Ui.Ui.Primary("Synchroniser maintenant", Glyph.Refresh);
+    private readonly Button _change = Ui.Ui.Secondary("Changer d’atelier ou de compte", Glyph.Folder);
+    private readonly StackPanel _summary = new() { Spacing = 10 };
+    private readonly StackPanel _setup = new() { Spacing = 14 };
+    private bool _changing;
 
     /// <param name="openBrowser">Opens the Nextcloud approval page in the phone's browser.</param>
     /// <param name="network">Test hook: a fresh HTTP handler for each client; null uses the platform handler.</param>
     public NextcloudConnectionPage(Func<NextcloudConnection?> read, Func<string?> problem,
         Func<NextcloudConnection, Task> connect, Func<Task> disconnect, Action openWorkshop,
         Action<string, string, Action> confirm, Func<int>? pendingCount = null,
-        Func<Uri, Task>? openBrowser = null, Func<HttpMessageHandler?>? network = null)
+        Func<Uri, Task>? openBrowser = null, Func<HttpMessageHandler?>? network = null,
+        Func<Task>? synchronize = null, Func<string>? describe = null, Func<int>? legacyUnsent = null)
     {
         _read = read; _problem = problem; _connect = connect; _disconnect = disconnect; _confirm = confirm;
         _pendingCount = pendingCount ?? (() => 0);
         _openBrowser = openBrowser ?? (_ => Task.CompletedTask);
         _network = network ?? (() => null);
-        _save.Name = "WorkshopDavConnect";
-        AutomationProperties.SetName(_save, "Connecter mon atelier");
-        _save.Click += async (_, _) => await ConnectAsync(null);
-        _forget.Click += (_, _) => _confirm("Déconnecter cet atelier ?",
+        _openWorkshop = openWorkshop;
+        _describe = describe ?? (() => "");
+        _legacyUnsent = legacyUnsent ?? (() => 0);
+        _signIn.Name = "WorkshopSignIn";
+        AutomationProperties.SetName(_signIn, "Se connecter");
+        _signIn.Click += async (_, _) => await SignInAsync();
+        _forget.Name = "WorkshopDisconnect";
+        _forget.Click += (_, _) => _confirm("Se déconnecter de cet atelier ?",
             "L’accès mémorisé sera retiré. Les copies hors ligne et changements en attente sont conservés dans le stockage privé du téléphone. Reconnectez le même atelier pour les retrouver.", async () => await DisconnectAsync());
-        var open = Ui.Ui.Secondary("Ouvrir mon atelier", Glyph.Projects); open.Click += (_, _) => openWorkshop();
-        // The manual WebDAV form is a fallback for when the browser approval cannot be used.
-        _advanced.Children.Add(Ui.Ui.Field("Adresse du dossier atelier (WebDAV)", _url,
-            "Dans Nextcloud, ouvrez Fichiers → Paramètres pour retrouver l’adresse WebDAV. Ajoutez le chemin du dossier racine de votre atelier, pas « Echanges mobile »."));
-        _advanced.Children.Add(Ui.Ui.Field("Identifiant", _user));
-        _advanced.Children.Add(Ui.Ui.Field("Mot de passe d’application", _password,
-            "À créer dans Nextcloud → Paramètres personnels → Sécurité. L’accès est chiffré sur ce téléphone. Laissez vide pour conserver le mot de passe d’une connexion inchangée."));
-        _advanced.Children.Add(_save);
-        var advancedToggle = Ui.Ui.Quiet("Connexion avancée (adresse WebDAV)", Glyph.Settings);
-        advancedToggle.Name = "WorkshopAdvancedToggle";
-        AutomationProperties.SetName(advancedToggle, "Connexion avancée");
-        advancedToggle.Click += (_, _) => _advanced.IsVisible = !_advanced.IsVisible;
+        _sync.Name = "WorkshopSettingsSync";
+        _sync.Click += async (_, _) =>
+        {
+            if (synchronize is null) return;
+            _sync.IsEnabled = false;
+            try { await synchronize(); } finally { _sync.IsEnabled = true; Refresh(); }
+        };
+        _change.Name = "WorkshopChange";
+        _change.Click += (_, _) => { _changing = !_changing; ShowServerStep(); Refresh(); };
+        var otherAddress = Ui.Ui.Quiet("Autre adresse");
+        otherAddress.Name = "WorkshopOtherAddress";
+        AutomationProperties.SetName(otherAddress, "Autre adresse");
+        otherAddress.Click += (_, _) => { _signServer.IsReadOnly = false; _signServer.Focus(); };
+        var useBrowser = Ui.Ui.Quiet("Se connecter avec le navigateur");
+        useBrowser.Name = "WorkshopUseBrowser";
+        AutomationProperties.SetName(useBrowser, "Se connecter avec le navigateur");
+        useBrowser.Click += (_, _) => _wizard.IsVisible = !_wizard.IsVisible;
+        _setup.Children.Add(Ui.Ui.Section("Connexion à votre Nextcloud"));
+        _setup.Children.Add(Ui.Ui.Field("Cloud", _signServer));
+        _setup.Children.Add(otherAddress);
+        _setup.Children.Add(Ui.Ui.Field("Identifiant", _signUser));
+        _setup.Children.Add(Ui.Ui.Field("Mot de passe", _signPassword,
+            "Il sert une seule fois : le téléphone reçoit un accès qui lui est propre, révocable dans Nextcloud → Paramètres → Sécurité."));
+        _setup.Children.Add(_signIn);
+        _setup.Children.Add(useBrowser);
+        _setup.Children.Add(_wizard);
         var body = new StackPanel
         {
             Spacing = 14, Margin = new Thickness(16, 12, 16, 28),
             Children =
             {
-                Ui.Ui.Title("Connexion directe Nextcloud"),
-                Ui.Ui.Muted("Travaillez sur les clients, projets et tâches, même lorsque le PC est éteint."),
                 _notice,
-                Ui.Ui.Section("Assistant de connexion"),
-                _wizard,
-                advancedToggle,
-                _advanced,
-                open, _forget,
-                Ui.Ui.Muted("Les changements sont enregistrés d’abord sur le téléphone, puis dans Nextcloud. À sa prochaine ouverture, le PC les reprend ou signale un conflit en conservant votre proposition. Les autres rubriques gardent leur fonctionnement actuel.", 13)
+                _summary,
+                _setup,
+                Ui.Ui.Muted("Tout est enregistré d’abord sur le téléphone, puis envoyé à Nextcloud dès que le réseau le permet. Le PC crée les dossiers des nouveaux clients et projets à sa prochaine ouverture.", 13)
             }
         };
         Content = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -100,6 +121,8 @@ public sealed class NextcloudConnectionPage : UserControl
         _wizard.Children.Clear();
         _wizard.Children.Add(Ui.Ui.Muted("1. Adresse de votre Nextcloud · 2. Validation dans le navigateur · 3. Choix du dossier de l’atelier"));
         if (problem is not null) _wizard.Children.Add(Ui.Ui.Banner(problem, BannerKind.Error));
+        // The same box comes back on every restart of the assistant: free it from the previous step's field first.
+        (_server.Parent as Panel)?.Children.Remove(_server);
         _wizard.Children.Add(Ui.Ui.Field("Adresse de votre Nextcloud", _server,
             "Celle que vous tapez dans le navigateur pour ouvrir Nextcloud, par exemple cloud.exemple.fr."));
         _wizard.Children.Add(WizardButton("Se connecter avec le navigateur", "WorkshopWizardStart", () => _ = StartLoginAsync(), primary: true));
@@ -146,6 +169,7 @@ public sealed class NextcloudConnectionPage : UserControl
     {
         if (_account is not { } account) return;
         _folder = folder;
+        _wizard.IsVisible = true;
         _wizard.Children.Clear();
         _wizard.Children.Add(Ui.Ui.Muted("Chargement des dossiers…"));
         IReadOnlyList<WorkshopRemoteEntry> entries;
@@ -171,7 +195,7 @@ public sealed class NextcloudConnectionPage : UserControl
         _wizard.Children.Add(Ui.Ui.Banner("Connecté en tant que " + account.Account.LoginName + ". Étape 3 : ouvrez le dossier de votre atelier (celui qui contient 01_CLIENTS), puis choisissez-le.", BannerKind.Success));
         _wizard.Children.Add(Ui.Ui.Muted("Dossier : " + (folder.Length == 0 ? "racine de votre Nextcloud" : folder)));
         if (recognized) _wizard.Children.Add(Ui.Ui.Banner("Atelier MS3DPRINT reconnu dans ce dossier.", BannerKind.Success));
-        var use = WizardButton(recognized ? "Utiliser ce dossier" : "Utiliser ce dossier quand même", "WorkshopWizardUse", () => _ = UseFolderAsync(), primary: true);
+        var use = WizardButton(recognized ? "Utiliser ce dossier" : "Utiliser ce dossier quand même", "WorkshopWizardUse", () => _ = UseAccountFolderAsync(), primary: true);
         use.IsEnabled = folder.Length > 0;
         _wizard.Children.Add(use);
         if (folder.Length > 0)
@@ -182,19 +206,46 @@ public sealed class NextcloudConnectionPage : UserControl
         _wizard.Children.Add(WizardButton("Recommencer", "WorkshopWizardCancel", () => ShowServerStep()));
     }
 
-    private async Task UseFolderAsync()
+    private async Task SignInAsync()
     {
-        if (_account is not { } account || _folder.Length == 0) return;
-        _url.Text = FilesRoot.AbsoluteUri + string.Join('/', _folder.Split('/').Select(Uri.EscapeDataString)) + "/";
-        _user.Text = account.Account.LoginName;
-        _password.Text = account.Account.AppPassword;
-        await ConnectAsync(null);
-        if (_read() is { } connected && connected.WorkshopUrl == _url.Text) ShowServerStep();
+        if (_busy || _signingIn) return;
+        _signingIn = true; _signIn.IsEnabled = false;
+        var password = _signPassword.Text ?? "";
+        _signPassword.Text = "";
+        Uri server;
+        try { server = NextcloudLoginFlow.NormalizeServer(_signServer.Text ?? ""); }
+        catch (ArgumentException exception) { ShowNotice(exception.Message); _signingIn = false; _signIn.IsEnabled = true; return; }
+        _busy = true;
+        try
+        {
+            using var flow = new NextcloudLoginFlow(_network());
+            var account = await flow.SignInAsync(server, (_signUser.Text ?? "").Trim(), password);
+            password = "";
+            _account = (server, account);
+            using var remote = new WebDavWorkshopRemote(FilesRoot, account.LoginName, account.AppPassword, _network());
+            var found = await WorkshopFolderFinder.FindAsync(remote.ListAsync);
+            _busy = false;
+            if (found.Count == 1 && found[0].Length > 0) { _folder = found[0]; await UseAccountFolderAsync(); }
+            else await ShowFolderAsync("");
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        { ShowNotice("Identifiant ou mot de passe incorrect. Si la double authentification est active, utilisez « Se connecter avec le navigateur »."); }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or System.Xml.XmlException)
+        { ShowNotice(server.Host + " ne répond pas. Vérifiez le réseau et réessayez."); }
+        catch (ArgumentException exception) { ShowNotice(exception.Message); }
+        finally { _busy = false; _signingIn = false; _signIn.IsEnabled = true; }
     }
 
-    public bool HasChanges => _password.Text?.Length > 0
-        || (_url.Text ?? "").Trim() != (_initial?.WorkshopUrl ?? "")
-        || (_user.Text ?? "").Trim() != (_initial?.Username ?? "");
+    private void ShowNotice(string text) { _notice.Children.Clear(); _notice.Children.Add(Ui.Ui.Banner(text, BannerKind.Error)); }
+
+    private async Task UseAccountFolderAsync()
+    {
+        if (_account is not { } account || _folder.Length == 0) return;
+        var url = FilesRoot.AbsoluteUri + string.Join('/', _folder.Split('/').Select(Uri.EscapeDataString)) + "/";
+        await ConnectAsync(new NextcloudConnection(url, account.Account.LoginName, account.Account.AppPassword), null);
+    }
+
+    public bool HasChanges => (_signUser.Text?.Length > 0 || _signPassword.Text?.Length > 0) && _read() is null;
 
     public void RequestLeave(Action navigate)
     {
@@ -207,34 +258,57 @@ public sealed class NextcloudConnectionPage : UserControl
     {
         if (_busy) return;
         var current = _read();
-        if (current != _initial && !HasChanges)
-        {
-            _initial = current; _url.Text = current?.WorkshopUrl ?? ""; _user.Text = current?.Username ?? ""; _password.Text = "";
-        }
-        _forget.IsVisible = current is not null;
+        if (current is null) _changing = false;
+        _setup.IsVisible = current is null || _changing;
+        _change.Content = _changing ? "Garder l’atelier actuel" : "Changer d’atelier ou de compte";
         _notice.Children.Clear();
         if (_problem() is { } problem) _notice.Children.Add(Ui.Ui.Banner(problem, BannerKind.Warning));
-        else if (_read() is not null) _notice.Children.Add(Ui.Ui.Banner("Connexion mémorisée sur ce téléphone.", BannerKind.Success));
+        _summary.Children.Clear();
+        if (current is null)
+        {
+            _summary.Children.Add(Ui.Ui.Title("Connecter votre atelier"));
+            _summary.Children.Add(Ui.Ui.Muted("Le téléphone travaille directement dans le dossier de votre atelier sur Nextcloud, même quand le PC est éteint."));
+            return;
+        }
+        var (server, folder) = Describe(current);
+        _summary.Children.Add(Ui.Ui.Section("Mon atelier"));
+        _summary.Children.Add(Ui.Ui.Banner("Connecté à " + server, BannerKind.Success));
+        _summary.Children.Add(Ui.Ui.Muted("Compte : " + current.Username));
+        _summary.Children.Add(Ui.Ui.Muted("Dossier de l’atelier : " + folder));
+        if (_describe() is { Length: > 0 } state) _summary.Children.Add(Ui.Ui.Muted(state));
+        if (_legacyUnsent() is var legacy and > 0)
+            _summary.Children.Add(Ui.Ui.Muted($"{legacy} ancienne(s) saisie(s) de l’ancien mode d’échange restent stockées sur ce téléphone, sans être envoyées.", 13));
+        _summary.Children.Add(_sync);
+        _summary.Children.Add(_change);
+        _summary.Children.Add(_forget);
+    }
+
+    /// <summary>Server host and the folder path read back from the WebDAV address, for display only.</summary>
+    private static (string Server, string Folder) Describe(NextcloudConnection connection)
+    {
+        var uri = connection.ValidateAndGetUri();
+        var path = Uri.UnescapeDataString(uri.AbsolutePath).Trim('/');
+        var marker = path.IndexOf("remote.php/dav/files/", StringComparison.Ordinal);
+        if (marker >= 0)
+        {
+            var rest = path[(marker + "remote.php/dav/files/".Length)..];
+            var slash = rest.IndexOf('/');
+            path = slash < 0 ? "" : rest[(slash + 1)..];
+        }
+        return (uri.Host, path.Length == 0 ? "racine de Nextcloud" : path);
     }
 
     private void ResetFromConnection()
     {
-        _initial = _read(); _url.Text = _initial?.WorkshopUrl ?? ""; _user.Text = _initial?.Username ?? ""; _password.Text = "";
+        _signUser.Text = ""; _signPassword.Text = "";
+        _signServer.Text = "cloud.ms3dprint.fr"; _signServer.IsReadOnly = true;
         Refresh();
     }
 
-    private async Task ConnectAsync(NextcloudConnection? confirmedReplacement)
+    private async Task ConnectAsync(NextcloudConnection connection, NextcloudConnection? confirmedReplacement)
     {
         if (_busy) return;
-        NextcloudConnection connection;
-        try
-        {
-            var url = (_url.Text ?? "").Trim(); var username = (_user.Text ?? "").Trim();
-            var password = _password.Text ?? "";
-            if (password.Length == 0 && url == _initial?.WorkshopUrl && username == _initial?.Username) password = _initial.AppPassword;
-            connection = new NextcloudConnection(url, username, password);
-            connection.ValidateAndGetUri();
-        }
+        try { connection.ValidateAndGetUri(); }
         catch (ArgumentException exception) { ShowConnectionFailure(exception); return; }
         var current = _read();
         if (current is not null && _pendingCount() > 0 && connection != confirmedReplacement
@@ -242,21 +316,22 @@ public sealed class NextcloudConnectionPage : UserControl
         {
             _confirm("Changer d’atelier ou de compte ?",
                 "Des changements restent à envoyer pour la connexion actuelle. Ils seront conservés sur ce téléphone ; il faudra reconnecter cet atelier pour les synchroniser.",
-                () => _ = ConnectAsync(connection));
+                () => _ = ConnectAsync(connection, connection));
             return;
         }
-        _busy = true; _save.IsEnabled = false; _forget.IsEnabled = false;
+        _busy = true; _signIn.IsEnabled = false; _forget.IsEnabled = false;
         try
         {
             await _connect(connection);
-            _busy = false; ResetFromConnection();
-            _notice.Children.Add(Ui.Ui.Banner("Atelier chargé depuis Nextcloud. Vous pouvez maintenant travailler dans Mon atelier.", BannerKind.Success));
+            _busy = false; _changing = false; _wizard.IsVisible = false; ResetFromConnection(); ShowServerStep();
+            _notice.Children.Add(Ui.Ui.Banner("Atelier chargé depuis Nextcloud.", BannerKind.Success));
+            _openWorkshop();
         }
         catch (Exception exception) when (exception is IOException or ArgumentException or InvalidOperationException or UnauthorizedAccessException or HttpRequestException or System.Security.Cryptography.CryptographicException)
         {
             ShowConnectionFailure(exception);
         }
-        finally { _busy = false; _save.IsEnabled = true; _forget.IsEnabled = true; }
+        finally { _busy = false; _signIn.IsEnabled = true; _forget.IsEnabled = true; }
     }
 
     private void ShowConnectionFailure(Exception exception)

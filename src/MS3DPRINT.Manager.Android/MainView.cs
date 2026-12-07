@@ -6,129 +6,99 @@ using Avalonia.Automation;
 using MS3DPRINT.Manager.Companion.Pages;
 using MS3DPRINT.Manager.Companion.Services;
 using MS3DPRINT.Manager.Companion.Ui;
-using MS3DPRINT.Manager.Core.Mobile;
 
 namespace MS3DPRINT.Manager.Companion;
 
-/// <summary>Frame of the app: title bar, the five screens, bottom navigation, and a confirmation sheet for anything that deletes.</summary>
+/// <summary>
+/// Frame of the app: the workshop read straight from Nextcloud (four sections in the bottom bar) and the Réglages screen.
+/// Without a connection only Réglages is shown, opened on the connection assistant.
+/// </summary>
 public sealed class MainView : UserControl
 {
+    private static readonly string[] Sections = ["Projets", "Tâches", "Clients", "Documents"];
     private readonly AppServices _app = AppServices.Current;
-    private readonly string[] _titles = ["Saisir", "Projets", "Activité", "Envois", "Réglages", "Serveur", "Atelier", "Plus", "Surveillance", "Mon atelier", "Connexion Nextcloud"];
-    // Saisir (achats/recettes) et Activité mis de côté le 7 décembre 2026 : la comptabilité se fait dans Indy.
-    private readonly int[] _navPages = [1, 6, 7];
-    private readonly MS3DPRINT.Manager.Native.RemoteWorkspaceView _remote = new();
-    private readonly Control[] _pages;
-    private readonly EntryPage _entry = new();
-    private readonly ProjectsPage _projects;
-    private readonly OutboxPage _outbox;
-    private readonly WorkshopPage _workshop;
-    private readonly MonitoringPage _monitoring;
     private readonly AutonomousWorkshopPage _atelier;
     private readonly NextcloudConnectionPage _connection;
-    private bool _foreground = true;
+    private bool _settings;
     private readonly List<Button> _tabs = [];
+    private readonly List<Border> _pills = [];
+    private readonly Grid _nav = new() { Background = Pal.Sidebar };
     private readonly TextBlock _title = new() { FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Pal.Text, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _sub = new() { FontSize = 12, Foreground = Pal.Faint };
-    private readonly Border _badge = new() { Background = Pal.Warning, CornerRadius = new CornerRadius(9), MinWidth = 18, Height = 18, Padding = new Thickness(5, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, IsVisible = false };
-    private readonly TextBlock _badgeText = new() { FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Pal.Canvas, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid _overlay = new() { IsVisible = false, Background = Brush.Parse("#CC060A12") };
     private readonly Button _refresh;
+    private readonly Button _gear;
     private readonly Border _status = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-    private readonly List<Border> _pills = [];
-    private int _current;
 
     public MainView()
     {
         Background = Pal.Canvas;
-        _projects = new ProjectsPage();
-        _outbox = new OutboxPage(Confirm);
-        _workshop = new WorkshopPage(() => _app.Snapshot, () => _app.TaskChanges, _app.QueueTaskChangeAsync, Confirm, () => Go(8));
-        _monitoring = new MonitoringPage(() => _app.Snapshot, () => _app.SnapshotProblem, _app.RefreshSnapshotAsync);
-        _atelier = new AutonomousWorkshopPage(() => _app.Workshop, () => Go(10), Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync);
+        _atelier = new AutonomousWorkshopPage(() => _app.Workshop, OpenSettings, Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync);
         _connection = new NextcloudConnectionPage(() => _app.WorkshopConnection,
-            () => _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
-            _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Go(9), Confirm, () => _app.Workshop?.PendingCount ?? 0,
-            OpenBrowserAsync);
-        _atelier.SectionChanged += () => { if (_current == 9) PaintNavigation(); };
-        _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); });
-        _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(_monitoring.Refresh);
-        _app.Changed += _workshop.Refresh;
-        _pages = [_entry, _projects, new ActivityPage(), _outbox, new SettingsPage(() => Go(10)), _remote, _workshop, MorePage(), _monitoring, _atelier, _connection];
+            () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
+            _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
+            OpenBrowserAsync, synchronize: _app.RefreshWorkshopAsync, describe: Describe, legacyUnsent: () => _app.LegacyUnsent);
+        _atelier.SectionChanged += PaintNavigation;
+        _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); UpdateChrome(); });
 
-        _refresh = new Button { Content = Glyph.Icon(Glyph.Refresh, 22, Pal.Muted), Background = Brushes.Transparent, MinWidth = 48, MinHeight = 48, Padding = new Thickness(0) };
-        AutomationProperties.SetName(_refresh, "Actualiser l’atelier");
-        _refresh.Click += async (_, _) => await RefreshAsync();
+        _refresh = IconButton(Glyph.Refresh, "Synchroniser l’atelier");
+        _refresh.Click += async (_, _) => { _refresh.IsEnabled = false; try { await _app.RefreshWorkshopAsync(); } finally { _refresh.IsEnabled = true; } };
+        _gear = IconButton(Glyph.Settings, "Réglages");
+        _gear.Click += (_, _) => { if (_settings) Leave(); else OpenSettings(); };
         var subLine = new StackPanel { Orientation = Orientation.Horizontal, Children = { _status, _sub } };
         var titleBlock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, subLine } };
         var logo = Look.Logo(38); logo.Margin = new Thickness(0, 0, 12, 0); logo.VerticalAlignment = VerticalAlignment.Center;
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(18, 10, 8, 8), Children = { logo, titleBlock, _refresh } };
-        Grid.SetColumn(titleBlock, 1); Grid.SetColumn(_refresh, 2);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _refresh, _gear } };
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(18, 10, 8, 8), Children = { logo, titleBlock, actions } };
+        Grid.SetColumn(titleBlock, 1); Grid.SetColumn(actions, 2);
 
-        var nav = new Grid { Background = Pal.Sidebar };
-        string[] icons = [Glyph.Projects, Glyph.Check, Glyph.Settings];
-        for (var i = 0; i < _navPages.Length; i++)
+        string[] icons = [Glyph.Projects, Glyph.Check, Glyph.Users, Glyph.File];
+        for (var i = 0; i < Sections.Length; i++)
         {
-            nav.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-            var index = _navPages[i];
+            _nav.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            var section = Sections[i];
             var pill = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 4), HorizontalAlignment = HorizontalAlignment.Center, Child = Glyph.Icon(icons[i], 24, Pal.Faint) };
             _pills.Add(pill);
-            var content = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Children = { pill, new TextBlock { Text = _titles[index], FontSize = 11, Foreground = Pal.Faint, HorizontalAlignment = HorizontalAlignment.Center } } };
+            var content = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Children = { pill, new TextBlock { Text = section, FontSize = 11, Foreground = Pal.Faint, HorizontalAlignment = HorizontalAlignment.Center } } };
             var tab = new Button { Content = content, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, MinHeight = 62, Padding = new Thickness(0, 6), CornerRadius = new CornerRadius(0) };
-            tab.Click += (_, _) => Go(index);
-            AutomationProperties.SetName(tab, "Onglet " + _titles[index]);
-            var holder = new Grid { Children = { tab } };
-            if (index == 7) { _badge.Child = _badgeText; _badge.Margin = new Thickness(0, 8, 14, 0); holder.Children.Add(_badge); }
-            Grid.SetColumn(holder, i); _tabs.Add(tab); nav.Children.Add(holder);
+            tab.Click += (_, _) => GoSection(section);
+            AutomationProperties.SetName(tab, "Onglet " + section);
+            Grid.SetColumn(tab, i); _tabs.Add(tab); _nav.Children.Add(tab);
         }
 
-        var host = new Grid();
-        foreach (var page in _pages) host.Children.Add(page);
-
+        var host = new Grid { Children = { _atelier, _connection } };
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        Grid.SetRow(host, 1); Grid.SetRow(nav, 2);
-        root.Children.Add(bar); root.Children.Add(host); root.Children.Add(nav);
-        var shell = new Grid { Children = { root, _overlay } };
-        Content = shell;
-        _app.Changed += UpdateChrome;
-        Go(1);
+        Grid.SetRow(host, 1); Grid.SetRow(_nav, 2);
+        root.Children.Add(bar); root.Children.Add(host); root.Children.Add(_nav);
+        Content = new Grid { Children = { root, _overlay } };
+        _atelier.SelectSection("Tâches");
+        Show(settings: true);
         Loaded += async (_, _) =>
         {
-            if (TopLevel.GetTopLevel(this)?.StorageProvider is { } storage) await _app.InitializeAsync(storage);
-            _entry.RestoreDraft();
-            if (_app.StorageProblem is { } storageProblem) _entry.ShowProblem(storageProblem);
-            if (CameraCapture.Recovered is not null) PhotoRecovered();
-            if (ShareInbox.Pending is not null || ShareInbox.Failure is not null) ReceiveShared();
-            else if (_app.WorkshopConnection is not null) Go(9);
-            else if (!_app.Exchange.IsConfigured) Go(4);
+            await _app.InitializeAsync();
+            Show(settings: _app.Workshop is null);
         };
     }
 
-    /// <summary>The Android back button: closes a sheet, then a project, then returns to the first screen; false lets the app go to the background.</summary>
+    private static Button IconButton(string glyph, string name)
+    {
+        var button = new Button { Content = Glyph.Icon(glyph, 22, Pal.Muted), Background = Brushes.Transparent, MinWidth = 48, MinHeight = 48, Padding = new Thickness(0) };
+        AutomationProperties.SetName(button, name);
+        return button;
+    }
+
+    /// <summary>The Android back button: closes a sheet, then a form or folder, then Réglages; false lets the app go to the background.</summary>
     public bool HandleBack()
     {
         if (_overlay.IsVisible) { _overlay.IsVisible = false; return true; }
-        if (_current == 1 && _projects.CanGoBack) { _projects.GoBack(); return true; }
-        if (_current == 6 && _workshop.CanGoBack) { _workshop.GoBack(); return true; }
-        if (_current == 9 && _atelier.CanGoBack) { _atelier.RequestBack(); return true; }
-        if (_current == 10) { _connection.RequestLeave(() => GoCore(_app.Workshop is not null ? 9 : 7)); return true; }
-        var home = _app.Workshop?.State is not null ? 9 : 1;
-        if (_current != home) { Go(home); return true; }
-        return false;
-    }
-
-    /// <summary>A file arrived through the Android Share menu: open the entry screen with it attached.</summary>
-    public void ReceiveShared()
-    {
-        var failure = ShareInbox.TakeFailure();
-        var shared = ShareInbox.Take();
-        if (failure is null && shared is null) return;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        if (_settings)
         {
-            Go(0);
-            if (failure is not null) _entry.ShowProblem(failure);
-            else if (shared is { } file) _entry.Receive(file.Bytes, file.Name);
-        });
+            if (_app.Workshop is null) return false;
+            Leave(); return true;
+        }
+        if (_atelier.CanGoBack) { _atelier.RequestBack(); return true; }
+        if (_atelier.SelectedSection != "Tâches") { GoSection("Tâches"); return true; }
+        return false;
     }
 
     private static Task OpenBrowserAsync(Uri address)
@@ -143,129 +113,63 @@ public sealed class MainView : UserControl
         return Task.CompletedTask;
     }
 
-    public void PhotoRecovered()
+    public void Resumed() => _ = _app.RefreshWorkshopAsync();
+
+    public void Suspended() { }
+
+    private void OpenSettings() => _atelier.RequestLeave(() => Show(settings: true));
+
+    private void Leave() => _connection.RequestLeave(() => Show(settings: _app.Workshop is null));
+
+    private void GoSection(string section)
     {
-        if (CameraCapture.TakeRecovered() is not { } photo) return;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => { Go(0); _entry.AttachRecovered(photo); });
+        if (_settings) { _connection.RequestLeave(() => { Show(settings: false); _atelier.SelectSection(section); }); return; }
+        _atelier.SelectSection(section);
     }
 
-    public void Resumed()
+    private void Show(bool settings)
     {
-        _foreground = true;
-        _ = _app.SendPendingAsync();
-        _ = _app.RefreshWorkshopAsync();
-        if (_current == 8) _monitoring.SetActive(true);
-        else _ = _app.RefreshSnapshotAsync();
-    }
-
-    public void Suspended()
-    {
-        _foreground = false;
-        _monitoring.SetActive(false);
-    }
-
-    private void Go(int index, bool pcCopy = false)
-    {
-        string? section = null;
-        if (!pcCopy && _app.Workshop?.State is not null && index is 1 or 6)
-        { section = index == 1 ? "Projets" : null; index = 9; }
-        void Navigate()
-        {
-            if (section is not null) _atelier.SelectSection(section);
-            GoCore(index);
-        }
-        if (_current == 9 && (index != 9 || section is not null)) { _atelier.RequestLeave(Navigate); return; }
-        if (_current == 10 && index != 10) { _connection.RequestLeave(Navigate); return; }
-        Navigate();
-    }
-
-    private void GoCore(int index)
-    {
-        _current = index;
-        _monitoring.SetActive(index == 8 && _foreground);
-        for (var i = 0; i < _pages.Length; i++) _pages[i].IsVisible = i == index;
+        _settings = settings || _app.Workshop is null;
+        _connection.IsVisible = _settings;
+        _atelier.IsVisible = !_settings;
+        _nav.IsVisible = _refresh.IsVisible = _gear.IsVisible = _app.Workshop is not null;
+        if (_settings) _connection.Refresh(); else _atelier.Refresh();
         PaintNavigation();
-        if (index == 9) _atelier.Refresh();
-        if (index == 10) _connection.Refresh();
         UpdateChrome();
     }
 
     private void PaintNavigation()
     {
-        for (var i = 0; i < _navPages.Length; i++)
+        for (var i = 0; i < Sections.Length; i++)
         {
-            var on = _navPages[i] == _current || (_navPages[i] == 7 && _current is 3 or 4 or 5 or 8 or 10)
-                || _current == 9 && _navPages[i] == (_atelier.SelectedSection == "Projets" ? 1 : 6);
+            var on = !_settings && _atelier.SelectedSection == Sections[i];
             var content = (StackPanel)_tabs[i].Content!;
             _pills[i].Background = on ? Pal.AccentSoft : Brushes.Transparent;
             Glyph.Paint(_pills[i].Child!, on ? Pal.Accent : Pal.Faint);
             ((TextBlock)content.Children[1]).Foreground = on ? Pal.Accent : Pal.Faint;
             ((TextBlock)content.Children[1]).FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
         }
+        Glyph.Paint((Control)_gear.Content!, _settings ? Pal.Accent : Pal.Muted);
+        UpdateChrome();
     }
 
-    private Control MorePage()
+    private string Describe()
     {
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(16, 12, 16, 28) };
-        var outbox = Ui.Ui.Secondary("Envois et saisies en attente", Glyph.Upload); outbox.Click += (_, _) => Go(3);
-        var settings = Ui.Ui.Secondary("Réglages et dossier Nextcloud", Glyph.Settings); settings.Click += (_, _) => Go(4);
-        var monitoring = Ui.Ui.Secondary("Surveillance des imprimantes", Glyph.Activity); monitoring.Click += (_, _) => Go(8);
-        AutomationProperties.SetName(monitoring, "Surveillance des imprimantes");
-        var server = Ui.Ui.Quiet("Ouvrir l’atelier serveur séparé", Glyph.Projects); server.Click += (_, _) => Go(5);
-        var atelier = Ui.Ui.Primary("Mon atelier autonome", Glyph.Projects); atelier.Click += (_, _) => Go(9);
-        AutomationProperties.SetName(atelier, "Mon atelier autonome");
-        var direct = Ui.Ui.Secondary("Connexion directe Nextcloud", Glyph.Folder); direct.Click += (_, _) => Go(10);
-        AutomationProperties.SetName(direct, "Connexion directe Nextcloud");
-        var copy = Ui.Ui.Quiet("Calendrier et demandes (copie PC)", Glyph.Clock); copy.Click += (_, _) => Go(6, pcCopy: true);
-        body.Children.Add(Ui.Ui.Section("Mon atelier Nextcloud"));
-        body.Children.Add(atelier); body.Children.Add(direct); body.Children.Add(monitoring); body.Children.Add(outbox); body.Children.Add(settings); body.Children.Add(copy);
-        body.Children.Add(Ui.Ui.Section("Autre connexion"));
-        body.Children.Add(Ui.Ui.Muted("L’atelier serveur utilise ses propres données. Il ne modifie pas les projets de votre dossier Nextcloud."));
-        body.Children.Add(server);
-        return new ScrollViewer { Content = body };
-    }
-
-    private async Task RefreshAsync()
-    {
-        if (_current == 5) { await _remote.RefreshServerAsync(); return; }
-        if (_current is 9 or 10)
-        { _refresh.IsEnabled = false; try { await _app.RefreshWorkshopAsync(); } finally { _refresh.IsEnabled = true; } return; }
-        _refresh.IsEnabled = false;
-        await _app.RefreshSnapshotAsync();
-        await _app.SendPendingAsync();
-        _refresh.IsEnabled = true;
+        var workshop = _app.Workshop;
+        return workshop?.State is not { } state ? "Non connecté"
+            : workshop.IsBusy ? "Synchronisation…"
+            : workshop.Problem is not null || _app.WorkshopConnectionProblem is not null ? "Hors ligne · travail conservé sur le téléphone"
+            : "Synchronisé " + Ago(state.RefreshedAt) + (workshop.PendingCount > 0 ? $" · {workshop.PendingCount} en attente" : "");
     }
 
     private void UpdateChrome()
     {
-        _title.Text = _titles[_current];
-        if (_current is 9 or 10)
-        {
-            var workshop = _app.Workshop;
-            _sub.Text = workshop?.State is not { } state ? "Connexion directe à configurer"
-                : workshop.IsBusy ? "Synchronisation Nextcloud…"
-                : workshop.Problem is not null || _app.WorkshopConnectionProblem is not null ? "Hors ligne · travail conservé"
-                : "Nextcloud : " + Ago(state.RefreshedAt) + (workshop.PendingCount > 0 ? $" · {workshop.PendingCount} en attente" : "");
-            _sub.Foreground = workshop?.Problem is not null ? Pal.Warning : Pal.Faint;
-            _status.Background = workshop?.State is null ? Pal.Faint : workshop.Problem is not null ? Pal.Warning : Pal.Success;
-            return;
-        }
-        if (_current == 5)
-        {
-            _sub.Text = "Atelier distant · clients, projets et tâches";
-            _sub.Foreground = Pal.Faint; _status.Background = Pal.Accent;
-            return;
-        }
-        var snapshot = _app.Snapshot;
-        _sub.Text = !_app.Exchange.IsConfigured ? "Dossier d’échange non choisi"
-            : snapshot is null ? "En attente de l’état du PC"
-            : "État du PC : " + Ago(snapshot.GeneratedAt) + (_app.PendingCount > 0 ? $" · {_app.PendingCount} en attente d’envoi" : "");
-        var attention = !_app.Exchange.IsConfigured || _app.PendingCount > 0;
-        _sub.Foreground = attention ? Pal.Warning : Pal.Faint;
-        _status.Background = attention ? Pal.Warning : snapshot is null ? Pal.Faint : Pal.Success;
-        _badge.IsVisible = _app.PendingCount > 0; _badgeText.Text = _app.PendingCount.ToString();
-        if (_app.StorageProblem is { } problem) { _sub.Text = problem; _sub.Foreground = Pal.Danger; _status.Background = Pal.Danger; }
-        else if (_app.TaskChangesProblem is { } taskProblem) { _sub.Text = taskProblem; _sub.Foreground = Pal.Danger; _status.Background = Pal.Danger; }
+        _title.Text = _settings ? "Réglages" : _atelier.SelectedSection;
+        var workshop = _app.Workshop;
+        _sub.Text = _app.StorageProblem ?? Describe();
+        var trouble = _app.StorageProblem is not null || workshop?.Problem is not null || _app.WorkshopConnectionProblem is not null;
+        _sub.Foreground = _app.StorageProblem is not null ? Pal.Danger : trouble ? Pal.Warning : Pal.Faint;
+        _status.Background = _app.StorageProblem is not null ? Pal.Danger : workshop?.State is null ? Pal.Faint : trouble ? Pal.Warning : Pal.Success;
     }
 
     private static string Ago(DateTimeOffset when)

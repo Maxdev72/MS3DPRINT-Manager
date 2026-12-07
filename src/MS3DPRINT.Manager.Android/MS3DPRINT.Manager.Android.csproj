@@ -8,8 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>fr.ms3dprint.compagnon</ApplicationId>
     <ApplicationTitle>MS3DPRINT Compagnon</ApplicationTitle>
-    <ApplicationVersion>8</ApplicationVersion>
-    <ApplicationDisplayVersion>1.6.1</ApplicationDisplayVersion>
+    <ApplicationVersion>9</ApplicationVersion>
+    <ApplicationDisplayVersion>1.7</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
@@ -25,13 +25,10 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
-    <!-- Text recognition with the model bundled in the app: works offline, no Google Play download. -->
-    <PackageReference Include="Xamarin.Google.MLKit.TextRecognition" Version="116.0.1.9" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MS3DPRINT.Manager.Core\MS3DPRINT.Manager.Core.csproj" />
-    <Compile Include="..\MS3DPRINT.Manager.Desktop\Remote\RemoteWorkspaceView*.cs" Link="Remote\%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

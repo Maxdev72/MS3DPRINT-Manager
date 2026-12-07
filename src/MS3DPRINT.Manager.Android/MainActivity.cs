@@ -20,13 +20,6 @@ public class MainActivity : AvaloniaMainActivity
         Instance = this;
         base.OnCreate(savedInstanceState);
         OnBackPressedDispatcher.AddCallback(this, new BackCallback(this));
-        Services.ShareInbox.Handle(this, Intent);
-    }
-
-    protected override void OnNewIntent(Intent? intent)
-    {
-        base.OnNewIntent(intent);
-        Services.ShareInbox.Handle(this, intent);
     }
 
     protected override void OnResume()

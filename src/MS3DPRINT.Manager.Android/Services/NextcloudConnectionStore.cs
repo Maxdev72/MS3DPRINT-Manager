@@ -9,7 +9,7 @@ public sealed record NextcloudConnection(string WorkshopUrl, string Username, st
         if (WorkshopUrl is null || WorkshopUrl.Length > 4096 || !Uri.TryCreate(WorkshopUrl.Trim(), UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo)
             || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-            throw new ArgumentException("Indiquez l’adresse HTTPS du dossier WebDAV, sans identifiant dans l’adresse, paramètre ni fragment.");
+            throw new ArgumentException("Indiquez l’adresse HTTPS du dossier de l’atelier, sans identifiant dans l’adresse, paramètre ni fragment.");
         if (string.IsNullOrWhiteSpace(Username) || Username.Length > 1024 || Username.Contains(':')
             || Username.Any(char.IsControl) || string.IsNullOrEmpty(AppPassword) || AppPassword.Length > 8192)
             throw new ArgumentException("L’identifiant et le mot de passe d’application Nextcloud sont requis.");
