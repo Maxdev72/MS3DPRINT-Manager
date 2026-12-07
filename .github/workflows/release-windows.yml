@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     env:
       # The phone APK is built only once the signing key secrets exist; the Windows release never waits for them.
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      HAS_ANDROID_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
@@ -25,13 +25,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
       - name: Android APK skipped
-        if: env.ANDROID_KEYSTORE_BASE64 == ''
+        if: env.HAS_ANDROID_KEY != 'true'
         run: Write-Host "::warning::ANDROID_KEYSTORE_BASE64 is not set: the Compagnon APK is skipped, this release carries Windows only."
       - name: Android workload
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.HAS_ANDROID_KEY == 'true'
         run: dotnet workload install android
       - name: Compagnon APK
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.HAS_ANDROID_KEY == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -58,6 +58,6 @@ jobs:
           vpk pack --packId MS3DPRINTManager --packTitle "MS3DPRINT Manager" --packAuthors "MS3DPRINT" --packVersion $v --packDir publish --mainExe MS3DPRINT.Manager.Windows.App.exe --icon src/MS3DPRINT.Manager.Windows.Blazor/Assets/app-icon.ico
           vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} --tag ${{ github.ref_name }} --publish --releaseName "MS3DPRINT Manager $v"
       - name: Attach APK to the release
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: env.HAS_ANDROID_KEY == 'true'
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: gh release upload '${{ github.ref_name }}' MS3DPRINT-Compagnon.apk MS3DPRINT-Compagnon.apk.sha256 --repo '${{ github.repository }}'
