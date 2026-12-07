@@ -253,8 +253,8 @@ public sealed partial class EstimateUiTests : IDisposable
         preview.Show();
         try
         {
-            for (var wait = 0; wait < 50 && !Field<bool>("_wordsLoaded"); wait++) { await Task.Delay(100); Dispatcher.UIThread.RunJobs(); }
-            Assert.True(Field<bool>("_wordsLoaded"));
+            for (var wait = 0; wait < 50 && Field<System.Collections.IDictionary>("_words").Count == 0; wait++) { await Task.Delay(100); Dispatcher.UIThread.RunJobs(); }
+            Assert.NotEmpty(Field<System.Collections.IDictionary>("_words"));
             Assert.NotEmpty((System.Collections.IList)Field<object>("_views"));
             var box = Field<TextBox>("_searchBox");
             preview.GetType().GetMethod("ToggleSearch", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(preview, [true]);

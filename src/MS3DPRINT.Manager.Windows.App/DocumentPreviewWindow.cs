@@ -70,9 +70,6 @@ public sealed class DocumentPreviewWindow : Window
     private int _pageIndex;
     private int _renderVersion;
     private bool _rendering, _renderAgain, _closed;
-#pragma warning disable CS0414
-    private bool _wordsLoaded; // read by the preview test (reflection)
-#pragma warning restore CS0414
     private bool _fitWidth = true;
     private double _zoom = 1;
     private double _lastViewportWidth;
@@ -389,7 +386,6 @@ public sealed class DocumentPreviewWindow : Window
             if (_closed) return;
             SetWords(view, words);
         }
-        _wordsLoaded = true;
     }
 
     private void SetWords(PageView view, List<PdfWord> words)

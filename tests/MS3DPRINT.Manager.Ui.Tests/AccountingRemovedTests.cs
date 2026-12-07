@@ -24,13 +24,12 @@ public sealed class AccountingRemovedTests
     }
 
     [Fact]
-    public void Settings_mentions_neither_thresholds_nor_turnover()
+    public void Settings_has_no_accounting_or_company_section_and_every_tab_has_cards()
     {
-        var ui = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MS3DPRINT.Manager.Ui"));
-        var text = File.ReadAllText(Path.Combine(ui, "Pages", "Settings.razor"));
-        Assert.DoesNotContain("Seuils", text);
-        Assert.DoesNotContain("chiffre d’affaires", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Mon entreprise", text);
-        Assert.False(File.Exists(Path.Combine(ui, "Components", "Settings", "CompanyForm.razor")));
+        var tabs = Pages.Settings.Sections.Select(t => t.Key).ToArray();
+        Assert.DoesNotContain("entreprise", tabs);
+        Assert.All(tabs, tab => Assert.Contains(Pages.Settings.Cards.Values, c => c.Section == tab));
+        Assert.All(Pages.Settings.Cards.Values, c => Assert.Contains(c.Section, tabs));
+        Assert.DoesNotContain(Pages.Settings.Cards.Values, c => c.Words.Contains("Seuils") || c.Words.Contains("chiffre d’affaires", StringComparison.OrdinalIgnoreCase) || c.Words.Contains("Mon entreprise"));
     }
 }

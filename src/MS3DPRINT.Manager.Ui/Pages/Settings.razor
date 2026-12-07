@@ -16,7 +16,7 @@
 @using MS3DPRINT.Manager.Core.Mobile
 
 @*
-    Settings (MainWindow.Settings*.cs): six sections (Entreprise, Tarifs, Projets, Connexions, Données, Application) and a search
+    Settings (MainWindow.Settings*.cs): five sections (Tarifs, Projets, Connexions, Données, Application) and a search
     across all of them. Each card shows the saved values; « Modifier » opens its form.
 *@
 <div class="page settings">
@@ -200,16 +200,16 @@
 @code {
     private enum Reading { Changelog, Licences }
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
-    private static readonly (string Key, string Title, string Detail, string Icon)[] Sections =
+    public static readonly (string Key, string Title, string Detail, string Icon)[] Sections =
     [
-        ("entreprise", "Entreprise", "Identité de l’atelier", "home"), ("tarifs", "Tarifs", "Devis et cotisations", "calc"),
+        ("tarifs", "Tarifs", "Devis et cotisations", "calc"),
         ("projets", "Projets", "Dossiers et classement", "folder"), ("connexions", "Connexions", "Téléphone et serveur", "refresh"),
         ("storage", "Données", "Espace et sauvegardes", "layers"), ("application", "Application", "Performances et version", "sliders")
     ];
 
     [SupplyParameterFromQuery(Name = "section")] public string? SectionQuery { get; set; }
 
-    private string root = "", section = "entreprise", query = "", backupStatus = "";
+    private string root = "", section = "tarifs", query = "", backupStatus = "";
     private WorkshopEstimateSettings workshop = new(new());
     private ProjectTemplate template = ProjectTemplate.Default;
     private IReadOnlyList<StorageProviderDefinition> providers = [];
@@ -219,7 +219,7 @@
     private IEnumerable<string> Shown => Cards.Keys.Where(Show);
 
     /// <summary>Each card: its section and the words a search finds it by.</summary>
-    private static readonly Dictionary<string, (string Section, string Words)> Cards = new()
+    public static readonly Dictionary<string, (string Section, string Words)> Cards = new()
     {
         ["workshop"] = ("tarifs", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
         ["mobile"] = ("connexions", "Application mobile téléphone dossier d’échange publier saisies photos"),
@@ -234,12 +234,11 @@
     private (string Title, string Detail) Heading => Searching ? ("Résultats de recherche", "Toutes les rubriques pour « " + query.Trim() + " »")
         : section switch
         {
-            "tarifs" => ("Tarifs", "Définissez vos tarifs et vos hypothèses de production une fois, pour vos prochains devis."),
             "projets" => ("Projets", "Choisissez les dossiers à créer et le classement des fichiers pour vos prochains projets."),
             "connexions" => ("Connexions", "Échangez avec l’application mobile ou ouvrez l’atelier en ligne."),
             "storage" => ("Données", "Retrouvez vos données, créez une sauvegarde ou restaurez une copie de votre espace de travail."),
             "application" => ("Application", "Adaptez les performances et consultez les informations du logiciel."),
-            _ => ("Entreprise", "Identité de votre atelier.")
+            _ => ("Tarifs", "Définissez vos tarifs et vos hypothèses de production une fois, pour vos prochains devis.")
         };
 
     protected override async Task OnInitializedAsync()
