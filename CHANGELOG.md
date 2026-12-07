@@ -1,5 +1,34 @@
 # Journal des modifications
 
+## Version 1.5.19 — 6 décembre 2026 (préparation locale)
+
+- Compagnon Android 1.5 : connexion directe HTTPS à l’atelier Nextcloud et accès autonome aux fiches clients, projets, tâches et documents existants, sans snapshot préparé par le PC.
+- Création et modification des clients/projets, tâches et sous-tâches ; travail conservé localement, synchronisation d’un journal partagé et protection des propositions concurrentes.
+- Le PC reprend le travail mobile à son ouverture, avec reçus immuables, contrôle du contenu de départ et reprise après interruption. Les dossiers des nouveaux clients et projets sont créés à cette étape.
+- Accès chiffrés sur Android avec Keystore, caches isolés par connexion et atelier, téléchargement de documents existants limité à 32 Mio et copie de lecteur vérifiée.
+- Le mode historique demeure disponible pour les saisies achats/recettes, le calendrier, les demandes et la surveillance. Les caméras restent sur le PC.
+
+## Version 1.5.18 — 5 décembre 2026 (préparation locale)
+
+- Compagnon Android 1.4 : écran Surveillance depuis Plus et Atelier, avec états, progression, couches, temps estimé, températures et alertes HMS des imprimantes.
+- Publication des observations via l’atelier Nextcloud existant, sans identifiant de connexion ni code d’accès imprimante. La dernière observation est datée séparément de la publication ; les données anciennes et machines hors ligne restent explicites.
+- Actualisation limitée à la page visible, reprise au premier plan et maintien de la dernière copie valide si un fichier synchronisé est absent ou incomplet.
+- Compatibilité avec les anciennes publications et isolation des observations par atelier. Les caméras et notifications Android instantanées ne font pas partie de cette livraison.
+
+## Version 1.5.17 — 5 décembre 2026 (préparation locale)
+
+- Compagnon Android 1.3 : création et modification des tâches via l’atelier Nextcloud, avec notes, priorité, échéance, rattachement au projet, état terminé et sous-tâches.
+- Les modifications sont conservées sur le téléphone jusqu’au reçu vérifié du PC ; les doublons ne réappliquent pas une action et une version PC plus récente est préservée.
+- L’APK distingue les changements à transmettre, en attente du PC, appliqués et en conflit. Les propositions refusées peuvent être revues après actualisation ; les anciens snapshots restent consultables.
+- Les anciennes checklists de projet sont reprises par le traitement existant des tâches. Une commande incomplète n’empêche pas les autres d’être traitées.
+
+## Version 1.5.16 — 4 décembre 2026 (préparation locale)
+
+- Compagnon Android 1.2 : publication Nextcloud des contacts clients, tâches, sous-tâches et suivi des demandes ; calendrier mobile des échéances et relances. Consultation de la dernière copie publiée, sans modifier l’atelier depuis le téléphone.
+- Navigation Android en cinq entrées, avec les envois et réglages sous Plus ; l’atelier serveur séparé reste un accès secondaire explicite.
+- Saisies hors ligne conservées au-delà de 120 entrées ; contrôle du contenu transféré avant suppression locale, reprise des copies interrompues et remontée des erreurs de sauvegarde.
+- Les anciennes publications restent lisibles. Les nouvelles vues indiquent lorsqu’une mise à jour du PC est nécessaire. Aucun identifiant de connexion ni secret de messagerie n’est publié.
+
 ## Version 1.5.15 — 4 décembre 2026
 
 - Demandes : en cas de conflit de synchronisation, les saisies restent affichées et une alerte remplace le message de réussite.

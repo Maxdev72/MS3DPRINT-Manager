@@ -82,6 +82,7 @@ public sealed class OutboxPage : UserControl
         if (item.Status != "Sent")
         {
             var discard = Ui.Ui.Quiet("Supprimer cette saisie", Glyph.Trash); discard.HorizontalAlignment = HorizontalAlignment.Left;
+            discard.IsEnabled = !_app.IsSending;
             discard.Click += (_, _) => _confirm("Supprimer cette saisie ?", $"« {item.Title} », {RevenueExporter.Money(item.Amount)}, n’a pas encore été envoyée. Elle sera définitivement supprimée du téléphone.", () => _app.Discard(item));
             stack.Children.Add(discard);
         }

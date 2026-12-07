@@ -1,4 +1,5 @@
 using Avalonia.Platform.Storage;
+using MS3DPRINT.Manager.Core.Mobile;
 
 namespace MS3DPRINT.Manager.Companion.Services;
 
@@ -8,11 +9,13 @@ public sealed class ExchangeFolder
     private IStorageFolder? _folder;
     public bool IsConfigured => _folder is not null;
     public string? Name { get; private set; }
+    public int Generation { get; private set; }
 
     /// <summary>Reopens the folder chosen earlier. False when it was never chosen or is no longer reachable.</summary>
     public async Task<bool> RestoreAsync(IStorageProvider storage, LocalData data)
     {
         _folder = null;
+        Generation++;
         if (string.IsNullOrEmpty(data.FolderBookmark)) return false;
         try
         {
@@ -28,8 +31,10 @@ public sealed class ExchangeFolder
     {
         var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choisir le dossier « Echanges mobile »", AllowMultiple = false });
         if (picked.FirstOrDefault() is not { } folder) return false;
+        var bookmark = await folder.SaveBookmarkAsync();
+        Generation++;
         _folder = folder; Name = folder.Name;
-        data.FolderBookmark = await folder.SaveBookmarkAsync(); data.FolderName = folder.Name;
+        data.FolderBookmark = bookmark; data.FolderName = folder.Name;
         return true;
     }
 
@@ -41,16 +46,17 @@ public sealed class ExchangeFolder
         return names;
     }
 
-    /// <summary>Writes a file unless a file of that name is already there (a retry after a partial send must not duplicate the photo).</summary>
-    public async Task WriteAsync(string name, byte[] bytes, IReadOnlyCollection<string>? existing = null)
+    /// <summary>Repairs an interrupted copy and verifies its contents before the local original may be removed.</summary>
+    public async Task WriteAsync(string name, byte[] bytes)
     {
         var folder = _folder ?? throw new IOException("Le dossier d’échange n’est pas choisi.");
-        existing ??= await ListNamesAsync();
-        if (existing.Contains(name, StringComparer.OrdinalIgnoreCase)) return;
-        var file = await folder.CreateFileAsync(name) ?? throw new IOException("Le dossier d’échange refuse la création du fichier.");
-        await using var stream = await file.OpenWriteAsync();
-        await stream.WriteAsync(bytes);
-        await stream.FlushAsync();
+        await MobileTransfer.WriteVerifiedAsync(bytes, () => ReadAsync(name), async content =>
+        {
+            var file = await folder.CreateFileAsync(name) ?? throw new IOException("Le dossier d’échange refuse la création du fichier.");
+            await using var stream = await file.OpenWriteAsync();
+            await stream.WriteAsync(content);
+            await stream.FlushAsync();
+        });
     }
 
     /// <summary>Creates then deletes a tiny file: proves that the phone may write in the folder.</summary>
@@ -69,8 +75,10 @@ public sealed class ExchangeFolder
         {
             if (!string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase) || item is not IStorageFile file) continue;
             await using var stream = await file.OpenReadAsync();
+            using var limited = new MS3DPRINT.Manager.Core.Files.LimitedReadStream(stream,
+                new MS3DPRINT.Manager.Core.Files.ReadBudget(32L * 1024 * 1024), "Le fichier d’échange dépasse 32 Mo.");
             using var memory = new MemoryStream();
-            await stream.CopyToAsync(memory);
+            await limited.CopyToAsync(memory);
             return memory.ToArray();
         }
         return null;

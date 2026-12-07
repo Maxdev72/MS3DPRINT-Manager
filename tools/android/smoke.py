@@ -8,6 +8,7 @@ Needs: adb (ANDROID_HOME or %LOCALAPPDATA%/Android/Sdk), one connected device, a
 The text typed through adb must be ASCII (adb cannot type accents).
 """
 import json, os, re, subprocess, sys, time
+from datetime import datetime
 import xml.etree.ElementTree as ET
 
 SDK = os.environ.get("ANDROID_HOME") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")
@@ -20,7 +21,7 @@ env = dict(os.environ, MSYS_NO_PATHCONV="1")
 
 
 def adb(*args, text=True):
-    return subprocess.run([ADB, *args], capture_output=True, text=text, encoding="utf-8" if text else None, errors="replace", env=env).stdout
+    return subprocess.run([ADB, *args], capture_output=True, text=text, encoding="utf-8" if text else None, errors="replace" if text else None, env=env).stdout
 
 
 def dump():
@@ -45,7 +46,8 @@ def tap(label, exact=False, wait=0.8):
     for n, x, y in nodes():
         value = n.get("text") or ""
         description = n.get("content-desc") or ""
-        hit = label in (value, description) if exact else label.lower() in (value + "|" + description).lower()
+        resource = n.get("resource-id") or ""
+        hit = label in (value, description, resource) if exact else label.lower() in (value + "|" + description + "|" + resource).lower()
         if hit:
             adb("shell", "input", "tap", str(x), str(y)); time.sleep(wait); return True
     return False
@@ -83,10 +85,25 @@ def main():
         sys.exit("APK introuvable : " + apk)
     if "device" not in adb("devices").split("\n", 1)[1]:
         sys.exit("Aucun appareil connecté (adb devices).")
+    if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+        sys.exit("Ce test réinitialise son atelier fictif : utilisez un émulateur isolé, jamais un téléphone réel.")
+    sizes = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+    if not sizes or sizes[-1] != ("1080", "2400"):
+        sys.exit("Ce parcours utilise l’émulateur de référence 1080x2400. Rétablissez sa résolution avant le test.")
     adb("uninstall", PACKAGE)
     check("installation", "Success" in adb("install", "-r", apk))
     adb("shell", f"rm -rf '{FOLDER}'"); adb("shell", f"mkdir -p '{FOLDER}'")
-    adb("push", os.path.join(HERE, "etat-pc-exemple.json"), FOLDER + "/etat-pc.json")
+    sample_path = os.path.join(HERE, "etat-pc-exemple.json")
+    with open(sample_path, encoding="utf-8-sig") as sample_file:
+        sample = json.load(sample_file)
+    now = datetime.now().astimezone()
+    sample["GeneratedAt"] = now.isoformat()
+    sample["Tasks"][0]["DueDate"] = now.date().isoformat()
+    sample["Requests"][0]["NextActionAt"] = int(now.timestamp())
+    fixture = os.path.join(HERE, "..", "..", "outputs", "android-smoke-state.json")
+    with open(fixture, "w", encoding="utf-8") as sample_file:
+        json.dump(sample, sample_file, ensure_ascii=False)
+    adb("push", fixture, FOLDER + "/etat-pc.json")
     adb("shell", "am", "start", "-n", PACKAGE + "/crc64e3f0437053d7f200.MainActivity")
     time.sleep(9)
     check("démarrage", PACKAGE in adb("shell", "pidof", PACKAGE) or bool(adb("shell", "pidof", PACKAGE).strip()))
@@ -109,14 +126,25 @@ def main():
     check("test d’accès au dossier", (tap("Vérifier l’accès") and time.sleep(4) is None and "lecture et écriture possibles" in " ".join(texts())))
 
     # projects tab
-    tap_xy(324, 2260, 1.5)
+    tap("Onglet Projets", exact=True, wait=1.5)
     check("liste des projets", "Support de caméra réglable" in " ".join(texts()))
-    tap_xy(540, 2260, 1.5)
-    check("activité : seuils", "Seuils d’activité" in " ".join(texts()))
+    tap("Onglet Atelier", exact=True, wait=1.5)
+    check("atelier : tâches du PC", "Préparer le colis de test" in " ".join(texts()))
+    tap("Tâches", exact=True); tap("Calendrier", exact=True, wait=1.5)
+    check("calendrier : tâches et relances", "Préparer le colis de test" in " ".join(texts()) and "Relance" in texts())
+    tap("Calendrier", exact=True); tap("Demandes", exact=True, wait=1.5)
+    check("demandes du site", "MS3-SMOKE" in " ".join(texts()) and "Client fictif mobile" in texts())
+    tap("Demandes", exact=True); tap("Clients", exact=True, wait=1.5)
+    check("clients de l’atelier", "Atelier Martin" in texts())
+    tap("Onglet Activité", exact=True, wait=1.5)
+    for _ in range(8):
+        if any("TVA" in text for text in texts()): break
+        scroll(True)
+    check("activité : seuils", any("TVA" in text for text in texts()))
 
     # note a purchase
-    tap_xy(108, 2260, 1.5)
-    type_into("Nom du fournisseur", "Smoke Fournisseur"); type_into("Ex. Visserie", "Test automatique"); type_into("0,00", "12,34")
+    tap("Onglet Saisir", exact=True, wait=1.5)
+    type_into("0,00", "12,34"); type_into("Nom du fournisseur", "Smoke Fournisseur"); type_into("Ex. Visserie", "Test automatique")
     scroll(True, 8)
     tap("Envoyer l’achat", wait=5)
     scroll(False, 8)
@@ -129,7 +157,7 @@ def main():
         check("contenu du fichier", data.get("Supplier") == "Smoke Fournisseur" and abs(data.get("Amount", 0) - 12.34) < 0.001, str(data))
 
     # back button: from another tab it returns to the first screen
-    tap_xy(972, 2260, 1.2); key(4); time.sleep(1.2)
+    tap("Onglet Plus", exact=True, wait=1.2); key(4); time.sleep(1.2)
     check("bouton retour", "Saisir" in texts()[:3])
     print(f"\n{sum(results)}/{len(results)} vérifications réussies")
     sys.exit(0 if all(results) else 1)

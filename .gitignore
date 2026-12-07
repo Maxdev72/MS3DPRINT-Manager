@@ -4,3 +4,5 @@ outputs/
 work/
 .superpowers/
 TestResults/
+__pycache__/
+*.py[cod]

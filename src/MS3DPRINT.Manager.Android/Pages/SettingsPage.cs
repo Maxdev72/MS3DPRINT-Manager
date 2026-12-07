@@ -10,14 +10,16 @@ namespace MS3DPRINT.Manager.Companion.Pages;
 /// <summary>Exchange folder, state of the PC, and a few words on how the phone and the computer work together.</summary>
 public sealed class SettingsPage : UserControl
 {
-    public const string Version = "1.1";
+    public const string Version = "1.5";
+    private readonly Action? _openDirect;
     private readonly AppServices _app = AppServices.Current;
     private readonly StackPanel _stack = new() { Spacing = 14, Margin = new Thickness(16, 12, 16, 28) };
     private Control? _notice;
     private bool _busy;
 
-    public SettingsPage()
+    public SettingsPage(Action? openDirect = null)
     {
+        _openDirect = openDirect;
         Content = new ScrollViewer { Content = _stack, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         _app.Changed += () => { if (!_busy) Rebuild(); };
         Rebuild();
@@ -29,6 +31,14 @@ public sealed class SettingsPage : UserControl
     {
         _stack.Children.Clear();
         if (_notice is not null) _stack.Children.Add(_notice);
+        if (_app.StorageProblem is { } storageProblem) _stack.Children.Add(Ui.Ui.Banner(storageProblem, BannerKind.Error));
+        if (_openDirect is not null)
+        {
+            var direct = Ui.Ui.Primary("Connexion directe Nextcloud", Glyph.Folder);
+            direct.Click += (_, _) => _openDirect();
+            _stack.Children.Add(direct);
+            _stack.Children.Add(Ui.Ui.Muted("Clients, projets et tâches sans PC ouvert. Le dossier d’échange ci-dessous reste utilisé pour les autres rubriques."));
+        }
 
         // exchange folder
         var folder = new StackPanel { Spacing = 10 };
@@ -79,7 +89,8 @@ public sealed class SettingsPage : UserControl
         try
         {
             if (!await _app.Exchange.PickAsync(storage, _app.Data)) { _busy = false; return; }
-            _app.Store.Save(_app.Data);
+            _app.ExchangeChanged();
+            if (!_app.TrySave()) throw new IOException(_app.StorageProblem ?? "Les réglages n’ont pas pu être enregistrés.");
             _busy = false;
             _app.RaiseChanged();
             Notice("Dossier d’échange enregistré.", BannerKind.Success);

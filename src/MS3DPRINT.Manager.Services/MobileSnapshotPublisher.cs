@@ -5,6 +5,7 @@ using MS3DPRINT.Manager.Core.Projects;
 using MS3DPRINT.Manager.Core.Purchases;
 using MS3DPRINT.Manager.Core.Revenues;
 using MS3DPRINT.Manager.Core.Workspace;
+using MS3DPRINT.Manager.Core.Tasks;
 using MS3DPRINT.Manager.Desktop.Dashboard;
 
 namespace MS3DPRINT.Manager.Desktop;
@@ -36,7 +37,8 @@ public static class MobileSnapshotPublisher
             .ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.CreatedAt).First().Result.FinalPrice, StringComparer.OrdinalIgnoreCase);
 
         var snapshotProjects = projects.Select(p => new SnapshotProject(p.Reference, p.Title(), p.ClientTitle(), (p.Status ?? ProjectStatus.Quote).ToString(), p.Profile?.DueDate,
-            p.Priority.ToString(), p.IsArchived, quotes.TryGetValue(p.Reference, out var q) ? q : null, collected.GetValueOrDefault(p.Reference), bought.GetValueOrDefault(p.Reference)))
+            p.Priority.ToString(), p.IsArchived, quotes.TryGetValue(p.Reference, out var q) ? q : null, collected.GetValueOrDefault(p.Reference), bought.GetValueOrDefault(p.Reference))
+            { Id = p.Profile?.Id, ClientId = p.Profile?.ClientId })
             .OrderBy(p => p.Archived).ThenByDescending(p => p.Reference, StringComparer.OrdinalIgnoreCase).ToArray();
 
         var yearLines = SafeList(() => revenueJournal.Load(year).Lines);
@@ -50,10 +52,27 @@ public static class MobileSnapshotPublisher
         var suppliers = purchaseLines.Where(l => !l.IsCancelled).OrderByDescending(l => l.Entry.PurchasedOn).Select(l => l.Entry.Supplier.Trim())
             .Distinct(StringComparer.CurrentCultureIgnoreCase).Take(60).ToArray();
         var workshop = SafeValue(() => new RevenueHeaderStore(root).Load().BusinessName, "");
+        var tasks = SafeList(() => new TaskStore(new WorkspaceMetadataPaths(root)).LoadAll())
+            .Concat(projects.Where(p => p.Profile is not null).SelectMany(p => TaskMigration.Legacy(p.Profile!)))
+            .DistinctBy(t => t.Id).Where(t => !t.IsDeleted).OrderBy(t => t.Order)
+            .Select(t =>
+            {
+                var project = t.ProjectId is { } id ? projects.FirstOrDefault(p => p.Profile?.Id == id) : null;
+                var client = t.ClientId is { } clientId ? clients.FirstOrDefault(c => c.Profile?.Id == clientId) : null;
+                return new SnapshotTask(t.Id, t.Title, t.Notes, t.DueDate, t.Priority.ToString(), t.IsCompleted,
+                    project?.Reference, project?.Title(), client?.Title(), t.List, t.Steps)
+                { UpdatedAt = t.UpdatedAt, ProjectId = t.ProjectId, ClientId = t.ClientId };
+            }).ToArray();
 
         return new PcSnapshot(now, string.IsNullOrWhiteSpace(workshop) ? "Mon atelier" : workshop.Trim(),
-            clients.Select(c => new SnapshotClient(c.Title(), string.IsNullOrWhiteSpace(c.ClientCode) ? null : c.ClientCode)).ToArray(), snapshotProjects,
-            new SnapshotActivity(year, summary.Total, summary.Goods, summary.Services, summary.Months.Select(m => m.Total).ToArray(), purchasesYear.Total, statuses, pending), suppliers);
+            clients.Select(c => new SnapshotClient(c.Title(), string.IsNullOrWhiteSpace(c.ClientCode) ? null : c.ClientCode)
+            {
+                Email = c.Profile?.PrimaryContact.Email,
+                Phone = c.Profile?.PrimaryContact.Mobile ?? c.Profile?.PrimaryContact.Phone,
+                Address = c.Profile?.Address
+            }).ToArray(), snapshotProjects,
+            new SnapshotActivity(year, summary.Total, summary.Goods, summary.Services, summary.Months.Select(m => m.Total).ToArray(), purchasesYear.Total, statuses, pending), suppliers)
+        { DetailsVersion = 1, Tasks = tasks };
     }
 
     /// <summary>Writes the picture into the exchange folder of the workspace.</summary>

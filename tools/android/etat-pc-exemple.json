@@ -1,13 +1,44 @@
 {
   "GeneratedAt": "2026-10-25T20:03:38.1517044+01:00",
   "WorkshopName": "MS3DPRINT",
+  "DetailsVersion": 1,
+  "Tasks": [
+    {
+      "Id": "11111111-2222-3333-4444-555555555555",
+      "Title": "Pr\u00e9parer le colis de test",
+      "Notes": "Emballage renforc\u00e9",
+      "DueDate": "2026-12-08",
+      "Priority": "High",
+      "IsCompleted": false,
+      "ProjectReference": "CPT-2026-003",
+      "ProjectTitle": "Support de cam\u00e9ra r\u00e9glable",
+      "ClientName": "Client fictif",
+      "List": null,
+      "Steps": []
+    }
+  ],
+  "Requests": [
+    {
+      "Reference": "MS3-SMOKE",
+      "Name": "Client fictif mobile",
+      "Email": "client@example.invalid",
+      "Phone": "0600000000",
+      "ProjectType": "Impression",
+      "Details": "Demande fictive pour tester le compagnon.",
+      "Status": "devis_envoye",
+      "NextAction": "Relancer le client",
+      "NextActionAt": 1796720400,
+      "AttachmentCount": 1,
+      "PendingSync": false
+    }
+  ],
   "Clients": [
     {
-      "Name": "Caserne de pompiers de Tuff\u00E9",
+      "Name": "Caserne de pompiers de Tuff\u00e9",
       "Code": "CPT"
     },
     {
-      "Name": "Ch\u00E2teau de la Chesnaye",
+      "Name": "Ch\u00e2teau de la Chesnaye",
       "Code": "CHC"
     },
     {
@@ -26,8 +57,8 @@
   "Projects": [
     {
       "Reference": "CPT-2026-003",
-      "Title": "Support de cam\u00E9ra r\u00E9glable",
-      "ClientName": "Caserne de pompiers de Tuff\u00E9",
+      "Title": "Support de cam\u00e9ra r\u00e9glable",
+      "ClientName": "Caserne de pompiers de Tuff\u00e9",
       "Status": "InProgress",
       "DueDate": "2026-10-30",
       "Priority": "High",
@@ -38,8 +69,8 @@
     },
     {
       "Reference": "CHC-2026-002",
-      "Title": "Maquette du ch\u00E2teau \u2014 pi\u00E8ces d\u00E9coratives",
-      "ClientName": "Ch\u00E2teau de la Chesnaye",
+      "Title": "Maquette du ch\u00e2teau \u2014 pi\u00e8ces d\u00e9coratives",
+      "ClientName": "Ch\u00e2teau de la Chesnaye",
       "Status": "Quote",
       "DueDate": "2026-10-22",
       "Priority": "Medium",
@@ -74,7 +105,7 @@
     },
     {
       "Reference": "RCS-2026-004",
-      "Title": "Bo\u00EEtier de commande",
+      "Title": "Bo\u00eetier de commande",
       "ClientName": "Racing Club Simulator",
       "Status": "Quote",
       "DueDate": "2026-11-24",
@@ -86,7 +117,7 @@
     },
     {
       "Reference": "MAR-2025-012",
-      "Title": "Ancien support archiv\u00E9",
+      "Title": "Ancien support archiv\u00e9",
       "ClientName": "Atelier Martin",
       "Status": "Completed",
       "DueDate": null,
@@ -119,25 +150,25 @@
     "PurchasesTotal": 3820.5,
     "Thresholds": [
       {
-        "Label": "Plafond du r\u00E9gime micro \u00B7 chiffre d\u2019affaires total",
+        "Label": "Plafond du r\u00e9gime micro \u00b7 chiffre d\u2019affaires total",
         "Amount": 31250.4,
         "Limit": 203100,
         "Level": "Ok"
       },
       {
-        "Label": "Plafond du r\u00E9gime micro \u00B7 prestations de services",
+        "Label": "Plafond du r\u00e9gime micro \u00b7 prestations de services",
         "Amount": 22150.4,
         "Limit": 83600,
         "Level": "Ok"
       },
       {
-        "Label": "Franchise de TVA \u00B7 chiffre d\u2019affaires total",
+        "Label": "Franchise de TVA \u00b7 chiffre d\u2019affaires total",
         "Amount": 31250.4,
         "Limit": 37500,
         "Level": "Near"
       },
       {
-        "Label": "Franchise de TVA \u00B7 prestations de services",
+        "Label": "Franchise de TVA \u00b7 prestations de services",
         "Amount": 22150.4,
         "Limit": 20000,
         "Level": "Exceeded"
@@ -149,8 +180,20 @@
     "Bambu Lab",
     "Leroy Merlin",
     "Amazon",
-    "W\u00FCrth",
+    "W\u00fcrth",
     "Distrelec"
   ],
-  "Version": 1
+  "Version": 1,
+  "MonitoringVersion": 1,
+  "Printers": [
+    {
+      "Id": "11111111-2222-3333-4444-555555555555",
+      "Name": "A1 de test",
+      "Model": "A1",
+      "ConnectionState": "NotConfigured",
+      "ObservedAt": null,
+      "Status": null,
+      "Alerts": []
+    }
+  ]
 }

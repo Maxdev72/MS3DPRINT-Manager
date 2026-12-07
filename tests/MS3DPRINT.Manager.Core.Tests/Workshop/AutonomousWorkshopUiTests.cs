@@ -1,0 +1,303 @@
+using System.Text.Json;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MS3DPRINT.Manager.Companion.Pages;
+using MS3DPRINT.Manager.Core.Clients;
+using MS3DPRINT.Manager.Core.Projects;
+using MS3DPRINT.Manager.Core.Tasks;
+using MS3DPRINT.Manager.Core.Tests.Estimates;
+using MS3DPRINT.Manager.Core.Workshop;
+
+namespace MS3DPRINT.Manager.Core.Tests.Workshop;
+
+[Collection("WorkspaceEnvironment")]
+public sealed class AutonomousWorkshopUiTests
+{
+    [Fact]
+    public Task Local_lists_stay_visible_after_network_failure_and_support_search() => WithPage(async (page, session, _) =>
+    {
+        Assert.True(HasText(page, session.Client.CompanyName!));
+        session.Problem = "Atelier indisponible";
+        session.PendingCount = 2;
+        page.Refresh();
+        Assert.True(HasText(page, session.Client.CompanyName!));
+        Assert.True(HasText(page, "Atelier indisponible"));
+        Assert.True(HasText(page, "2 modifications"));
+        Find<TextBox>(page, "WorkshopSearch").Text = "introuvable";
+        await WaitFor(() => !HasText(page, session.Client.CompanyName!));
+        page.SelectSection("Projets");
+        Assert.True(HasText(page, session.Project.ProjectName));
+        page.SelectSection("Tâches");
+        Assert.True(HasText(page, session.Task.Title));
+    });
+
+    [Fact]
+    public Task Client_edit_preserves_the_original_profile_and_technical_identity() => WithPage(async (page, session, _) =>
+    {
+        Click(page, "WorkshopClientRow");
+        Click(page, "WorkshopEditClient");
+        Find<TextBox>(page, "WorkshopClientCompany").Text = "Raison sociale mise à jour";
+        Click(page, "WorkshopSaveClient");
+        await WaitFor(() => session.SavedClient is not null);
+        Assert.Equal(session.Client, session.OriginalClient);
+        Assert.Equal(session.Client with { CompanyName = "Raison sociale mise à jour", UpdatedAt = session.SavedClient!.UpdatedAt },
+            session.SavedClient);
+    });
+
+    [Fact]
+    public Task Failed_project_save_and_cancel_keep_the_draft_until_abandon_is_confirmed() => WithPage(async (page, session, confirmation) =>
+    {
+        session.SaveError = new IOException("Écriture refusée");
+        page.SelectSection("Projets");
+        Click(page, "WorkshopProjectRow");
+        Click(page, "WorkshopEditProject");
+        Find<TextBox>(page, "WorkshopProjectTitle").Text = "Mon brouillon";
+        Click(page, "WorkshopSaveProject");
+        await WaitFor(() => HasText(page, "Écriture refusée"));
+        page.Refresh();
+        Assert.Equal("Mon brouillon", Find<TextBox>(page, "WorkshopProjectTitle").Text);
+        page.RequestBack();
+        Assert.NotNull(confirmation.Abandon);
+        Assert.Equal("Mon brouillon", Find<TextBox>(page, "WorkshopProjectTitle").Text);
+        confirmation.Abandon();
+        Assert.False(HasText(page, "Mon brouillon"));
+        Assert.True(HasText(page, session.Project.ProjectName));
+    });
+
+    [Fact]
+    public Task New_project_gets_the_next_reference_without_changing_the_existing_project() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Projets");
+        Click(page, "WorkshopNewProject");
+        Find<ComboBox>(page, "WorkshopProjectClient").SelectedIndex = 0;
+        Find<TextBox>(page, "WorkshopProjectTitle").Text = "Pièce neuve";
+        Click(page, "WorkshopSaveProject");
+        await WaitFor(() => session.SavedProject is not null);
+        Assert.Null(session.OriginalProject);
+        Assert.Equal(session.Client.Id, session.SavedProject!.ClientId);
+        Assert.Equal($"AC-{DateTime.Now.Year}-002", session.SavedProject.Reference);
+        Assert.Equal($"01_CLIENTS/SITE/{session.SavedProject.Reference}_PIECE_NEUVE", session.SavedProject.RelativePath);
+    });
+
+    [Fact]
+    public Task Retrying_a_conflicted_project_creation_skips_its_reserved_reference() => WithPage(async (page, session, _) =>
+    {
+        var proposal = session.Project;
+        var issue = new WorkshopIssue(new(Guid.NewGuid(), session.State.WorkspaceId, WorkshopEntityKind.Project,
+            proposal.Id, null, JsonSerializer.SerializeToElement(proposal), DateTimeOffset.UtcNow),
+            "Cette référence correspond déjà à un dossier de l’atelier.");
+        session.State = session.State with { Projects = [], Issues = [issue] };
+        page.Refresh();
+
+        Click(page, "WorkshopIssues");
+        Click(page, "WorkshopIssueRow");
+        Assert.True(HasText(page, proposal.Reference));
+        Click(page, "WorkshopRetryIssue");
+        Assert.Equal(proposal.ProjectName, Find<TextBox>(page, "WorkshopProjectTitle").Text);
+        Click(page, "WorkshopSaveProject");
+        await WaitFor(() => session.SavedProject is not null);
+
+        var saved = session.SavedProject!;
+        Assert.Null(session.OriginalProject);
+        Assert.Equal(proposal.Id, saved.Id);
+        Assert.Equal(proposal.Notes, saved.Notes);
+        Assert.Equal($"AC-{DateTime.Now.Year}-002", saved.Reference);
+        Assert.Equal($"01_CLIENTS/SITE/{saved.Reference}_PROJET_DE_TEST", saved.RelativePath);
+        Assert.Equal(issue, Assert.Single(session.State.Issues));
+    });
+
+    [Fact]
+    public Task Completing_a_task_uses_the_local_session_and_preserves_unedited_fields() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Tâches");
+        Click(page, "WorkshopTaskRow");
+        Click(page, "WorkshopEditTask");
+        Find<CheckBox>(page, "MobileTaskCompleted").IsChecked = true;
+        Click(page, "MobileTaskSave");
+        await WaitFor(() => session.SavedTask is not null);
+        Assert.Equal(session.Task, session.OriginalTask);
+        Assert.NotNull(session.SavedTask!.CompletedAt);
+        var saved = session.SavedTask;
+        Assert.Equal(session.Task with { CompletedAt = saved.CompletedAt, UpdatedAt = saved.UpdatedAt, Steps = saved.Steps }, saved);
+        Assert.Equal<TaskStep>(session.Task.Steps!, saved.Steps!);
+    });
+
+    [Fact]
+    public Task Conflict_shows_the_proposal_and_retries_against_the_current_profile() => WithPage(async (page, session, _) =>
+    {
+        var proposal = session.Client with { CompanyName = "Nouvelle raison sociale", Notes = null };
+        session.State = session.State with
+        {
+            Issues = [new(new(Guid.NewGuid(), session.State.WorkspaceId, WorkshopEntityKind.Client,
+                session.Client.Id, "ancienne-version", JsonSerializer.SerializeToElement(proposal), DateTimeOffset.UtcNow),
+                "La fiche a été modifiée.")]
+        };
+        page.Refresh();
+        Click(page, "WorkshopIssues");
+        Click(page, "WorkshopIssueRow");
+        Assert.True(HasText(page, proposal.CompanyName!));
+        var current = session.Client with { Notes = "Fiche actualisée pendant la consultation" };
+        session.State = session.State with { Clients = [current] };
+        Click(page, "WorkshopRetryIssue");
+        Assert.Equal(proposal.CompanyName, Find<TextBox>(page, "WorkshopClientCompany").Text);
+        Click(page, "WorkshopSaveClient");
+        await WaitFor(() => session.SavedClient is not null);
+        Assert.Equal(current, session.OriginalClient);
+        Assert.Null(session.SavedClient!.Notes);
+    });
+
+    [Fact]
+    public Task Documents_browse_download_and_return_to_the_parent() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Documents");
+        await WaitFor(() => HasText(page, "Papiers"));
+        Click(page, "WorkshopDocumentFolder");
+        await WaitFor(() => HasText(page, "Bon.pdf"));
+        Click(page, "WorkshopDocumentFile");
+        await WaitFor(() => session.OpenedDocument is not null);
+        Assert.Equal("Papiers/Bon.pdf", session.OpenedDocument);
+        Assert.Equal(new byte[] { 1, 2 }, session.OpenedBytes);
+        session.OpenedDocument = null;
+        session.DocumentError = new HttpRequestException("Pas de connexion");
+        Click(page, "WorkshopDocumentFile");
+        await WaitFor(() => HasText(page, "Ce document n’est pas disponible hors ligne."));
+        Assert.Null(session.OpenedDocument);
+        Assert.True(page.CanGoBack);
+        page.GoBack();
+        await WaitFor(() => HasText(page, "Papiers") && !HasText(page, "Bon.pdf"));
+    });
+
+    private static async Task WithPage(Func<AutonomousWorkshopPage, FakeSession, Confirmation, Task> test)
+    {
+        await using var headless = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));
+        await headless.Dispatch(async () =>
+        {
+            var session = new FakeSession();
+            var confirmation = new Confirmation();
+            var page = new AutonomousWorkshopPage(() => session, () => { }, (_, _, abandon) => confirmation.Abandon = abandon,
+                (path, bytes) =>
+                {
+                    session.OpenedDocument = path;
+                    session.OpenedBytes = bytes;
+                    return System.Threading.Tasks.Task.CompletedTask;
+                });
+            var window = new Window { Content = page };
+            window.Show();
+            try { await test(page, session, confirmation); }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static T Find<T>(Control page, string id) where T : Control =>
+        VisibleControls<T>(page).Single(control =>
+            AutomationProperties.GetAutomationId(control) is { } actual && (actual == id || actual.StartsWith(id + "-", StringComparison.Ordinal)));
+
+    private static void Click(Control page, string id) => Find<Button>(page, id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static bool HasText(Control page, string text) => VisibleControls<TextBlock>(page)
+        .Any(block => block.Text?.Contains(text, StringComparison.Ordinal) == true);
+
+    private static IEnumerable<T> VisibleControls<T>(Control page) where T : Control
+    {
+        // Content presenters apply their templates during layout after a navigation or list refresh.
+        TopLevel.GetTopLevel(page)?.UpdateLayout();
+        return page.GetVisualDescendants().OfType<T>().Where(control => control.IsEffectivelyVisible);
+    }
+
+    private static async Task WaitFor(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 25 && !condition(); attempt++)
+            await System.Threading.Tasks.Task.Delay(10);
+        Assert.True(condition());
+    }
+
+    private sealed class Confirmation
+    {
+        public Action? Abandon { get; set; }
+    }
+
+    private sealed class FakeSession : IWorkshopSession
+    {
+        public FakeSession()
+        {
+            var now = DateTimeOffset.UtcNow;
+            Client = new(Guid.NewGuid(), ClientKind.Professional, "SITE", "AC", "Atelier client", null, null,
+                "Rue de la Tour", "Note d’origine", new("Léa", "Martin", "Direction", "0123456789", "lea@example.test", "0612345678"),
+                now.AddDays(-20), now, "12345678901234", "01_CLIENTS/SITE");
+            var reference = $"AC-{DateTime.Now.Year}-001";
+            Project = new(Guid.NewGuid(), Client.Id, Client.ClientCode, reference, reference + "_TEST", "Projet de test",
+                ProjectStatus.InProgress, now.AddDays(-10), null, "Préparer", "Note du projet", now, "01_CLIENTS/SITE/" + reference + "_TEST",
+                ProjectPriority.High, []);
+            Task = new(Guid.NewGuid(), "Vérifier la pièce", "Contrôler les cotes", ProjectPriority.Medium, null,
+                "Fabrication", Project.Id, Client.Id, 17.5, now.AddDays(-4), now, Steps: [new(Guid.NewGuid(), "Mesurer", true)]);
+            State = new(Guid.NewGuid(), [Client], [Project], [Task], [], now);
+        }
+
+        public ClientProfile Client { get; }
+        public ProjectProfile Project { get; }
+        public WorkTask Task { get; }
+        public WorkshopState State { get; set; }
+        public string? Problem { get; set; }
+        public bool IsBusy => false;
+        public int PendingCount { get; set; }
+        public event Action? Changed;
+        public IOException? SaveError { get; set; }
+        public HttpRequestException? DocumentError { get; set; }
+        public ClientProfile? SavedClient { get; private set; }
+        public ClientProfile? OriginalClient { get; private set; }
+        public ProjectProfile? SavedProject { get; private set; }
+        public ProjectProfile? OriginalProject { get; private set; }
+        public WorkTask? SavedTask { get; private set; }
+        public WorkTask? OriginalTask { get; private set; }
+        public string? OpenedDocument { get; set; }
+        public byte[]? OpenedBytes { get; set; }
+
+        public Task RefreshAsync(CancellationToken cancellationToken = default)
+        {
+            Changed?.Invoke();
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
+
+        public Task SaveClientAsync(ClientProfile value, ClientProfile? original, CancellationToken cancellationToken = default)
+        {
+            SavedClient = value;
+            OriginalClient = original;
+            return CompleteSave();
+        }
+
+        public Task SaveProjectAsync(ProjectProfile value, ProjectProfile? original, CancellationToken cancellationToken = default)
+        {
+            SavedProject = value;
+            OriginalProject = original;
+            return CompleteSave();
+        }
+
+        public Task SaveTaskAsync(WorkTask value, WorkTask? original, CancellationToken cancellationToken = default)
+        {
+            SavedTask = value;
+            OriginalTask = original;
+            return CompleteSave();
+        }
+
+        private Task CompleteSave() => SaveError is { } error
+            ? System.Threading.Tasks.Task.FromException(error)
+            : System.Threading.Tasks.Task.CompletedTask;
+
+        public Task<IReadOnlyList<WorkshopRemoteEntry>> ListDocumentsAsync(string relativePath, CancellationToken cancellationToken = default) =>
+            System.Threading.Tasks.Task.FromResult<IReadOnlyList<WorkshopRemoteEntry>>(relativePath switch
+            {
+                "" => [new("Papiers", true, 0, null)],
+                "Papiers" => [new("Papiers/Bon.pdf", false, 2, null)],
+                _ => []
+            });
+
+        public Task<byte[]> ReadDocumentAsync(string relativePath, CancellationToken cancellationToken = default) =>
+            DocumentError is { } error
+                ? System.Threading.Tasks.Task.FromException<byte[]>(error)
+                : System.Threading.Tasks.Task.FromResult<byte[]>([1, 2]);
+    }
+}

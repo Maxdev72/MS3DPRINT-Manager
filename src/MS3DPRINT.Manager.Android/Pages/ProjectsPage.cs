@@ -16,7 +16,7 @@ public sealed class ProjectsPage : UserControl
     private static readonly (string Label, Func<SnapshotProject, bool> Match)[] Filters =
     [
         ("Actifs", p => !p.Archived && p.Status != "Completed"),
-        ("Devis", p => !p.Archived && p.Status == "Quote"),
+        ("À faire", p => !p.Archived && p.Status == "Quote"),
         ("En cours", p => !p.Archived && p.Status == "InProgress"),
         ("Terminés", p => !p.Archived && p.Status == "Completed"),
         ("Archivés", p => p.Archived),
@@ -102,7 +102,7 @@ public sealed class ProjectsPage : UserControl
 
     public static (string Text, IBrush Back, IBrush Fore) StatusStyle(string status) => status switch
     {
-        "Quote" => ("Devis", Pal.AccentSoft, Pal.Accent),
+        "Quote" => ("À faire", Pal.AccentSoft, Pal.Accent),
         "InProgress" => ("En cours", Pal.WarningSoft, Pal.Warning),
         "Completed" => ("Terminé", Pal.SuccessSoft, Pal.Success),
         _ => (status, Pal.Neutral, Pal.Muted)

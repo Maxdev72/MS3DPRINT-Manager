@@ -87,7 +87,7 @@ public sealed class ProjectCreationService
         return (reference, profile);
     }
 
-    private static string LockName(string clientPath)
+    internal static string LockName(string clientPath)
     {
         var key = OperatingSystem.IsWindows() ? clientPath.ToUpperInvariant() : clientPath;
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));

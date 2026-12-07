@@ -36,6 +36,12 @@ public class MainActivity : AvaloniaMainActivity
         App.Main?.Resumed();
     }
 
+    protected override void OnPause()
+    {
+        App.Main?.Suspended();
+        base.OnPause();
+    }
+
     /// <summary>Android 13+ no longer calls OnBackPressed: the app registers its own callback and goes to the background when it has nothing left to close.</summary>
     private sealed class BackCallback(MainActivity activity) : OnBackPressedCallback(true)
     {

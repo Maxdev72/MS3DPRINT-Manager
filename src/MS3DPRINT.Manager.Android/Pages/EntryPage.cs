@@ -368,7 +368,7 @@ public sealed class EntryPage : UserControl
             Date = _date.SelectedDate?.DateTime
         };
         _app.Data.Draft = draft.IsEmpty ? null : draft;
-        _app.Store.Save(_app.Data);
+        if (!_app.TrySave() && _app.StorageProblem is { } problem) ShowProblem(problem);
     }
 
     /// <summary>Puts back what was typed before the app was closed.</summary>
@@ -450,7 +450,7 @@ public sealed class EntryPage : UserControl
             var saved = await _app.EnqueueAsync(item, json, _attachment);
             _app.Data.DefaultPayment = payment;
             LocalStore.Remember(revenue ? _app.Data.Clients : _app.Data.Suppliers, who);
-            _app.Store.Save(_app.Data);
+            _app.TrySave();
             _result.Content = saved.Status == "Sent"
                 ? Ui.Ui.Banner($"Envoyé : {item.Title}, {amount.ToString("0.00", French)} €. Il apparaîtra sur le PC après la synchronisation Nextcloud.", BannerKind.Success)
                 : Ui.Ui.Banner($"Enregistré sur le téléphone : {item.Title}, {amount.ToString("0.00", French)} €. L’envoi est en attente" + (saved.Error is null ? "." : " : " + saved.Error) + " Voir l’onglet Envois.", BannerKind.Warning);
@@ -472,7 +472,7 @@ public sealed class EntryPage : UserControl
             foreach (var error in _errors.Values) error.IsVisible = false;
         }
         finally { _restoring = false; }
-        _draftTimer.Stop(); _app.Data.Draft = null; _app.Store.Save(_app.Data);
+        _draftTimer.Stop(); _app.Data.Draft = null; _app.TrySave();
         RefreshSuggestions();
     }
 }

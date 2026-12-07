@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MS3DPRINT.Manager.Core.Mobile;
 
 namespace MS3DPRINT.Manager.Companion.Services;
 
@@ -60,6 +61,7 @@ public sealed class LocalStore
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
     private readonly string _directory;
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _outbox = new(1, 1);
 
     public LocalStore(string? directory = null)
     {
@@ -69,15 +71,40 @@ public sealed class LocalStore
     }
 
     public string OutboxDirectory => Path.Combine(_directory, "outbox");
+    public string TaskChangesDirectory => Path.Combine(_directory, "task-changes");
+    public string WorkshopDirectory => Path.Combine(_directory, "workshops");
     private string DataPath => Path.Combine(_directory, "compagnon.json");
-    public string SnapshotPath => Path.Combine(_directory, "etat-pc.json");
+    private string SnapshotPathFor(string folderBookmark) => Path.Combine(_directory, "etat-pc-" +
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(folderBookmark))) + ".json");
+
+    public PcSnapshot? LoadSnapshot(string? folderBookmark)
+    {
+        if (string.IsNullOrEmpty(folderBookmark)) return null;
+        var path = SnapshotPathFor(folderBookmark);
+        return File.Exists(path) ? PcSnapshotFile.Parse(File.ReadAllBytes(path)) : null;
+    }
+
+    public void SaveSnapshot(string folderBookmark, byte[] bytes)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(folderBookmark);
+        _ = PcSnapshotFile.Parse(bytes);
+        var path = SnapshotPathFor(folderBookmark);
+        var temporary = path + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, bytes);
+            File.Move(temporary, path, true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
 
     public LocalData Load()
     {
         lock (_gate)
         {
-            try { return File.Exists(DataPath) ? JsonSerializer.Deserialize<LocalData>(File.ReadAllText(DataPath)) ?? new() : new(); }
-            catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+            return File.Exists(DataPath)
+                ? JsonSerializer.Deserialize<LocalData>(File.ReadAllText(DataPath)) ?? throw new JsonException("La sauvegarde locale est vide.")
+                : new();
         }
     }
 
@@ -86,14 +113,46 @@ public sealed class LocalStore
     {
         lock (_gate)
         {
-            try
-            {
-                var temporary = DataPath + ".tmp";
-                File.WriteAllText(temporary, JsonSerializer.Serialize(data, Options));
-                File.Move(temporary, DataPath, true);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            var temporary = DataPath + ".tmp";
+            File.WriteAllText(temporary, JsonSerializer.Serialize(data, Options));
+            File.Move(temporary, DataPath, true);
         }
+    }
+
+    public async Task EnqueueAsync(LocalData data, HistoryItem item, byte[] json, byte[]? attachment)
+    {
+        if (string.IsNullOrWhiteSpace(item.BaseName) || Path.GetFileName(item.BaseName) != item.BaseName ||
+            item.BaseName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || item.AttachmentExt is not (null or ".jpg" or ".pdf"))
+            throw new IOException("Le nom de la saisie est invalide.");
+        await _outbox.WaitAsync();
+        List<HistoryItem>? previous = null;
+        var path = Path.Combine(OutboxDirectory, item.BaseName + ".json");
+        var photo = Path.Combine(OutboxDirectory, item.BaseName + (item.AttachmentExt ?? ".jpg"));
+        var created = new List<string>();
+        try
+        {
+            if (File.Exists(path) || File.Exists(photo)) throw new IOException("Cette saisie existe déjà sur le téléphone.");
+            if (attachment is not null)
+            {
+                created.Add(photo);
+                await File.WriteAllBytesAsync(photo, attachment);
+            }
+            created.Add(path);
+            await File.WriteAllBytesAsync(path, json);
+            previous = data.History;
+            item.Status = "Pending"; item.At = DateTimeOffset.Now; item.HasPhoto = attachment is not null;
+            item.AttachmentExt = attachment is null ? null : item.AttachmentExt ?? ".jpg";
+            var recentSent = previous.Where(h => h.Status == "Sent").Take(120).ToHashSet();
+            data.History = [item, .. previous.Where(h => h.Status != "Sent" || recentSent.Contains(h))];
+            Save(data);
+        }
+        catch
+        {
+            if (previous is not null) data.History = previous;
+            foreach (var file in created) File.Delete(file);
+            throw;
+        }
+        finally { _outbox.Release(); }
     }
 
     public static void Remember(List<string> list, string value, int max = 40)

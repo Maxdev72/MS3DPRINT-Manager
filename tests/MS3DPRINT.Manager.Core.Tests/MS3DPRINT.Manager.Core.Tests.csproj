@@ -21,6 +21,15 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Services/LocalStore.cs" Link="Mobile/LocalStore.cs" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Ui/Ui.cs" Link="Mobile/Ui.cs" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/TaskEditor.cs" Link="Mobile/TaskEditor.cs" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/MonitoringPage.cs" Link="Mobile/MonitoringPage.cs" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/AutonomousWorkshop*.cs" Link="Workshop/%(Filename)%(Extension)" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/Workshop*Editor.cs" Link="Workshop/%(Filename)%(Extension)" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/NextcloudConnectionPage.cs" Link="Workshop/NextcloudConnectionPage.cs" Condition="Exists('../../src/MS3DPRINT.Manager.Android/Pages/NextcloudConnectionPage.cs')" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Services/NextcloudConnectionStore*.cs" Link="Workshop/%(Filename)%(Extension)" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Services/WorkshopDocumentCache.cs" Link="Workshop/WorkshopDocumentCache.cs" Condition="Exists('../../src/MS3DPRINT.Manager.Android/Services/WorkshopDocumentCache.cs')" />
   </ItemGroup>
 
   <ItemGroup>
