@@ -46,7 +46,14 @@ Retrouver simplement ses données sur PC et sur mobile, avec une copie locale su
 - L'utilisateur veut gérer ses mails depuis le logiciel, **en lien avec la page Demandes**.
 - Piste proposée, non tranchée : le fil de mails dans chaque demande (puis dans le projet) avec [Répondre], et une zone « À trier » pour les mails non rattachés (rattacher, ou créer une demande). Autre piste : une boîte mail complète reliée aux demandes (lourde).
 - Comptes évoqués le 3 décembre : IONOS (ms3dprint.fr) et Gmail perso.
-- La page Demandes du PC mérite une refonte ; à concevoir avec le mail.
+- La page Demandes du PC mérite une refonte ; à concevoir avec le mail. Exigence de l'utilisateur : « ça doit devenir beaucoup plus pratique ! »
+- **Base retenue (7 décembre 2026) : une demande peut venir de n'importe quel canal**, garde sa source (Site, Mail, WhatsApp, SMS, Téléphone, Autre) et suit ensuite le même parcours (étapes, relances, devis, projet) :
+  - Site : automatique (existant) ;
+  - Mail : depuis « À trier » du mail intégré, bouton « Créer une demande » prérempli ;
+  - WhatsApp / SMS : partage Android du message ou d'une capture vers le Compagnon → « Nouvelle demande » préremplie (pas d'API fiable et gratuite pour les lire automatiquement) ;
+  - Appel, salon, bouche-à-oreille : bouton « Nouvelle demande » sur le PC et le téléphone.
+  - Les demandes hors site sont rangées dans le dossier de l'atelier (Nextcloud), visibles sur PC et téléphone ; celles du site restent synchronisées avec le site.
+  - L'onglet Demandes du téléphone fait partie de cette refonte.
 - Existant : les demandes viennent du formulaire de ms3dprint.fr (API du site, jeton) ; le PC lit déjà la boîte mail pour rattacher les réponses ; il n'existe pas de demande saisie à la main.
 
 ## Bloquant en cours

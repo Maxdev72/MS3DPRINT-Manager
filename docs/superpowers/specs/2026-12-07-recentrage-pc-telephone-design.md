@@ -49,7 +49,7 @@ Constats dans le code :
 
 Besoin exprimé : créer (au choix une demande, ou un client et un projet), consulter, changer l'étape et ajouter une note.
 
-Proposition : l'onglet Demandes arrive **après la refonte de la page Demandes** (et du mail), pour ne pas construire deux fois. D'ici là, l'onglet n'est pas affiché ; le « + » de Clients et de Projets couvre la saisie rapide d'un nouveau contact. **À confirmer à la relecture.**
+Proposition : l'onglet Demandes arrive **avec la refonte de la page Demandes**, conçue à part, pour ne pas construire deux fois. Base retenue pour cette refonte : une demande peut venir de n'importe quel canal (site, mail, WhatsApp, SMS, appel) et garde sa source ; sur le téléphone, le partage Android d'un message WhatsApp ou SMS crée une demande préremplie (détail dans `docs/IDEES_DEVELOPPEMENT.md`). D'ici là, l'onglet n'est pas affiché ; le « + » de Clients et de Projets couvre la saisie rapide d'un nouveau contact. **À confirmer à la relecture.**
 
 ### Ce qui disparaît du téléphone
 Pages `EntryPage`, `ProjectsPage` (copie PC), `ActivityPage`, `OutboxPage`, `SettingsPage`, `WorkshopPage` (copie PC), `MonitoringPage` ; services `ExchangeFolder`, `ShareInbox`, `MlKitOcrEngine`, `AppServices.TaskChanges` ; la vue serveur `RemoteWorkspaceView` ; le paquet ML Kit (APK plus léger) ; le partage de fichiers vers l'appli ; la reprise de photo après fermeture forcée (la photo n'a plus de destination).
