@@ -4,7 +4,7 @@
 
 ## État livré localement
 
-- **Windows 1.6.0 prête** : application Blazor Hybrid WPF/WebView2. La CI a été corrigée dans `796abd0` (délais de garde des tests indépendants de la machine GitHub plus lente) ; **le tag `v1.6.0` attend l’accord de l’utilisateur**. Comptabilité (achats, recettes, seuils, encaissements, lecture des tickets, carte « Mon entreprise ») et serveur ms3dforge.fr retirés du code ; les fichiers comptables existants de l’atelier restent sur le disque, jamais lus ni réécrits (`AccountingDataPreservedTests`). Page reprise seule après la veille (`WebViewRecovery`).
+- **Windows 1.6.0 publiée** le 7 décembre 2026 (tag `v1.6.0` sur `21b130f`, run #76 réussi) : application Blazor Hybrid WPF/WebView2. La Release contient aussi `MS3DPRINT-Compagnon.apk` 1.6.0 (versionCode 10600) signé par la clé de publication (fichier et mot de passe chez l’utilisateur, dans Bitwarden ; trois secrets `ANDROID_*` dans GitHub). Comptabilité (achats, recettes, seuils, encaissements, lecture des tickets, carte « Mon entreprise ») et serveur ms3dforge.fr retirés du code ; les fichiers comptables existants de l’atelier restent sur le disque, jamais lus ni réécrits (`AccountingDataPreservedTests`). Page reprise seule après la veille (`WebViewRecovery`).
 - **Téléphone : Compagnon 1.7 fabriqué à la main**, versionCode **9**, application `fr.ms3dprint.compagnon`, Android 8/API26 minimum, ARM64 et x86_64 (onglets Projets · Tâches · Clients · Documents, connexion par identifiant et mot de passe Nextcloud ; vérifié sur l’émulateur, onglets non testés sans atelier connecté). Il est signé avec l’ancienne clé.
 - **Signature par une clé externe** : l’utilisateur crée la clé de publication ; elle n’entre jamais dans le dépôt, seulement dans trois secrets GitHub (voir « Mises à jour du Compagnon »). Sans ces secrets, la release ne contient que Windows.
 - **Une seule réinstallation manuelle** : passer du 1.7 fait à la main (ancienne clé) à l’APK de la CI (nouvelle clé) exige de désinstaller puis réinstaller le Compagnon, car Android refuse un changement de signature. Ensuite les mises à jour sont automatiques. Prévenir l’utilisateur que le travail non envoyé est perdu à la désinstallation : envoyer d’abord.
@@ -87,7 +87,7 @@ Les scripts `tools/android/smoke.py` et `autonomous_smoke.py` exigent l’émula
 
 ## Suite souhaitée par l’utilisateur
 
-1. Tag `v1.6.0` après son accord, une fois la clé et les trois secrets créés ; puis réinstallation manuelle du Compagnon et premier contrôle de la mise à jour automatique.
+1. Réinstallation manuelle unique du Compagnon (1.7 clé de débogage → APK 1.6.0 de la Release, clé de publication), puis premier contrôle de la mise à jour automatique à la prochaine Release.
 2. Valider le lot sur le téléphone et le compte Nextcloud réels, PC éteint, hors ligne puis synchronisation, conflits et reprise PC. Les identifiants doivent être saisis dans l’APK, pas transmis dans le chat.
 3. Photos/fichiers : retirer un fichier en attente, ajout depuis le menu Partager Android ou l’onglet Documents ; rattacher une photo récupérée après fermeture par Android.
 4. Compléter demandes/calendrier. **Achats et Recettes sont mis de côté** : la comptabilité se fait dans Indy. Les scripts émulateur `smoke.py` et `monitoring_smoke.py` touchent encore ces onglets et sont à adapter.
