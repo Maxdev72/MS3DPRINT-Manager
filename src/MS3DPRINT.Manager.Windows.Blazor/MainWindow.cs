@@ -34,6 +34,8 @@ internal sealed class MainWindow : Window
         Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D));
 
         Content = NewView(services, startPath);
+        StateChanged += (_, _) => Fit();
+        IsVisibleChanged += (_, _) => Fit();
 
         // Size and place kept between launches, in the files of the current version.
         var placement = startPath == "/" ? new WindowPlacementFile("window.json") : startPath.Contains("surveillance") ? new WindowPlacementFile("surveillance-window.json") : null;
@@ -55,11 +57,40 @@ internal sealed class MainWindow : Window
         if (startPath == "/") Activated += (_, _) => _desktop.RaiseActivated();
     }
 
+    private BlazorWebView? _view;
     private CoreWebView2? _web;
+    private readonly Queue<DateTime> _recreations = new();
+
+    // Out of sight (minimised or in the notification area), the pages give memory back; they keep running.
+    // The page is told it is hidden too (document.hidden): cameras and animations stop until it shows again.
+    private void Fit()
+    {
+        if (_view is not { } view || _web is not { } web) return;
+        try
+        {
+            var hidden = WindowState == WindowState.Minimized || !IsVisible;
+            view.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
+            web.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+        }
+        catch (Exception exception) when (exception is COMException or InvalidOperationException or ObjectDisposedException) { ErrorLog.Write(exception); }
+    }
+
+    // The old view is detached then disposed; the new one has the same page, services and profile folder.
+    private void Recreate(BlazorWebView old, IServiceProvider services, string startPath)
+    {
+        if (_view != old) return; // already replaced
+        var now = DateTime.UtcNow;
+        while (_recreations.Count > 0 && now - _recreations.Peek() > TimeSpan.FromSeconds(60)) _recreations.Dequeue();
+        if (_recreations.Count >= 3) { ErrorLog.Write(new InvalidOperationException("WebView2 : vue reconstruite 3 fois en 60 s, abandon.")); return; }
+        _recreations.Enqueue(now);
+        _web = null;
+        Content = NewView(services, startPath);
+        try { ((IDisposable)old).Dispose(); } catch (Exception exception) when (exception is COMException or InvalidOperationException or ObjectDisposedException) { ErrorLog.Write(exception); }
+    }
 
     private BlazorWebView NewView(IServiceProvider services, string startPath)
     {
-        var view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services, StartPath = startPath };
+        var view = _view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services, StartPath = startPath };
         view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Ui.App) });
         // WebView2 profile with the user's data, not next to the executable that Velopack replaces at each update.
         // A test run (MS3DPRINT_WINDOW_FILE) gets its own profile, so it never joins the browser of the installed application.
@@ -72,26 +103,19 @@ internal sealed class MainWindow : Window
             e.WebView.CoreWebView2.WebMessageReceived += (_, message) => OnMessage(message);
             // An element shown full screen (Surveillance): the window fills the screen while it lasts.
             e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
-            // Out of sight (minimised or in the notification area), the pages give memory back; they keep running.
             var web = _web = e.WebView.CoreWebView2;
             web.ProcessFailed += (_, failure) =>
             {
-                ErrorLog.Write(new InvalidOperationException("WebView2 : processus arrêté (" + failure.ProcessFailedKind + "), page relancée."));
-                switch (WebViewRecovery.Decide((int)failure.ProcessFailedKind))
+                if (_view != view) return; // a view already replaced
+                var action = WebViewRecovery.Decide((int)failure.ProcessFailedKind);
+                var done = action switch { WebViewRecovery.RecoveryAction.Reload => "page rechargée", WebViewRecovery.RecoveryAction.Recreate => "vue reconstruite", _ => "rien à faire" };
+                ErrorLog.Write(new InvalidOperationException("WebView2 : processus arrêté (" + failure.ProcessFailedKind + "), " + done + "."));
+                switch (action)
                 {
                     case WebViewRecovery.RecoveryAction.Reload: Dispatcher.BeginInvoke(() => web.Reload()); break;
-                    case WebViewRecovery.RecoveryAction.Recreate: Dispatcher.BeginInvoke(() => Content = NewView(services, startPath)); break;
+                    case WebViewRecovery.RecoveryAction.Recreate: Dispatcher.BeginInvoke(() => Recreate(view, services, startPath)); break;
                 }
             };
-            // The page is told it is hidden too (document.hidden): cameras and animations stop until it shows again.
-            void Fit()
-            {
-                var hidden = WindowState == WindowState.Minimized || !IsVisible;
-                e.WebView.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
-                web.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
-            }
-            StateChanged += (_, _) => Fit(); // shortcut: a rebuilt view leaves these handlers of the old one behind, harmless and rare
-            IsVisibleChanged += (_, _) => Fit();
         };
         return view;
     }
@@ -107,6 +131,7 @@ internal sealed class MainWindow : Window
             {
                 if (_web is not { } web) return;
                 var alive = web.ExecuteScriptAsync("1");
+                _ = alive.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted); // observed even after the timeout
                 if (await Task.WhenAny(alive, Task.Delay(TimeSpan.FromSeconds(5))) != alive) web.Reload();
             }).Task.Unwrap();
         }
