@@ -4,7 +4,7 @@
 
 ## État livré localement
 
-- Android **1.5**, versionCode **6**, application `fr.ms3dprint.compagnon`, Android 8/API26 minimum, ARM64 et x86_64.
+- Android **1.7**, versionCode **9** (onglets Projets · Tâches · Clients · Documents, connexion par identifiant et mot de passe Nextcloud ; APK Release signé vérifié sur l’émulateur le 7 décembre 2026, onglets non testés sans atelier connecté), application `fr.ms3dprint.compagnon`, Android 8/API26 minimum, ARM64 et x86_64.
 - Windows **1.5.19**, application Blazor Hybrid WPF/WebView2.
 - Sources et tests publiés pour reprendre le développement. Aucun tag, GitHub Release ou déploiement Play Store n’est inclus dans cette publication de branche.
 - Les binaires, journaux de build, sauvegardes et résultats locaux restent sous `outputs/`, ignoré par Git. Dernière livraison locale : `outputs/android-upgrade/delivery/MS3DPRINT Compagnon.apk` et `MS3DPRINTManager-win-Setup.exe`, avec INSTALLATION.txt et validation.json.
