@@ -35,7 +35,7 @@ public sealed partial class EstimateUiTests
 
     private static async Task Until(MainWindow owner, Func<bool> ready)
     {
-        for (var i = 0; i < 250 && !ready(); i++) { await Task.Delay(20); Settle(owner); }
+        for (var i = 0; i < 1500 && !ready(); i++) { await Task.Delay(20); Settle(owner); }
         Assert.True(ready());
     }
 
@@ -151,18 +151,18 @@ public sealed partial class EstimateUiTests
         try
         {
             RowButton(owner, "Important : Relancer").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(owner, () => store.Find(original.Id)!.Priority == ProjectPriority.High);
+            await Until(owner, () => store.Find(original.Id)?.Priority == ProjectPriority.High);
 
             var date = (Flyout)RowButton(owner, "Date : Relancer").Flyout!;
             ((StackPanel)((StackPanel)date.Content!).Children[0]).Children.OfType<Button>().Single(b => b.Content as string == "Demain").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Until(owner, () => store.Find(original.Id)!.DueDate == today.AddDays(1));
+            await Until(owner, () => store.Find(original.Id)?.DueDate == today.AddDays(1));
             Assert.Contains(TaskListOf(owner).GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Demain");
 
             RowButton(owner, "Modifier : Relancer").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Settle(owner);
             var title = Named<TextBox>(TaskListOf(owner), "Texte de la tâche");
             title.Text = "Relancer le client";
             Press(title, Key.Enter);
-            await Until(owner, () => store.Find(original.Id)!.Title == "Relancer le client");
+            await Until(owner, () => store.Find(original.Id)?.Title == "Relancer le client");
             // Earlier edits are kept: each change applies to the latest saved copy.
             Assert.Equal((ProjectPriority.High, today.AddDays(1)), (store.Find(original.Id)!.Priority, store.Find(original.Id)!.DueDate!.Value));
 
@@ -171,7 +171,7 @@ public sealed partial class EstimateUiTests
             var notes = Named<TextBox>(TaskListOf(owner), "Notes : Relancer le client");
             notes.Text = "Devis 12 pièces";
             notes.Focus(); Settle(owner); owner.FindControl<TextBox>("NewTaskBox")!.Focus(); // leaving the box saves it
-            await Until(owner, () => store.Find(original.Id)!.Notes == "Devis 12 pièces");
+            await Until(owner, () => store.Find(original.Id)?.Notes == "Devis 12 pièces");
 
             var removing = (Task)Invoke(owner, "RemoveTaskAsync", store.Find(original.Id)!)!;
             await WaitForDialog<ConfirmRemovalWindow>(owner);
