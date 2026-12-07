@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## Version 1.6.0 — 7 décembre 2026
+
+- La page ne reste plus blanche après la sortie de veille : si l’affichage s’arrête, il se recharge ou se reconstruit seul ; au réveil, le logiciel vérifie que la page répond.
+- Comptabilité retirée : Achats, Recettes, seuils d’activité, encaissements, lecture des tickets et carte « Mon entreprise » disparaissent. Indy fait foi. Les registres et fichiers comptables déjà présents dans l’atelier restent sur le disque, sans être lus, modifiés ni effacés ; une migration d’atelier les copie toujours.
+- Serveur ms3dforge.fr retiré du PC : plus de bandeau serveur ni d’assistant de migration. Un PC resté en mode serveur repart sur l’atelier local ; aucune donnée n’est touchée.
+- Paramètres s’ouvre sur « Tarifs ».
+- Compagnon Android 1.7 : quatre onglets Projets · Tâches · Clients · Documents, ouverture sur Tâches avec le même ordre que le PC, bouton « + » de création ; connexion en un formulaire (cloud.ms3dprint.fr prérempli, identifiant et mot de passe Nextcloud, dossier de l’atelier trouvé seul). L’ancienne architecture (saisies, activité, relais PC, surveillance) est retirée du téléphone.
+
 ## Version 1.5.21 — 7 décembre 2026
 
 - Publication de la 1.5.20, dont la vérification automatique avait échoué : les tests d’écrans attendent désormais la fin réelle des actions au lieu d’un délai fixe.

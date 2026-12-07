@@ -5,28 +5,24 @@
 ## État livré localement
 
 - Android **1.7**, versionCode **9** (onglets Projets · Tâches · Clients · Documents, connexion par identifiant et mot de passe Nextcloud ; APK Release signé vérifié sur l’émulateur le 7 décembre 2026, onglets non testés sans atelier connecté), application `fr.ms3dprint.compagnon`, Android 8/API26 minimum, ARM64 et x86_64.
-- Windows **1.5.19**, application Blazor Hybrid WPF/WebView2.
+- Windows **1.6.0** préparée (non publiée : la vérification GitHub de la 1.5.21 échoue encore, journal à lire), application Blazor Hybrid WPF/WebView2. Comptabilité (achats, recettes, seuils, encaissements, lecture des tickets, carte « Mon entreprise ») et serveur ms3dforge.fr retirés du code ; les fichiers comptables existants de l’atelier restent sur le disque, jamais lus ni réécrits (`AccountingDataPreservedTests`). Page reprise seule après la veille (`WebViewRecovery`).
 - Sources et tests publiés pour reprendre le développement. Aucun tag, GitHub Release ou déploiement Play Store n’est inclus dans cette publication de branche.
 - Les binaires, journaux de build, sauvegardes et résultats locaux restent sous `outputs/`, ignoré par Git. Dernière livraison locale : `outputs/android-upgrade/delivery/MS3DPRINT Compagnon.apk` et `MS3DPRINTManager-win-Setup.exe`, avec INSTALLATION.txt et validation.json.
 - La signature APK est encore celle de débogage utilisée pour les installations directes précédentes. Préparer une stratégie de signature de production avant diffusion large, en tenant compte des mises à jour des installations existantes.
 
 ## Fonctions Android actuelles
 
-### Connexion directe à Nextcloud
+### Connexion à Nextcloud
 
-Dans Plus → Connexion directe Nextcloud, un assistant (7 décembre 2026, `Core/Workshop/NextcloudLoginFlow.cs`) demande seulement l’adresse du Nextcloud, fait valider l’accès dans le navigateur (Login Flow v2 : Nextcloud crée le mot de passe d’application), retrouve l’identifiant de compte WebDAV, puis fait choisir le dossier de l’atelier (reconnu s’il contient `.ms3dprint-manager` ou `01_CLIENTS`). Non validé contre un vrai Nextcloud. La saisie manuelle reste disponible : adresse **HTTPS WebDAV du dossier racine de l’atelier**, identifiant et mot de passe d’application. Les accès sont chiffrés dans le stockage privé Android avec Keystore ; aucun secret dans l’atelier partagé. Le compte réel de l’utilisateur n’a pas été configuré par l’agent.
+Réglages (roue dentée) : un seul formulaire, `cloud.ms3dprint.fr` prérempli (« Autre adresse » pour le changer), identifiant et mot de passe Nextcloud. Le téléphone échange le mot de passe contre un mot de passe d’application (`NextcloudLoginFlow.SignInAsync`, OCS `getapppassword`), efface le mot de passe saisi, puis trouve seul le dossier de l’atelier (`WorkshopFolderFinder` : racine et deux niveaux, dossier reconnu s’il contient `.ms3dprint-manager` ou `01_CLIENTS`) ; plusieurs dossiers → choix dans l’explorateur. « Se connecter avec le navigateur » (Login Flow v2) reste en secours. Formulaire WebDAV retiré. Non validé contre le vrai cloud. Accès chiffrés par Keystore ; aucun secret dans l’atelier partagé.
 
 Mon atelier autonome contient Clients, Projets, Tâches et Documents. Après connexion, les onglets Atelier/Projets pointent vers ces données. Création/modification clients et projets, tâches/sous-tâches et achèvement sont disponibles. Les chemins, UUID, codes et références des fiches existantes ne sont pas modifiables dans ce lot. Pas de suppression client/projet.
 
 Documents parcourt les fichiers existants de l’atelier et ouvre/télécharge une copie jusqu’à 32 Mio. Le cache sert hors ligne après téléchargement. Fiche projet → Photographier / Ajouter des fichiers (7 décembre 2026) : le fichier est d’abord gardé dans le stockage privé du téléphone (`uploads/`), puis envoyé à la synchronisation dans `06_PHOTOS_RENDUS` (images) ou `02_FICHIERS_CLIENT` (autres), 32 Mio maximum, sans jamais écraser (« nom (2) ») ; une copie identique déjà présente compte comme envoyée. Pour un projet créé sur le téléphone, le fichier attend que le PC ait créé le dossier et publié la fiche. Pas encore : retirer un fichier en attente, ajout depuis le menu Partager Android ou l’onglet Documents ; une photo récupérée après fermeture de l’application par Android part vers la saisie d’achat. Non validé sur émulateur ni téléphone. Les dossiers historiques sans fiche sont parcourables, sans création automatique de profils.
 
-### Fonctions historiques conservées
+### Ancienne architecture retirée (Compagnon 1.7)
 
-Le dossier Echanges mobile sert encore aux saisies achats/recettes avec tickets/PDF et reconnaissance, à la copie PC des projets/contacts/demandes/calendrier/activité, aux tâches de cette copie et à la surveillance différée des imprimantes. Le PC propose l’import des achats/recettes pour confirmation.
-
-Surveillance : états, progression, couches, temps restant, températures et alertes HMS publiés par le PC toutes les trois minutes, puis délai Nextcloud. L’APK affiche l’ancienneté et conserve la dernière observation. **Pas de caméra Android, surveillance directe des imprimantes, ni notification instantanée en arrière-plan.**
-
-Plus → Calendrier et demandes (copie PC) conserve l’accès historique. L’accès Serveur est une connexion séparée et ne doit pas devenir la source principale à la place du Nextcloud choisi par l’utilisateur.
+Saisies achats/recettes, Activité, copie PC (snapshot), relais par Echanges mobile, accès Serveur et surveillance sont retirés du téléphone. Le téléphone parle seulement à Nextcloud. La surveillance reste sur le PC (Bambu Handy pour les alertes). Les anciennes saisies jamais envoyées restent dans les données locales du téléphone, non effacées.
 
 ## Architecture à préserver
 
