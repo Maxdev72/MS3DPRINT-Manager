@@ -79,7 +79,7 @@ dotnet build src/MS3DPRINT.Manager.Android -c Release '-bl:outputs/android-{}.bi
 
 Android n’est pas dans la solution principale : il nécessite le workload .NET Android, le SDK et JDK21. Les tests Core incluent des contrôles Avalonia.Headless ; leurs tâches Dispatch doivent retourner une valeur pour éviter les assertions perdues dans un async void. Sérialiser les compilations partageant les mêmes sorties, ne pas reconstruire une assembly encore tenue par un testhost.
 
-Les scripts `tools/android/smoke.py`, `autonomous_smoke.py`, `monitoring_smoke.py` et `task_edit_smoke.py` exigent l’émulateur isolé de référence, `ANDROID_SERIAL=emulator-5580`. Ils utilisent des données fictives et certains réinitialisent l’application/dossier fictif : **ne jamais les lancer sur le téléphone réel**. Le worker `tools/MobileTaskBridgeSmoke` refuse les ateliers non créés pour ses tests. Voir `docs/application-compagnon-android.md` pour les prérequis locaux.
+Les scripts `tools/android/smoke.py` et `autonomous_smoke.py` exigent l’émulateur isolé de référence, `ANDROID_SERIAL=emulator-5580`. Ils utilisent des données fictives et certains réinitialisent l’application/dossier fictif : **ne jamais les lancer sur le téléphone réel**. Le worker `tools/MobileTaskBridgeSmoke` refuse les ateliers non créés pour ses tests. Voir `docs/application-compagnon-android.md` pour les prérequis locaux.
 
 ## Suite souhaitée par l’utilisateur
 

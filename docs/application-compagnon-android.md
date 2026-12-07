@@ -40,7 +40,6 @@ Les états distinguent enregistrement local, transmission, attente du PC, applic
 
 Le protocole lie chaque intention à un identifiant persistant d’atelier, à la version de tâche publiée et à une empreinte de contenu. Les reçus sont conservés dans `.ms3dprint-manager/mobile-task-receipts` ; les intentions traitées sont archivées sous `Echanges mobile/Traites/Modifications`. Il ne s’agit pas d’un verrou distribué entre plusieurs PC : un seul Manager PC applique les commandes de cet atelier. Les anciens PC et snapshots restent en consultation.
 
-Le test `tools/android/task_edit_smoke.py`, après compilation de `tools/MobileTaskBridgeSmoke`, vérifie sur émulateur isolé la modification appliquée et son reçu, le conflit sans écrasement, puis la création sans doublon. Le petit outil PC refuse les dossiers réels et travaille uniquement dans un dossier fictif vide créé pour ce test.
 
 ## Mise à niveau 1.2 — atelier Nextcloud
 
