@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace MS3DPRINT.Manager.Core.Revenues;
+namespace MS3DPRINT.Manager.Core.Tests.TestSupport;
 
 /// <summary>One printed line of a text-only PDF: columns start at fixed x positions (points).</summary>
 public sealed record PdfLine(IReadOnlyList<string> Cells, bool Bold = false, bool Struck = false);

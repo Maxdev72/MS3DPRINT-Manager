@@ -126,6 +126,12 @@ public sealed partial class EstimateUiTests : IDisposable
         if (args.Length < parameters.Length) args = [.. args, .. parameters.Skip(args.Length).Select(p => p.DefaultValue)];
         return info.Invoke(window, args);
     }
+    private static void CloseTestPanel(MainWindow owner)
+    {
+        if (typeof(MainWindow).GetField("_panel", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(owner) is DialogWindow panel) panel.Close(false);
+    }
+    private static T NamedControl<T>(Control root, string name) where T : Control
+        => Assert.Single(root.GetVisualDescendants().OfType<T>().Where(c => Avalonia.Automation.AutomationProperties.GetName(c) == name));
     private static T Field<T>(MainWindow window, string name) => (T)typeof(MainWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
     private static void Text(MainWindow window, string name, string value) { window.FindControl<TextBox>(name)!.Text = value; Dispatcher.UIThread.RunJobs(); }
     private static void Click(MainWindow window, string name) { Dispatcher.UIThread.RunJobs(); window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
@@ -246,8 +252,8 @@ public sealed partial class EstimateUiTests : IDisposable
     public Task Pdf_preview_lists_every_page_and_finds_text() => Run(async () =>
     {
         var path = Path.Combine(_root, "preview-search.pdf");
-        var lines = new[] { new MS3DPRINT.Manager.Core.Revenues.PdfLine(["Facture", "Imprimante résine"]), new MS3DPRINT.Manager.Core.Revenues.PdfLine(["Total", "128,50"]) };
-        File.WriteAllBytes(path, MS3DPRINT.Manager.Core.Revenues.SimplePdfWriter.Write("Registre", ["Test"], new MS3DPRINT.Manager.Core.Revenues.PdfLine(["Libellé", "Montant"]), lines, [40, 300], [30, 20]));
+        var lines = new[] { new MS3DPRINT.Manager.Core.Tests.TestSupport.PdfLine(["Facture", "Imprimante résine"]), new MS3DPRINT.Manager.Core.Tests.TestSupport.PdfLine(["Total", "128,50"]) };
+        File.WriteAllBytes(path, MS3DPRINT.Manager.Core.Tests.TestSupport.SimplePdfWriter.Write("Registre", ["Test"], new MS3DPRINT.Manager.Core.Tests.TestSupport.PdfLine(["Libellé", "Montant"]), lines, [40, 300], [30, 20]));
         var preview = new MS3DPRINT.Manager.Windows.App.DocumentPreviewWindow(path);
         T Field<T>(string name) => (T)preview.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(preview)!;
         preview.Show();
@@ -1887,7 +1893,7 @@ public sealed partial class EstimateUiTests : IDisposable
             var categories = window.FindControl<WrapPanel>("SettingsCategories");
             Assert.NotNull(categories);
             var cards = window.FindControl<StackPanel>("StorageList")!.Children;
-            Assert.Equal(5, cards.Count(c => c.IsVisible)); // company information + activity thresholds + mobile app + quote pricing + remote access
+            Assert.Equal(3, cards.Count(c => c.IsVisible)); // mobile app + quote pricing + remote access
             Assert.Contains(cards.Where(c => c.IsVisible).SelectMany(c => c.GetLogicalDescendants()).OfType<Button>(), b => b.Content as string == "Ouvrir l’atelier distant MS3DForge");
             Assert.All(cards.Where(c => c.IsVisible), c => Assert.Equal("atelier", Assert.IsType<Border>(c).Tag));
             var storage = categories.Children.OfType<Button>().Single(b => b.Tag as string == "storage");
@@ -1933,7 +1939,7 @@ public sealed partial class EstimateUiTests : IDisposable
             Invoke(owner, "EstimateWorkshopSettings_Click", null, new RoutedEventArgs());
             Assert.Equal("", owner.FindControl<TextBox>("SettingsSearchBox")!.Text);
             for (var i = 0; i < 100 && owner.FindControl<StackPanel>("StorageList")!.Children.Count == 0; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
-            Assert.Equal(5, owner.FindControl<StackPanel>("StorageList")!.Children.Count(c => c.IsVisible));
+            Assert.Equal(3, owner.FindControl<StackPanel>("StorageList")!.Children.Count(c => c.IsVisible));
         }
         finally { owner.Close(); }
     });

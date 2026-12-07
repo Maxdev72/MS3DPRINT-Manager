@@ -2,9 +2,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text;
-using System.Text.Json.Serialization;
-using MS3DPRINT.Manager.Core.Purchases;
-using MS3DPRINT.Manager.Core.Revenues;
 using MS3DPRINT.Manager.Core.Clients;
 using MS3DPRINT.Manager.Core.Projects;
 using MS3DPRINT.Manager.Core.Collections;
@@ -147,7 +144,6 @@ public sealed class PortableWorkspaceMigrationService
 
     private static void ConvertJournals(string workspace, List<MigrationTransformation> changes, string preparation)
     {
-        var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };
         foreach (var kind in new[] { "purchases", "revenues" })
         {
             var directory = Path.Combine(workspace, ".ms3dprint-manager", kind);
@@ -167,6 +163,9 @@ public sealed class PortableWorkspaceMigrationService
                         if (string.IsNullOrWhiteSpace(lines[i])) continue;
                         var root = JsonNode.Parse(lines[i]) as JsonObject ?? throw new InvalidDataException();
                         var type = root["Type"]?.GetValue<string>();
+                        // Former accounting registers (Indy is now the reference): an unreadable line still blocks, checked as plain JSON.
+                        var payload = type switch { "entry" => "Entry", "cancellation" => "Cancellation", "correction" => "Correction", "pointing" => "Pointing", _ => null };
+                        if (payload is null || root[payload] is not JsonObject) throw new InvalidDataException();
                         var entry = (type == "entry" ? root["Entry"] : type == "correction" ? root["Correction"]?["Entry"] : null) as JsonObject;
                         var field = kind == "purchases" ? "DocumentPath" : "InvoicePdfPath";
                         if (entry?[field] is not { } path || string.IsNullOrEmpty(path.GetValue<string>())) continue;
@@ -175,8 +174,6 @@ public sealed class PortableWorkspaceMigrationService
                             throw new InvalidDataException();
                         if (type == "correction" && (root["Correction"]?["EntryId"]?.GetValue<Guid>() != id
                             || root["Correction"]?["Id"]?.GetValue<Guid>() is not { } correctionId || correctionId == Guid.Empty)) throw new InvalidDataException();
-                        if (kind == "purchases") _ = entry.Deserialize<PurchaseEntry>(options) ?? throw new InvalidDataException();
-                        else _ = entry.Deserialize<RevenueEntry>(options) ?? throw new InvalidDataException();
                         var original = path.GetValue<string>();
                         var normalized = Normalize(original, null);
                         if (normalized.StartsWith(".ms3dprint-manager/", StringComparison.Ordinal)
@@ -194,8 +191,6 @@ public sealed class PortableWorkspaceMigrationService
                         Save(Path.Combine(preparation, "transformations.json"), changes);
                         Write(file, after);
                     }
-                    var errors = kind == "purchases" ? new PurchaseJournal(workspace).Load(year).Errors : new RevenueJournal(workspace).Load(year).Errors;
-                    if (errors.Count != 0) throw new InvalidDataException();
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or JsonException or ArgumentException or InvalidOperationException or FormatException)
                 { throw new MetadataFailure(relative, e); }

@@ -83,7 +83,7 @@ public sealed partial class EstimateUiTests
             Press(filterSearch, Key.Enter);
             await Until(owner, () => owner.FindControl<TextBlock>("TaskViewTitle")!.Text == "Coque téléphone");
         }
-        finally { CloseInvoiceTestPanel(owner); owner.Close(); }
+        finally { CloseTestPanel(owner); owner.Close(); }
     });
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed partial class EstimateUiTests
             Assert.Equal("Tâches", owner.FindControl<TextBlock>("TaskViewTitle")!.Text);
             Assert.False(back.IsVisible);
         }
-        finally { CloseInvoiceTestPanel(owner); owner.Close(); }
+        finally { CloseTestPanel(owner); owner.Close(); }
     });
 
     [Fact]
@@ -181,6 +181,6 @@ public sealed partial class EstimateUiTests
             await WaitForDialog<ConfirmRemovalWindow>(owner); DialogAction(owner, "Confirmer le retrait"); await removing;
             Assert.True(Assert.Single(store.LoadAll()).IsDeleted);
         }
-        finally { CloseInvoiceTestPanel(owner); owner.Close(); }
+        finally { CloseTestPanel(owner); owner.Close(); }
     });
 }

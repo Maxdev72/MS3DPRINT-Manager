@@ -140,8 +140,6 @@ public partial class MainWindow
         StorageList.HorizontalAlignment = HorizontalAlignment.Stretch;
         var providers = await Task.Run(() => new WorkspaceStorageReader().Load(workspaceRoot));
         if (!IsWorkspaceLoadCurrent(load)) return;
-        AddSettingsCard("atelier", BuildCompanySettingsCard(workspaceRoot));
-        AddSettingsCard("atelier", BuildThresholdsSettingsCard(workspaceRoot));
         AddSettingsCard("atelier", BuildMobileSettingsCard(workspaceRoot));
         AddSettingsCard("atelier", BuildWorkshopSettingsCard(workspaceRoot));
         var remote = new Button { Content = "Ouvrir l’atelier distant MS3DForge", MinHeight = 42 };

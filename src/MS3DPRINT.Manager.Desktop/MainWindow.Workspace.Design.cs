@@ -20,12 +20,8 @@ public partial class MainWindow
     private void InitializeWorkspaceDesign()
     {
         Classes.Add("workbench-ui");
-        InitializeRevenueDrop();
         StartMobilePublication();
         UseListToolbar(PrintersWorkspacePanel, [], _printerPageSummary, "Nouvelle imprimante");
-        DecorateInventoryPage(RevenuesWorkspacePanel, "Livre des recettes", _revenuePageSummary, "Enregistrer un encaissement");
-        if (RevenuesWorkspacePanel.Child is Grid { Children: [Grid revenueToolbar, ..] } && revenueToolbar.Children[0] is StackPanel revenueHeading) revenueHeading.Children.Add(_revenueThresholdNote);
-        DecorateInventoryPage(PurchasesWorkspacePanel, "Registre des achats", _purchasePageSummary, "Enregistrer un achat");
         // The page title already says « Filaments »: the toolbar carries search, family, count and the creation button.
         UseListToolbar(FilamentsWorkspacePanel, [ListToolbar.Search(ListToolbar.Detach(FilamentSearch)), ListToolbar.Detach(FilamentFamily), ListToolbar.Detach(FilamentClearButton)], _filamentPageSummary, "Nouveau filament");
         // The emptied filter row goes away entirely, so the table sits right under the toolbar like on the other lists.
@@ -38,7 +34,7 @@ public partial class MainWindow
         FilamentFamily.Width = 220;
         UseListToolbar(TrashWorkspacePanel, [], _trashPageSummary, null);
         UseListToolbar(CollectionsWorkspacePanel, [ListToolbar.Detach(CollectionFilters)], _collectionPageSummary, "Nouvelle collection");
-        foreach (var panel in new[] { ProjectsWorkspacePanel, ClientsWorkspacePanel, CollectionsWorkspacePanel, FilamentsWorkspacePanel, PrintersWorkspacePanel, RevenuesWorkspacePanel, PurchasesWorkspacePanel, TrashWorkspacePanel, FolderWorkspacePanel })
+        foreach (var panel in new[] { ProjectsWorkspacePanel, ClientsWorkspacePanel, CollectionsWorkspacePanel, FilamentsWorkspacePanel, PrintersWorkspacePanel, TrashWorkspacePanel, FolderWorkspacePanel })
             panel.Classes.Add("workspace-sheet");
     }
 

@@ -79,6 +79,6 @@ public sealed partial class EstimateUiTests
             Assert.Equal(accept?2:3,dialog.Paths.Count);
             Assert.False(dialog.GetVisualDescendants().OfType<CheckBox>().First(c=>c.IsChecked==false).IsChecked);
         }
-        finally{dialog.Close(false);CloseInvoiceTestPanel(owner);owner.Close();}
+        finally{dialog.Close(false);CloseTestPanel(owner);owner.Close();}
     });
 }

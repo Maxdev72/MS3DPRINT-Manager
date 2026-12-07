@@ -87,7 +87,7 @@ public sealed partial class RemoteWorkspaceView : UserControl, IDisposable
         _taskList.Children.Add(Text("Aucune tâche chargée."));
         var body = new StackPanel { Spacing = 16, Margin = new Thickness(16), MaxWidth = 850, HorizontalAlignment = HorizontalAlignment.Stretch };
         body.Children.Add(Text("MS3DForge · Atelier distant", size: 24));
-        body.Children.Add(Text("Clients, projets et tâches du serveur. Les achats et recettes du compagnon restent liés au dossier d’échange local. Cette vue n’écrit jamais dans l’atelier local."));
+        body.Children.Add(Text("Clients, projets et tâches du serveur. Cette vue n’écrit jamais dans l’atelier local."));
         body.Children.Add(Card("Connexion sécurisée", _server, _name, _password, _login, _logout, _status, _lastRead, _refresh, _receipt));
         body.Children.Add(Card("Clients", _clients, new Expander { Header = "Créer un client", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(_kind, _clientCode, _company, _firstName, _lastName, _email, _phone, _address, _clientNotes, createClient) }));
         body.Children.Add(Card("Projets du client", _projects, _projectInfo, new Expander { Header = "Créer un projet", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(_projectName, _description, _dueDate, _priority, _createProject) }));

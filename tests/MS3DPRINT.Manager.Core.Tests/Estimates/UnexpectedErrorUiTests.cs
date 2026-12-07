@@ -21,6 +21,6 @@ public sealed partial class EstimateUiTests
             await WaitForDialog<ConfirmRestartWindow>(owner);
             DialogAction(owner, "Continuer quand même");
         }
-        finally { CloseInvoiceTestPanel(owner); owner.Close(); }
+        finally { CloseTestPanel(owner); owner.Close(); }
     });
 }

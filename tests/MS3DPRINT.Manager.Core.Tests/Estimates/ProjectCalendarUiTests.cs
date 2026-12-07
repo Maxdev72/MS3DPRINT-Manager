@@ -102,7 +102,7 @@ public sealed partial class EstimateUiTests
             Assert.Equal("Faire valider",Assert.Single(store.LoadAll().Single().Tasks!).Title);
             Assert.Equal(ProjectStatus.Quote,store.LoadAll().Single().Status);
         }
-        finally {CloseInvoiceTestPanel(owner);owner.Close();}
+        finally {CloseTestPanel(owner);owner.Close();}
     });
 
     [Fact]
@@ -164,6 +164,6 @@ public sealed partial class EstimateUiTests
             Assert.Equal("Modifié ailleurs",store.LoadAll().Single().Notes);
             DialogAction(owner,"Annuler");
         }
-        finally{CloseInvoiceTestPanel(owner);owner.Close();}
+        finally{CloseTestPanel(owner);owner.Close();}
     });
 }

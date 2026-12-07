@@ -4,7 +4,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MS3DPRINT.Manager.Core.Estimates;
-using MS3DPRINT.Manager.Core.Revenues;
 using MS3DPRINT.Manager.Core.Projects;
 using MS3DPRINT.Manager.Desktop.Dashboard;
 
@@ -50,8 +49,6 @@ public partial class MainWindow
         estimate.Click += async (_, _) => await StartProjectEstimateAsync(project);
         var folder = new Button { Content = Icons.Label("IconOpen", "Ouvrir le dossier"), Tag = project.ProjectPath };
         folder.Click += OpenFolder_Click;
-        var collect = new Button { Content = Icons.Label("IconBook", "Enregistrer un encaissement"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        collect.Click += async (_, _) => await RecordProjectCollectionAsync(project);
         // Two actions that move the project forward stay visible; everything else sits in one menu.
         var edit = new Button { Content = Icons.Label("IconEdit", "Modifier la fiche"), Tag = project };
         edit.Click += EditProject_Click;
@@ -60,15 +57,12 @@ public partial class MainWindow
         var more = CreateOverflowActions([edit, folder, .. CreateProjectCopyActions(project), duplicate]);
         Avalonia.Automation.AutomationProperties.SetName(more, "Autres actions du projet");
         ToolTip.SetTip(more, "Modifier la fiche, ouvrir le dossier, copier, dupliquer");
-        var secondary = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { collect, more } };
-        Grid.SetColumn(more, 1);
-        content.Children.Add(new StackPanel { Spacing = 8, Children = { estimate, secondary } });
+        content.Children.Add(new StackPanel { Spacing = 8, Children = { estimate, more } });
 
         content.Children.Add(CreateProjectNote(project));
         if (BuildProjectTasksSection(project) is { } tasks) content.Children.Add(tasks);
 
         content.Children.Add(BuildClassificationSection(project));
-        content.Children.Add(BuildProjectBalanceSection(project));
 
         var history = new StackPanel { Spacing = 4 };
         try
@@ -101,20 +95,6 @@ public partial class MainWindow
             content.Children.Add(new TextBlock { Text = "Les estimations liées sont indisponibles. Retrouvez-les dans Estimations après vérification de l’espace de travail.", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } });
         }
         return new Border { Classes = { "project-overview" }, Child = content };
-    }
-
-    /// <summary>Opens the revenue entry with the project's client, reference and the price of its latest quote as proposals.</summary>
-    private async Task RecordProjectCollectionAsync(ProjectSummary project)
-    {
-        decimal? suggested = null;
-        try
-        {
-            var root = WorkspaceRoot;
-            suggested = await Task.Run(() => new EstimateStore(root).LoadReadable().Where(q => q.ProjectReference == project.Reference)
-                .OrderByDescending(q => q.CreatedAt).Select(q => (decimal?)q.Result.FinalPrice).FirstOrDefault());
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException) { }
-        await OpenRevenueEntryAsync(null, new RevenueSuggestion(project.ClientTitle(), project.ClientPath, project.Reference, project.Title(), suggested));
     }
 
     private async Task StartProjectEstimateAsync(ProjectSummary project)

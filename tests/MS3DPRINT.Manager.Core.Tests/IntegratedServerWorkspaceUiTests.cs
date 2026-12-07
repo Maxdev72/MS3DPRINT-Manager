@@ -40,7 +40,7 @@ public sealed class IntegratedServerWorkspaceUiTests
                     Assert.Equal("Atelier serveur", window.FindControl<TextBlock>("WorkspaceNameText")!.Text);
                     Assert.NotNull(window.FindControl<TextBox>("ServerAccount"));
                     // Pages not hosted by the server stay reachable on this PC, without server requests or a mode switch.
-                    await Invoke(window, "NavigateToWorkspaceAsync", "Achats");
+                    await Invoke(window, "NavigateToWorkspaceAsync", "Imprimantes");
                     Assert.DoesNotContain("indisponible", window.FindControl<TextBlock>("ServerConnectionStatus")!.Text);
                     Assert.Equal(0, handler.Requests);
                     Assert.False(window.FindControl<Button>("WorkspaceModeButton")!.IsVisible);

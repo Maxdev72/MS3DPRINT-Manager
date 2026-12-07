@@ -47,8 +47,6 @@ public partial class MainWindow
         EstimatesWorkspacePanel.IsVisible = destination == "Estimations";
         PrintersWorkspacePanel.IsVisible = destination == "Imprimantes";
         MonitoringWorkspacePanel.IsVisible = destination == "Surveillance";
-        RevenuesWorkspacePanel.IsVisible = destination == "Recettes";
-        PurchasesWorkspacePanel.IsVisible = destination == "Achats";
         ModelSearchWorkspacePanel.IsVisible = destination == "Modèles 3D";
         RenderWorkspacePanel.IsVisible = destination == "Rendu produit";
         // Leaving the render page closes its Blenders (memory and graphics card back at once).
@@ -63,7 +61,7 @@ public partial class MainWindow
         RevealWorkspace(destination switch
         {
             "Projets" => ProjectsWorkspacePanel, "Tâches" => TasksWorkspacePanel, "Clients" => ClientsWorkspacePanel, "Collections" => CollectionsWorkspacePanel,
-            "Filaments" => FilamentsWorkspacePanel, "Estimations" => EstimatesWorkspacePanel, "Imprimantes" => PrintersWorkspacePanel, "Surveillance" => MonitoringWorkspacePanel, "Recettes" => RevenuesWorkspacePanel, "Achats" => PurchasesWorkspacePanel, "Documents" => DocumentsWorkspacePanel,
+            "Filaments" => FilamentsWorkspacePanel, "Estimations" => EstimatesWorkspacePanel, "Imprimantes" => PrintersWorkspacePanel, "Surveillance" => MonitoringWorkspacePanel, "Documents" => DocumentsWorkspacePanel,
             "Modèles 3D" => ModelSearchWorkspacePanel, "Rendu produit" => RenderWorkspacePanel, "Corbeille" => TrashWorkspacePanel, "Paramètres" => SettingsWorkspacePanel, _ => DashboardContent
         });
         _selectedNavigationButton = NavigationButtons().FirstOrDefault(button => button.Tag as string == destination);
@@ -164,10 +162,6 @@ public partial class MainWindow
                 await LoadFilamentsAsync();
             else if (estimatesVisible)
                 await LoadEstimateFilamentsAsync();
-            else if (destination == "Recettes")
-                await LoadRevenuesAsync();
-            else if (destination == "Achats")
-                await LoadPurchasesAsync();
             else if (destination == "Documents")
                 await LoadDocumentsAsync();
             else if (printersVisible)
@@ -198,8 +192,8 @@ public partial class MainWindow
         Task? reload = page switch
         {
             "Projets" => LoadProjectsAsync(), "Tâches" => LoadTasksAsync(), "Clients" => LoadClientsAsync(), "Collections" => LoadCollectionsAsync(),
-            "Filaments" => LoadFilamentsAsync(), "Imprimantes" => LoadPrintersAsync(), "Surveillance" => LoadMonitoringAsync(), "Recettes" => LoadRevenuesAsync(),
-            "Achats" => LoadPurchasesAsync(), "Documents" => LoadDocumentsAsync(), "Corbeille" => LoadTrashAsync(), _ => null
+            "Filaments" => LoadFilamentsAsync(), "Imprimantes" => LoadPrintersAsync(), "Surveillance" => LoadMonitoringAsync(),
+            "Documents" => LoadDocumentsAsync(), "Corbeille" => LoadTrashAsync(), _ => null
         };
         if (reload is not null) await reload;
     }
