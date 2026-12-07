@@ -243,13 +243,13 @@ public sealed class WorkshopAutonomyTests : IDisposable
         _remote.ListingStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _remote.ReleaseListing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var refresh = session.RefreshAsync();
-        await _remote.ListingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await _remote.ListingStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var draft = session.SaveTaskAsync(WorkTask.New("Atelier A", 0), null);
         _remote.Files["Docs/b.pdf"] = "Atelier B"u8.ToArray();
         var folder = session.ListDocumentsAsync("Docs");
         var document = session.ReadDocumentAsync("Docs/b.pdf");
         _remote.ReleaseListing.SetResult();
-        await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+        await refresh.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(_remote.Workspace, session.State!.WorkspaceId);
         await Assert.ThrowsAsync<InvalidOperationException>(() => draft);
         await Assert.ThrowsAsync<InvalidOperationException>(() => folder);

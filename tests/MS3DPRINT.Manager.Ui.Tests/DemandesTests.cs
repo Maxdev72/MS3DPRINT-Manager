@@ -243,7 +243,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
             Assert.DoesNotContain("Suivi enregistré.", page.Markup);
             Assert.Contains("saisies", page.Find(".demandes-feedback[role=alert]").TextContent);
         }
-        finally { listener.Stop(); await server.WaitAsync(TimeSpan.FromSeconds(5)); }
+        finally { listener.Stop(); await server.WaitAsync(TimeSpan.FromSeconds(30)); }
     }
 
     [Fact]

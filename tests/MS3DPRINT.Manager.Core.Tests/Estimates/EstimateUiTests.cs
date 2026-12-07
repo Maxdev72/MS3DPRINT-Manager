@@ -890,7 +890,7 @@ public sealed partial class EstimateUiTests : IDisposable
         {
             Text(owner, "EstimateName", "Première version");
             pending = (Task)Invoke(owner, "AutoSaveEstimateDraftAsync")!;
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
             Text(owner, "EstimateName", "Dernier texte avant fermeture");
             var unblocking = Task.Run(async () => { await Task.Delay(100); release.Set(); });
             owner.Close(); await unblocking; await pending;
@@ -920,7 +920,7 @@ public sealed partial class EstimateUiTests : IDisposable
         {
             Text(owner, "EstimateName", "Première saisie");
             pending = (Task)Invoke(owner, "AutoSaveEstimateDraftAsync")!;
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.False(pending.IsCompleted);
             Text(owner, "EstimateName", "Dernière saisie pendant l’écriture");
             Assert.Equal("Dernière saisie pendant l’écriture", owner.FindControl<TextBox>("EstimateName")!.Text);

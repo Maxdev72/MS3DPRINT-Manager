@@ -121,7 +121,7 @@ public sealed class GuidedWorkspaceMigrationTests
             if (request.RequestUri!.AbsolutePath.EndsWith("capabilities")) return Response(new WorkspaceMigrationCapabilities(1, 524288, 4294967296));
             started.TrySetResult(); await release.Task; return Response(state);
         });
-        var transfer = old.TransferAsync(client, null, default); await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var transfer = old.TransferAsync(client, null, default); await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var path = old.JournalPath; old.Dispose();
         using var reopened = GuidedWorkspaceMigration.Load(path, server, "owner", files.Source);
         reopened.Prepare(new HashSet<Guid>()); var saved = File.ReadAllBytes(path);

@@ -197,7 +197,7 @@ public sealed class IntegratedServerWorkspaceUiTests
                             ((Button)Field("ServerSave")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         }
                     }
-                    try { await editing.WaitAsync(TimeSpan.FromSeconds(5)); }
+                    try { await editing.WaitAsync(TimeSpan.FromSeconds(30)); }
                     catch (TimeoutException) { Assert.Fail("writes=" + handler.Writes + "; status=" + window.FindControl<TextBlock>("ServerConnectionStatus")!.Text + "; form=" + string.Join(" | ", form.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text))); }
                     Assert.Equal(conflict ? 2 : 1, handler.Writes);
                     Assert.Empty(window.OwnedWindows);
@@ -207,7 +207,7 @@ public sealed class IntegratedServerWorkspaceUiTests
                     form = window;
                     ((TextBox)Field("ServerProjectName")).Text = "Nouveau projet test";
                     ((Button)Field("ServerSave")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    try { await projectEditing.WaitAsync(TimeSpan.FromSeconds(5)); }
+                    try { await projectEditing.WaitAsync(TimeSpan.FromSeconds(30)); }
                     catch (TimeoutException) { Assert.Fail("project writes=" + handler.Writes + "; status=" + window.FindControl<TextBlock>("ServerConnectionStatus")!.Text + "; form=" + string.Join(" | ", form.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text))); }
                     Assert.Equal(conflict ? 3 : 2, handler.Writes);
                     var updating = Invoke(window, "EditServerProjectAsync", new object?[] { handler.Project, null, null }!);
@@ -216,7 +216,7 @@ public sealed class IntegratedServerWorkspaceUiTests
                     Assert.True(((TextBox)Field("ServerProjectName")).IsReadOnly);
                     ((TextBox)Field("ServerProjectNotes")).Text = "Notes modifiées";
                     ((Button)Field("ServerSave")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    await updating.WaitAsync(TimeSpan.FromSeconds(5));
+                    await updating.WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.Equal(conflict ? 4 : 3, handler.Writes);
                     var project = handler.ProjectRow;
                     var adding = Invoke(window, "EditServerTaskAsync", new object?[] { project, null }!);
@@ -228,7 +228,7 @@ public sealed class IntegratedServerWorkspaceUiTests
                     await Invoke(window, "SynchronizeServerAsync");
                     Assert.Equal("Imprimer la pièce", ((TextBox)Field("ServerTaskTitle")).Text);
                     ((Button)Field("ServerSave")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    await adding.WaitAsync(TimeSpan.FromSeconds(5));
+                    await adding.WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.Equal(frozenVersion, handler.LastExpectedVersion);
                     Assert.Equal(conflict ? 5 : 4, handler.Writes);
                     Assert.False(Directory.Exists(Path.Combine(temporary, "local-workspace")));

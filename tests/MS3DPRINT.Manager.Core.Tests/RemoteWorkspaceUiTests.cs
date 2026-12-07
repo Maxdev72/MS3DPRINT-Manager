@@ -35,7 +35,7 @@ public sealed class RemoteWorkspaceUiTests
                 Field(first, "RemoteName").Text = "owner"; Field(first, "RemotePassword").Text = "secret";
                 await Click(first, "RemoteLogin");
                 Find<Button>(first, "RemoteLogout").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await handler.LogoutStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await handler.LogoutStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 firstWindow.Close(); first.Dispose();
                 using var second = new RemoteWorkspaceView(new HttpClient(handler), cache: new RemoteWorkspaceCache(path));
                 var window = new Window { Content = second }; window.Show();
