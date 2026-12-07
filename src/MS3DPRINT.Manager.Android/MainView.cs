@@ -40,7 +40,7 @@ public sealed class MainView : UserControl
             () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
             _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
             OpenBrowserAsync, synchronize: _app.RefreshWorkshopAsync, describe: Describe, legacyUnsent: () => _app.LegacyUnsent,
-            version: () => "Version " + AppUpdater.InstalledName);
+            version: () => "Version " + AppUpdater.InstalledName, report: LastError.Record, lastError: LastError.Read);
         _atelier.SectionChanged += PaintNavigation;
         _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); UpdateChrome(); });
 

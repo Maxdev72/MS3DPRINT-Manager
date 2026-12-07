@@ -41,6 +41,11 @@ public sealed class NextcloudConnectionPage : UserControl
     private readonly StackPanel _summary = new() { Spacing = 10 };
     private readonly StackPanel _setup = new() { Spacing = 14 };
     private bool _changing;
+    private readonly Action<Exception> _report;
+    private readonly Func<string?> _lastError;
+    private readonly StackPanel _diagnostic = new() { Spacing = 4 };
+    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private StackPanel _body = null!;
 
     /// <param name="openBrowser">Opens the Nextcloud approval page in the phone's browser.</param>
     /// <param name="network">Test hook: a fresh HTTP handler for each client; null uses the platform handler.</param>
@@ -49,8 +54,10 @@ public sealed class NextcloudConnectionPage : UserControl
         Action<string, string, Action> confirm, Func<int>? pendingCount = null,
         Func<Uri, Task>? openBrowser = null, Func<HttpMessageHandler?>? network = null,
         Func<Task>? synchronize = null, Func<string>? describe = null, Func<int>? legacyUnsent = null,
-        Func<string>? version = null)
+        Func<string>? version = null, Action<Exception>? report = null, Func<string?>? lastError = null)
     {
+        _report = exception => { report?.Invoke(exception); ShowDiagnostic(); };
+        _lastError = lastError ?? (() => null);
         _read = read; _problem = problem; _connect = connect; _disconnect = disconnect; _confirm = confirm;
         _pendingCount = pendingCount ?? (() => 0);
         _openBrowser = openBrowser ?? (_ => Task.CompletedTask);
@@ -90,7 +97,7 @@ public sealed class NextcloudConnectionPage : UserControl
         _setup.Children.Add(_signIn);
         _setup.Children.Add(useBrowser);
         _setup.Children.Add(_wizard);
-        var body = new StackPanel
+        var body = _body = new StackPanel
         {
             Spacing = 14, Margin = new Thickness(16, 12, 16, 28),
             Children =
@@ -102,9 +109,40 @@ public sealed class NextcloudConnectionPage : UserControl
             }
         };
         if (version is not null) body.Children.Add(Ui.Ui.Muted(version(), 13));
-        Content = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        body.Children.Add(_diagnostic);
+        _scroll.Content = body;
+        Content = _scroll;
         ResetFromConnection();
         ShowServerStep();
+    }
+
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (TopLevel.GetTopLevel(this)?.InputPane is { } pane) pane.StateChanged += KeyboardChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this)?.InputPane is { } pane) pane.StateChanged -= KeyboardChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>The keyboard covers the bottom of the screen without shrinking it: scroll the field being typed in,
+    /// and the sign-in button under it, above the keyboard.</summary>
+    private async void KeyboardChanged(object? sender, Avalonia.Controls.Platform.InputPaneStateEventArgs e)
+    {
+        var top = TopLevel.GetTopLevel(this);
+        var closed = e.NewState != Avalonia.Controls.Platform.InputPaneState.Open || top is null;
+        // Room to scroll the last controls up to the keyboard's edge.
+        _body.Margin = new Thickness(16, 12, 16, 28 + (closed ? 0 : e.EndRect.Height));
+        if (closed) return;
+        await Task.Delay(150); // let the new margin take its place
+        var focused = top!.FocusManager?.GetFocusedElement() as Control;
+        var target = focused == _signUser || focused == _signPassword || focused == _signServer ? _signIn : focused;
+        if (target?.TranslatePoint(new Point(0, target.Bounds.Height), top) is not { } bottom) return;
+        var hidden = bottom.Y + 16 - e.EndRect.Top;
+        if (hidden > 0) _scroll.Offset = _scroll.Offset.WithY(_scroll.Offset.Y + hidden);
     }
 
     private Button WizardButton(string title, string id, Action action, bool primary = false, string? glyph = null)
@@ -154,14 +192,13 @@ public sealed class NextcloudConnectionPage : UserControl
             _account = (server, account);
             await ShowFolderAsync("");
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or HttpRequestException
-            or OperationCanceledException or ArgumentException or InvalidOperationException)
+        catch (Exception exception)
         {
             // A cancelled or replaced attempt has already left the screen to the user.
-            if (ReferenceEquals(_wizardOperation, operation))
-                ShowServerStep(exception is OperationCanceledException ? "La validation a pris trop de temps. Recommencez."
-                    : exception is HttpRequestException { StatusCode: null } ? "Nextcloud ne répond pas. Vérifiez l’adresse et le réseau."
-                    : exception.Message);
+            if (!ReferenceEquals(_wizardOperation, operation)) return;
+            _report(exception);
+            ShowServerStep(exception is OperationCanceledException ? "La validation a pris trop de temps. Recommencez."
+                : NextcloudFailure.Describe(exception, server.Host));
         }
     }
 
@@ -180,12 +217,12 @@ public sealed class NextcloudConnectionPage : UserControl
             using var remote = new WebDavWorkshopRemote(FilesRoot, account.Account.LoginName, account.Account.AppPassword, _network());
             entries = await remote.ListAsync(folder);
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or HttpRequestException
-            or OperationCanceledException or ArgumentException or System.Xml.XmlException)
+        catch (Exception exception)
         {
             if (_account is null || _folder != folder) return;
+            _report(exception);
             _wizard.Children.Clear();
-            _wizard.Children.Add(Ui.Ui.Banner("Impossible d’afficher ce dossier. " + exception.Message, BannerKind.Error));
+            _wizard.Children.Add(Ui.Ui.Banner("Impossible d’afficher ce dossier. " + NextcloudFailure.Describe(exception, account.Server.Host), BannerKind.Error));
             _wizard.Children.Add(WizardButton("Réessayer", "WorkshopWizardRetry", () => _ = ShowFolderAsync(folder)));
             _wizard.Children.Add(WizardButton("Recommencer", "WorkshopWizardCancel", () => ShowServerStep()));
             return;
@@ -230,15 +267,28 @@ public sealed class NextcloudConnectionPage : UserControl
             if (found.Count == 1 && found[0].Length > 0) { _folder = found[0]; await UseAccountFolderAsync(); }
             else await ShowFolderAsync("");
         }
-        catch (HttpRequestException exception) when (exception.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-        { ShowNotice("Identifiant ou mot de passe incorrect. Si la double authentification est active, utilisez « Se connecter avec le navigateur »."); }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or System.Xml.XmlException)
-        { ShowNotice(server.Host + " ne répond pas. Vérifiez le réseau et réessayez."); }
-        catch (ArgumentException exception) { ShowNotice(exception.Message); }
+        catch (Exception exception)
+        {
+            // Any failure, even an unforeseen one, stays on screen instead of closing the app.
+            _report(exception);
+            ShowNotice(NextcloudFailure.Describe(exception, server.Host));
+        }
         finally { _busy = false; _signingIn = false; _signIn.IsEnabled = true; }
     }
 
-    private void ShowNotice(string text) { _notice.Children.Clear(); _notice.Children.Add(Ui.Ui.Banner(text, BannerKind.Error)); }
+    private void ShowNotice(string text)
+    {
+        _notice.Children.Clear(); _notice.Children.Add(Ui.Ui.Banner(text, BannerKind.Error));
+        _scroll.ScrollToHome(); // the message sits above the form, out of sight once the keyboard scrolled it
+    }
+
+    private void ShowDiagnostic()
+    {
+        _diagnostic.Children.Clear();
+        if (_lastError() is not { Length: > 0 } last) return;
+        _diagnostic.Children.Add(Ui.Ui.Muted("Dernière erreur enregistrée (à transmettre en cas de problème) :", 13));
+        _diagnostic.Children.Add(new SelectableTextBlock { Text = last, FontSize = 12, Foreground = Pal.Faint, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+    }
 
     private async Task UseAccountFolderAsync()
     {
@@ -264,6 +314,7 @@ public sealed class NextcloudConnectionPage : UserControl
         _setup.IsVisible = current is null || _changing;
         _change.Content = _changing ? "Garder l’atelier actuel" : "Changer d’atelier ou de compte";
         _notice.Children.Clear();
+        ShowDiagnostic();
         if (_problem() is { } problem) _notice.Children.Add(Ui.Ui.Banner(problem, BannerKind.Warning));
         _summary.Children.Clear();
         if (current is null)
@@ -329,8 +380,9 @@ public sealed class NextcloudConnectionPage : UserControl
             _notice.Children.Add(Ui.Ui.Banner("Atelier chargé depuis Nextcloud.", BannerKind.Success));
             _openWorkshop();
         }
-        catch (Exception exception) when (exception is IOException or ArgumentException or InvalidOperationException or UnauthorizedAccessException or HttpRequestException or System.Security.Cryptography.CryptographicException)
+        catch (Exception exception)
         {
+            _report(exception);
             ShowConnectionFailure(exception);
         }
         finally { _busy = false; _signIn.IsEnabled = true; _forget.IsEnabled = true; }
@@ -338,9 +390,15 @@ public sealed class NextcloudConnectionPage : UserControl
 
     private void ShowConnectionFailure(Exception exception)
     {
+        _scroll.ScrollToHome();
         _notice.Children.Clear();
-        _notice.Children.Add(Ui.Ui.Banner(exception is ArgumentException ? exception.Message
-            : "Connexion impossible. Vérifiez l’adresse, l’identifiant, le mot de passe d’application et le réseau. Vos copies et changements locaux sont conservés.", BannerKind.Error));
+        _notice.Children.Add(Ui.Ui.Banner(exception switch
+        {
+            ArgumentException => exception.Message,
+            IOException or InvalidOperationException or UnauthorizedAccessException or HttpRequestException or System.Security.Cryptography.CryptographicException
+                => "Connexion impossible. Vérifiez l’adresse, l’identifiant, le mot de passe d’application et le réseau. Vos copies et changements locaux sont conservés.",
+            _ => "Connexion impossible. " + NextcloudFailure.Describe(exception, "Nextcloud") + " Vos copies et changements locaux sont conservés."
+        }, BannerKind.Error));
     }
 
     private async Task DisconnectAsync()

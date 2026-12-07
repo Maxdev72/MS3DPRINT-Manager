@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Version 1.6.1 — 7 décembre 2026
+
+- Compagnon : la connexion à Nextcloud ne ferme plus l’application en cas d’erreur imprévue ; la cause s’affiche en rouge, et la dernière erreur reste lisible en bas de Réglages pour être transmise.
+- Compagnon : un certificat refusé (date du téléphone, antivirus ou proxy qui intercepte la connexion) n’est plus confondu avec un serveur qui ne répond pas.
+- Compagnon : le clavier ne cache plus le formulaire de connexion ; le champ en cours de saisie et le bouton « Se connecter » restent visibles.
+
 ## Version 1.6.0 — 7 décembre 2026
 
 - La vérification automatique GitHub ne se bloque plus sur sa machine plus lente : les délais de garde des tests ne dépendent plus de la vitesse de la machine.
