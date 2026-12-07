@@ -31,4 +31,8 @@
     <ProjectReference Include="..\MS3DPRINT.Manager.Core\MS3DPRINT.Manager.Core.csproj" />
   </ItemGroup>
 
+  <!-- Release signing only when the key is given from outside (CI secrets or command line); never stored in the repo. -->
+  <PropertyGroup Condition="'$(AndroidSigningKeyStore)' != ''">
+    <AndroidKeyStore>true</AndroidKeyStore>
+  </PropertyGroup>
 </Project>

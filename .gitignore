@@ -6,3 +6,7 @@ work/
 TestResults/
 __pycache__/
 *.py[cod]
+
+# Android signing keys never go in the repo
+*.keystore
+*.jks
