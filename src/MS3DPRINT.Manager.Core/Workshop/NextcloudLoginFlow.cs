@@ -80,6 +80,21 @@ public sealed class NextcloudLoginFlow : IDisposable
         }
     }
 
+    /// <summary>Signs in with the account password and returns a password dedicated to this phone; the account password is not kept.</summary>
+    public async Task<NextcloudCredentials> SignInAsync(Uri server, string loginName, string password, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(loginName) || loginName.Contains(':') || loginName.Any(char.IsControl) || string.IsNullOrEmpty(password))
+            throw new ArgumentException("Saisissez votre identifiant et votre mot de passe Nextcloud.");
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(server, "ocs/v2.php/core/getapppassword?format=json"));
+        request.Headers.Add("OCS-APIRequest", "true");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(loginName + ":" + password)));
+        using var answer = await SendAsync(request, token).ConfigureAwait(false);
+        if (answer.Status != HttpStatusCode.OK) throw new IOException("Nextcloud est introuvable à cette adresse.");
+        var appPassword = Text(answer.Json.RootElement, "ocs", "data", "apppassword");
+        if (string.IsNullOrEmpty(appPassword) || appPassword.Length > 1024) throw new InvalidDataException("Réponse de connexion Nextcloud invalide.");
+        return new(loginName, appPassword, await UserIdAsync(server, loginName, appPassword, token).ConfigureAwait(false));
+    }
+
     private async Task<string> UserIdAsync(Uri server, string login, string password, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(server, "ocs/v2.php/cloud/user?format=json"));

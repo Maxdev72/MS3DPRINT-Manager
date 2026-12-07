@@ -50,6 +50,36 @@ public sealed class NextcloudLoginFlowTests
         await Assert.ThrowsAsync<InvalidDataException>(() => flow.StartAsync(NextcloudLoginFlow.NormalizeServer("cloud.test")));
     }
 
+    [Fact]
+    public async Task Sign_in_exchanges_the_account_password_for_an_app_password()
+    {
+        string? seenAuthorization = null;
+        var handler = new Handler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == "https://cloud.test/ocs/v2.php/core/getapppassword?format=json")
+            {
+                seenAuthorization = request.Headers.Authorization?.ToString();
+                Assert.Equal("true", request.Headers.GetValues("OCS-APIRequest").Single());
+                return Json("""{"ocs":{"data":{"apppassword":"app-secret"}}}""");
+            }
+            if (request.RequestUri.AbsoluteUri == "https://cloud.test/ocs/v2.php/cloud/user?format=json")
+                return Json("""{"ocs":{"data":{"id":"lea"}}}""");
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using var flow = new NextcloudLoginFlow(handler);
+        var account = await flow.SignInAsync(new Uri("https://cloud.test/"), "lea@exemple.fr", "motdepasse");
+        Assert.Equal(("lea@exemple.fr", "app-secret", "lea"), (account.LoginName, account.AppPassword, account.UserId));
+        Assert.Equal("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("lea@exemple.fr:motdepasse")), seenAuthorization);
+    }
+
+    [Fact]
+    public async Task Sign_in_with_a_wrong_password_is_refused()
+    {
+        using var flow = new NextcloudLoginFlow(new Handler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized)));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => flow.SignInAsync(new Uri("https://cloud.test/"), "lea", "faux"));
+        Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
+    }
+
     private static HttpResponseMessage Json(string body) =>
         new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
