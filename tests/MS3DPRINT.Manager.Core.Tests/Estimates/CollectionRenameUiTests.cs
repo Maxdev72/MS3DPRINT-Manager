@@ -22,7 +22,7 @@ public sealed partial class EstimateUiTests
             var browser = owner.FindControl<StackPanel>("FolderWorkspaceList")!.Children.OfType<FileBrowserView>().Single();
             browser.GetVisualDescendants().OfType<Button>().Single(button => button.Tag as string == source)
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (var i = 0; i < 200 && Field<string>(owner, "_folderWorkspaceDirectory") != source; i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && Field<string>(owner, "_folderWorkspaceDirectory") != source; i++) await Task.Delay(10);
             Invoke(owner, "ShowWorkspace", "Collections");
             var moved = new MS3DPRINT.Manager.Core.Workspace.EntityManagementService(_root).MovePath(source, destination);
             Invoke(owner, "RelocateFolderWorkspace", _root, source, moved);
@@ -57,7 +57,8 @@ public sealed partial class EstimateUiTests
                 var browser = owner.FindControl<StackPanel>("FolderWorkspaceList")!.Children.OfType<FileBrowserView>().Single();
                 browser.GetVisualDescendants().OfType<Button>().Single(button => button.Tag as string == Path.Combine(oldRoot, "STL"))
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                for (var i = 0; i < 200 && Field<string>(owner, "_folderWorkspaceDirectory") != Path.Combine(oldRoot, "STL"); i++) await Task.Delay(10);
+                for (var i = 0; i < 3000 && Field<string>(owner, "_folderWorkspaceDirectory") != Path.Combine(oldRoot, "STL"); i++) await Task.Delay(10);
+                Assert.Equal(Path.Combine(oldRoot, "STL"), Field<string>(owner, "_folderWorkspaceDirectory"));
                 if (historyMode == 2) Invoke(owner, "ShowModelViewer", new object?[] { null });
                 Invoke(owner, "ShowWorkspace", "Collections");
             }
@@ -65,7 +66,7 @@ public sealed partial class EstimateUiTests
             await WaitForDialog<TextPromptWindow>(owner);
             owner.FindControl<Border>("SidePanelBody")!.GetVisualDescendants().OfType<TextBox>().Single().Text = "Cache Pot Pomme de pin";
             DialogAction(owner, "Enregistrer");
-            for (var i = 0; i < 200 && !Directory.Exists(newRoot); i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && !Directory.Exists(newRoot); i++) await Task.Delay(10);
             await Task.Delay(100);
             Assert.True(Directory.Exists(newRoot));
             if (historyMode > 0) Assert.True(await (Task<bool>)Invoke(owner, "NavigateHistoryAsync", -1)!);

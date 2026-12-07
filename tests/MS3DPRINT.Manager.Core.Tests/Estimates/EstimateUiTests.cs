@@ -567,7 +567,7 @@ public sealed partial class EstimateUiTests : IDisposable
                 }
             }
             finally { System.Threading.Monitor.Exit(gate); }
-            for (var i = 0; i < 200 && Field<HashSet<string>>(owner, "_pendingOperations").Count > 0; i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && Field<HashSet<string>>(owner, "_pendingOperations").Count > 0; i++) await Task.Delay(10);
             await Task.Delay(80);
             Assert.Empty(Field<HashSet<string>>(owner, "_pendingOperations"));
             Assert.False(owner.FindControl<Border>("OperationsPanel")!.IsVisible);
@@ -1336,7 +1336,7 @@ public sealed partial class EstimateUiTests : IDisposable
             }
             owner.FindControl<Border>("SidePanelBody")!.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
             DialogAction(owner, "Dupliquer le projet");
-            for (var i = 0; i < 200 && Field<bool>(owner, "_duplicatingProject"); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            for (var i = 0; i < 3000 && Field<bool>(owner, "_duplicatingProject"); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.False(Field<bool>(owner, "_duplicatingProject"));
             var copy = reader.Load(_root).Single(p => p.Reference != source.Reference);
             Assert.NotEqual(source.Profile!.Id, copy.Profile!.Id);

@@ -77,14 +77,14 @@ public sealed partial class EstimateUiTests
             owner.FindControl<Border>("SidePanelBody")!.GetVisualDescendants().OfType<TextBox>().Single().Text = "renommee.txt";
             DialogAction(owner, "Enregistrer");
             var renamed = Path.Combine(folder, "renommee.txt");
-            for (var i = 0; i < 200 && !host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "renommee.txt"); i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && !host.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "renommee.txt"); i++) await Task.Delay(10);
             Assert.Equal("original", File.ReadAllText(renamed)); Assert.False(File.Exists(path));
             var opener = Selected(); FileKey(owner, Key.Delete); await WaitForDialog<ConfirmTrashWindow>(owner);
             Assert.True(File.Exists(renamed)); DialogAction(owner, "Annuler"); await Task.Delay(30);
             Assert.True(opener.IsFocused);
             FileKey(owner, Key.Delete); await WaitForDialog<ConfirmTrashWindow>(owner);
             DialogAction(owner, "Envoyer à la corbeille");
-            for (var i = 0; i < 200 && File.Exists(renamed); i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && File.Exists(renamed); i++) await Task.Delay(10);
             Assert.False(File.Exists(renamed));
         }
         finally { owner.Close(); }

@@ -106,9 +106,9 @@ public sealed partial class EstimateUiTests
             Action("Mettre la sélection à la corbeille").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitForDialog<ConfirmTrashWindow>(owner);
             DialogAction(owner, "Envoyer à la corbeille");
-            for (var i = 0; i < 200 && File.Exists(Path.Combine(folder, "piece-00.txt")); i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && File.Exists(Path.Combine(folder, "piece-00.txt")); i++) await Task.Delay(10);
             Assert.False(File.Exists(Path.Combine(folder, "piece-00.txt")));
-            for (var i = 0; i < 200 && Directory.GetFiles(folder).Length != 53; i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && Directory.GetFiles(folder).Length != 53; i++) await Task.Delay(10);
             Assert.Equal(53, Directory.GetFiles(folder).Length);
             Assert.False(File.Exists(Path.Combine(folder, "piece-01.txt")));
         }

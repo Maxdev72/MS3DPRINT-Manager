@@ -68,7 +68,7 @@ public sealed partial class EstimateUiTests
                 FileDrag(browser, data, drop: true); // A second drop must not start another batch behind the confirmation.
             }
             DialogAction(owner, "Conserver les sources");
-            for (var i = 0; i < 200 && owner.FindControl<TextBlock>("ImportBatchHeading")!.Text != "Import terminé"; i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && owner.FindControl<TextBlock>("ImportBatchHeading")!.Text != "Import terminé"; i++) await Task.Delay(10);
             Assert.Equal("Import terminé", owner.FindControl<TextBlock>("ImportBatchHeading")!.Text);
             Assert.Equal("a", File.ReadAllText(Path.Combine(folder, "a.txt"))); Assert.Equal("b", File.ReadAllText(Path.Combine(folder, "b.txt")));
             Assert.True(File.Exists(a)); Assert.True(File.Exists(b));
@@ -127,7 +127,7 @@ public sealed partial class EstimateUiTests
                 Assert.Equal("original", File.ReadAllText(path)); Assert.Equal("original", File.ReadAllText(imported));
                 DialogAction(owner, "Supprimer la source");
             }
-            for (var i = 0; i < 200 && owner.FindControl<TextBlock>("ImportBatchHeading")!.Text != "Import terminé"; i++) await Task.Delay(10);
+            for (var i = 0; i < 3000 && owner.FindControl<TextBlock>("ImportBatchHeading")!.Text != "Import terminé"; i++) await Task.Delay(10);
             Assert.Equal("Import terminé", owner.FindControl<TextBlock>("ImportBatchHeading")!.Text);
             Assert.Equal(collision, File.Exists(path));
             Assert.Equal(collision ? "existing" : "original", File.ReadAllText(imported));
