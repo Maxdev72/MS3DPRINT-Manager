@@ -15,7 +15,7 @@ Retrouver simplement ses données sur le PC et sur le téléphone, avec une copi
 | Téléphone | Connexion directe au dossier de l'atelier (`WorkshopSession`, WebDAV), copie hors ligne, envoi au retour du réseau. |
 | Serveur VPS `ms3dforge.fr` | Mis de côté pour l'application : accès retirés, code et données conservés. |
 | Ancienne architecture du téléphone | Supprimée (snapshot publié par le PC, dossier d'échange, file d'envoi, atelier serveur séparé, Activité, Saisie). |
-| Comptabilité | Reste dans Indy (Achats et Recettes déjà mis de côté). |
+| Comptabilité | Dans Indy uniquement : retirée du logiciel (code supprimé), données existantes conservées (chantier 5). |
 | Surveillance sur le téléphone | Mise de côté. Piste future : relais dans une VM de la Freebox (voir `docs/IDEES_DEVELOPPEMENT.md`). |
 | Mail intégré, refonte de Demandes | À concevoir plus tard (voir `docs/IDEES_DEVELOPPEMENT.md`). |
 | Façon de travailler | Chaque chantier est discuté avant d'être codé. |
@@ -120,11 +120,20 @@ Comparaison de versions et lecture de la Release (tests unitaires, faux serveur)
 - Le code serveur (`MS3DPRINT.Manager.Server`), les documents et les données restent dans le dépôt, sans accès depuis l'application livrée.
 - Tests bUnit : plus de mention de ms3dforge.fr dans l'interface ; les tests des composants retirés sont supprimés ou rattachés aux anciens projets de test.
 
+## 7 bis. Chantier 5 — Retrait de la comptabilité
+
+Indy gère la comptabilité ; le logiciel n'en garde rien (décision du 7 décembre 2026, qui remplace la simple mise de côté).
+
+- **Supprimé** du PC et du téléphone, code et tests compris : pages Achats et Recettes, seuils de chiffre d'affaires, encaissements et bilan financier des projets, lecture des tickets et factures (OCR) et import téléphone des saisies, export comptable, plans de dépenses.
+- **Conservé** : les données existantes dans le dossier de l'atelier (registres, pièces jointes), jamais supprimées ni modifiées ; les devis, estimations de prix et identité de l'entreprise utilisée sur les devis (vérifier ce qui est partagé avec les recettes avant de supprimer, ex. `RevenueHeader`).
+- Méthode : supprimer par couches (interface, services, Core), en compilant et en lançant les 4 suites à chaque étape ; tout code encore utilisé par les devis est déplacé, pas supprimé.
+- Tests : plus aucune entrée comptable dans l'interface (bUnit) ; un dossier d'atelier temporaire contenant des registres reste intact après ouverture et utilisation du logiciel.
+
 ## 8. Ordre de réalisation
 
 0. Préalable : publication Windows débloquée.
 1. Chantier 2 (connexion) puis chantier 1 (téléphone recentré), livrés ensemble en Compagnon 1.7 sur l'émulateur puis à l'utilisateur.
-2. Chantier 4 (PC sans ms3dforge.fr), publié comme mise à jour Windows.
+2. Chantier 4 (PC sans ms3dforge.fr) puis chantier 5 (retrait de la comptabilité), publiés comme mise à jour Windows.
 3. Chantier 3 (mises à jour du téléphone), avec la réinstallation unique.
 
 Plus tard : refonte de Demandes et mail intégré (puis l'onglet Demandes du téléphone), surveillance et alertes via la Freebox.
