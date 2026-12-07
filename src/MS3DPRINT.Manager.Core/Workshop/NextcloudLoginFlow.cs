@@ -63,8 +63,10 @@ public sealed class NextcloudLoginFlow : IDisposable
             token.ThrowIfCancellationRequested();
             using (var request = new HttpRequestMessage(HttpMethod.Post, login.PollEndpoint)
                    { Content = new FormUrlEncodedContent([new("token", login.Token)]) })
-            using (var answer = await SendAsync(request, token).ConfigureAwait(false))
+            using (var answer = await PollAsync(request, token).ConfigureAwait(false))
             {
+                // No answer: the phone cut the network while the app waited in the background. Ask again later.
+                if (answer is null) { await Task.Delay(interval, token).ConfigureAwait(false); continue; }
                 if (answer.Status == HttpStatusCode.OK)
                 {
                     var root = answer.Json.RootElement;
@@ -78,6 +80,13 @@ public sealed class NextcloudLoginFlow : IDisposable
             }
             await Task.Delay(interval, token).ConfigureAwait(false);
         }
+    }
+
+    private async Task<Answer?> PollAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        try { return await SendAsync(request, token).ConfigureAwait(false); }
+        catch (HttpRequestException exception) when (exception.StatusCode is null) { return null; }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; } // one request timed out
     }
 
     /// <summary>Signs in with the account password and returns a password dedicated to this phone; the account password is not kept.</summary>

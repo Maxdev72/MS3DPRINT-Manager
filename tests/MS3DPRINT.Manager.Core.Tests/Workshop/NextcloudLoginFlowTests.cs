@@ -43,6 +43,23 @@ public sealed class NextcloudLoginFlowTests
     }
 
     [Fact]
+    public async Task Waiting_for_the_browser_survives_a_network_cut()
+    {
+        var polls = 0;
+        using var flow = new NextcloudLoginFlow(new Handler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/login/v2/poll" => ++polls == 1 ? throw new HttpRequestException("Unable to resolve host")
+                : Json("""{"server":"https://cloud.test","loginName":"lea","appPassword":"app"}"""),
+            "/ocs/v2.php/cloud/user" => Json("""{"ocs":{"data":{"id":"lea"}}}"""),
+            _ => new(HttpStatusCode.InternalServerError)
+        }));
+        var server = NextcloudLoginFlow.NormalizeServer("cloud.test");
+        var login = new NextcloudLogin(new Uri("https://cloud.test/login/v2/flow/x"), new Uri("https://cloud.test/login/v2/poll"), "t");
+        var credentials = await flow.WaitAsync(server, login, TimeSpan.Zero);
+        Assert.Equal(("lea", 2), (credentials.UserId, polls));
+    }
+
+    [Fact]
     public async Task A_poll_address_on_another_server_is_refused()
     {
         using var flow = new NextcloudLoginFlow(new Handler(_ =>

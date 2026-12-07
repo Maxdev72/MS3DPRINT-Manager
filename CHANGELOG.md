@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Version 1.6.4 — 7 décembre 2026
+
+- Compagnon : la connexion affiche son étape en direct (connexion, recherche du dossier de l’atelier avec le nombre de dossiers lus, chargement de l’atelier) : une longue attente ne ressemble plus à « il ne se passe rien ».
+- Compagnon : la connexion par le navigateur n’abandonne plus quand le téléphone coupe le réseau de l’application en arrière-plan ; elle réessaie jusqu’à la validation.
+
 ## Version 1.6.3 — 7 décembre 2026
 
 - Compagnon : l’adresse du serveur est de nouveau cherchée par Android. La 1.6.2 la cherchait elle-même et ne la trouvait pas sur certains téléphones (« hostname nor servname provided ») ; la mise à jour automatique en profite aussi.

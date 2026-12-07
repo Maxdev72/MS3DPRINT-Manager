@@ -257,15 +257,29 @@ public sealed class NextcloudConnectionPage : UserControl
         _busy = true;
         try
         {
+            ShowProgress("1/3 · Connexion à " + server.Host + "…");
             using var flow = new NextcloudLoginFlow(_network());
             var account = await flow.SignInAsync(server, (_signUser.Text ?? "").Trim(), password);
             password = "";
             _account = (server, account);
+            ShowProgress("2/3 · Recherche du dossier de l’atelier…");
             using var remote = new WebDavWorkshopRemote(FilesRoot, account.LoginName, account.AppPassword, _network());
-            var found = await WorkshopFolderFinder.FindAsync(remote.ListAsync);
+            var read = 0;
+            var found = await WorkshopFolderFinder.FindAsync((path, token) =>
+            {
+                var count = Interlocked.Increment(ref read);
+                // The finder continues off the UI thread (ConfigureAwait(false)).
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_busy) ShowProgress($"2/3 · Recherche du dossier de l’atelier… ({count} dossier(s) lu(s))"); });
+                return remote.ListAsync(path, token);
+            });
             _busy = false;
-            if (found.Count == 1 && found[0].Length > 0) { _folder = found[0]; await UseAccountFolderAsync(); }
-            else await ShowFolderAsync("");
+            if (found.Count == 1 && found[0].Length > 0)
+            {
+                _folder = found[0];
+                ShowProgress("3/3 · Chargement de l’atelier « " + _folder + " »… (jusqu’à une minute)");
+                await UseAccountFolderAsync();
+            }
+            else { _notice.Children.Clear(); await ShowFolderAsync(""); }
         }
         catch (Exception exception)
         {
@@ -280,6 +294,13 @@ public sealed class NextcloudConnectionPage : UserControl
     {
         _notice.Children.Clear(); _notice.Children.Add(Ui.Ui.Banner(text, BannerKind.Error));
         _scroll.ScrollToHome(); // the message sits above the form, out of sight once the keyboard scrolled it
+    }
+
+    /// <summary>Shows which step the sign-in is at, so a long wait never looks like nothing happens.</summary>
+    private void ShowProgress(string text)
+    {
+        _notice.Children.Clear(); _notice.Children.Add(Ui.Ui.Banner(text, BannerKind.Info));
+        _scroll.ScrollToHome();
     }
 
     private void ShowDiagnostic()
