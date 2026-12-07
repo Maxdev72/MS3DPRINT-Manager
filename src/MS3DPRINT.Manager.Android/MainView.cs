@@ -6,6 +6,7 @@ using Avalonia.Automation;
 using MS3DPRINT.Manager.Companion.Pages;
 using MS3DPRINT.Manager.Companion.Services;
 using MS3DPRINT.Manager.Companion.Ui;
+using MS3DPRINT.Manager.Core.Mobile;
 
 namespace MS3DPRINT.Manager.Companion;
 
@@ -28,6 +29,7 @@ public sealed class MainView : UserControl
     private readonly Grid _overlay = new() { IsVisible = false, Background = Brush.Parse("#CC060A12") };
     private readonly Button _refresh;
     private readonly Button _gear;
+    private readonly StackPanel _update = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 8), IsVisible = false };
     private readonly Border _status = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
 
     public MainView()
@@ -37,7 +39,8 @@ public sealed class MainView : UserControl
         _connection = new NextcloudConnectionPage(() => _app.WorkshopConnection,
             () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
             _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
-            OpenBrowserAsync, synchronize: _app.RefreshWorkshopAsync, describe: Describe, legacyUnsent: () => _app.LegacyUnsent);
+            OpenBrowserAsync, synchronize: _app.RefreshWorkshopAsync, describe: Describe, legacyUnsent: () => _app.LegacyUnsent,
+            version: () => "Version " + AppUpdater.InstalledName);
         _atelier.SectionChanged += PaintNavigation;
         _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); UpdateChrome(); });
 
@@ -67,9 +70,9 @@ public sealed class MainView : UserControl
         }
 
         var host = new Grid { Children = { _atelier, _connection } };
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        Grid.SetRow(host, 1); Grid.SetRow(_nav, 2);
-        root.Children.Add(bar); root.Children.Add(host); root.Children.Add(_nav);
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
+        Grid.SetRow(_update, 1); Grid.SetRow(host, 2); Grid.SetRow(_nav, 3);
+        root.Children.Add(bar); root.Children.Add(_update); root.Children.Add(host); root.Children.Add(_nav);
         Content = new Grid { Children = { root, _overlay } };
         _atelier.SelectSection("Tâches");
         Show(settings: true);
@@ -77,6 +80,7 @@ public sealed class MainView : UserControl
         {
             await _app.InitializeAsync();
             Show(settings: _app.Workshop is null);
+            await CheckUpdateAsync();
         };
     }
 
@@ -113,7 +117,45 @@ public sealed class MainView : UserControl
         return Task.CompletedTask;
     }
 
-    public void Resumed() => _ = _app.RefreshWorkshopAsync();
+    public void Resumed() { _ = _app.RefreshWorkshopAsync(); _ = CheckUpdateAsync(); }
+
+    private async Task CheckUpdateAsync()
+    {
+        if (await AppUpdater.CheckAsync() is { } release) ShowUpdate(release);
+    }
+
+    /// <summary>The banner announcing a newer Compagnon on GitHub, with its install button.</summary>
+    private void ShowUpdate(AppRelease release, string? problem = null)
+    {
+        _update.Children.Clear();
+        _update.Children.Add(Ui.Ui.Banner(problem ?? $"Nouvelle version {release.Version} disponible", problem is null ? BannerKind.Info : BannerKind.Error));
+        var install = Ui.Ui.Primary("Mettre à jour", Glyph.Upload);
+        install.Name = "AppUpdateInstall";
+        AutomationProperties.SetName(install, "Mettre à jour");
+        install.Click += async (_, _) => await InstallUpdateAsync(release, install);
+        _update.Children.Add(install);
+        _update.IsVisible = true;
+    }
+
+    private async Task InstallUpdateAsync(AppRelease release, Button install)
+    {
+        install.IsEnabled = false;
+        var state = Ui.Ui.Muted("Envoi du travail en attente…", 13);
+        _update.Children.Add(state);
+        try
+        {
+            // Pending work survives the update on the phone anyway; this only sends it to Nextcloud first while the app is still open.
+            if (_app.Workshop?.PendingCount > 0) await _app.RefreshWorkshopAsync();
+            state.Text = "Téléchargement…";
+            await AppUpdater.InstallAsync(release, new Progress<double>(done => state.Text = $"Téléchargement… {done:P0}"));
+            state.Text = "Installation demandée à Android. Suivez ses instructions si elles s’affichent.";
+            install.IsEnabled = true; // lets the user try again if they declined Android's question
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or TaskCanceledException or UnauthorizedAccessException)
+        {
+            ShowUpdate(release, exception is IOException ? exception.Message : "Téléchargement impossible pour le moment. Réessayez plus tard.");
+        }
+    }
 
     public void Suspended() { }
 

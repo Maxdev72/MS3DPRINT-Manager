@@ -48,7 +48,8 @@ public sealed class NextcloudConnectionPage : UserControl
         Func<NextcloudConnection, Task> connect, Func<Task> disconnect, Action openWorkshop,
         Action<string, string, Action> confirm, Func<int>? pendingCount = null,
         Func<Uri, Task>? openBrowser = null, Func<HttpMessageHandler?>? network = null,
-        Func<Task>? synchronize = null, Func<string>? describe = null, Func<int>? legacyUnsent = null)
+        Func<Task>? synchronize = null, Func<string>? describe = null, Func<int>? legacyUnsent = null,
+        Func<string>? version = null)
     {
         _read = read; _problem = problem; _connect = connect; _disconnect = disconnect; _confirm = confirm;
         _pendingCount = pendingCount ?? (() => 0);
@@ -100,6 +101,7 @@ public sealed class NextcloudConnectionPage : UserControl
                 Ui.Ui.Muted("Tout est enregistré d’abord sur le téléphone, puis envoyé à Nextcloud dès que le réseau le permet. Le PC crée les dossiers des nouveaux clients et projets à sa prochaine ouverture.", 13)
             }
         };
+        if (version is not null) body.Children.Add(Ui.Ui.Muted(version(), 13));
         Content = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         ResetFromConnection();
         ShowServerStep();
