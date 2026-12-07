@@ -2,6 +2,10 @@
 
 ## Version 1.6.0 — 7 décembre 2026
 
+- La vérification automatique GitHub ne se bloque plus sur sa machine plus lente : les délais de garde des tests ne dépendent plus de la vitesse de la machine.
+- Le Compagnon se met à jour tout seul depuis GitHub : un bandeau « Mettre à jour » apparaît, l’empreinte SHA-256 du fichier est vérifiée, et la mise à jour est refusée tant qu’il reste du travail non envoyé.
+- Le fichier du Compagnon (MS3DPRINT-Compagnon.apk) est joint à chaque version dès que la clé de signature existe.
+- Désormais, le Compagnon porte le même numéro de version que le PC : la 1.6.0 vient donc après le Compagnon 1.7 installé à la main. Une seule réinstallation manuelle sera nécessaire, à cause de la nouvelle clé de signature (voir INSTALLATION.txt).
 - La page ne reste plus blanche après la sortie de veille : si l’affichage s’arrête, il se recharge ou se reconstruit seul ; au réveil, le logiciel vérifie que la page répond.
 - Comptabilité retirée : Achats, Recettes, seuils d’activité, encaissements, lecture des tickets et carte « Mon entreprise » disparaissent. Indy fait foi. Les registres et fichiers comptables déjà présents dans l’atelier restent sur le disque, sans être lus, modifiés ni effacés ; une migration d’atelier les copie toujours.
 - Serveur ms3dforge.fr retiré du PC : plus de bandeau serveur ni d’assistant de migration. Un PC resté en mode serveur repart sur l’atelier local ; aucune donnée n’est touchée.

@@ -27,7 +27,11 @@ public sealed class InstallResultReceiver : BroadcastReceiver
         {
             // Android's status text is English and technical: it goes to the log only.
             Android.Util.Log.Warn("MS3DPRINT", $"Mise à jour refusée ({status}) : {intent.GetStringExtra(PackageInstaller.ExtraStatusMessage)}");
-            Toast.MakeText(context, "La mise à jour n’a pas été installée. Réessayez depuis le Compagnon.", ToastLength.Long)!.Show();
+            // A new signing key cannot replace the installed app: retrying would fail again, so say what to do instead.
+            var conflict = status == (int)PackageInstallStatus.FailureConflict || status == (int)PackageInstallStatus.FailureIncompatible;
+            Toast.MakeText(context, conflict
+                ? "Cette version demande une réinstallation manuelle (nouvelle signature). Voir INSTALLATION.txt."
+                : "La mise à jour n’a pas été installée. Réessayez depuis le Compagnon.", ToastLength.Long)!.Show();
         }
     }
 }

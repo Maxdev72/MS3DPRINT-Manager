@@ -3216,7 +3216,7 @@ public sealed partial class EstimateUiTests : IDisposable
             Assert.Equal("0,833333", input.Text);
             var done = dialog.ShowDialog<bool>(owner);
             typeof(CreatePrinterWindow).GetMethod("Save_Click", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(dialog, [null, new RoutedEventArgs()]);
-            Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(30)));
             Assert.Equal(rate, dialog.HourlyRate);
         }
         finally { owner.Close(); }
@@ -3240,7 +3240,7 @@ public sealed partial class EstimateUiTests : IDisposable
             using (var bitmap = owner.CaptureRenderedFrame()) { Assert.NotNull(bitmap); bitmap.Save(Path.Combine(output, "amortissement-annuel.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions()); }
             typeof(CreatePrinterWindow).GetMethod("Save_Click", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(dialog, [null, new RoutedEventArgs()]);
             Assert.False(Read<TextBlock>("_error").IsVisible, Read<TextBlock>("_error").Text);
-            Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(30)));
             Assert.Equal(.625m, dialog.HourlyRate);
             Assert.Equal(0, dialog.LifetimeHours);
             var saved = original with { HourlyRate = dialog.HourlyRate, LifetimeHours = dialog.LifetimeHours, AmortizationYears = dialog.AmortizationYears, ProductiveHoursPerYear = dialog.ProductiveHoursPerYear };
@@ -3263,7 +3263,7 @@ public sealed partial class EstimateUiTests : IDisposable
         {
             Assert.Equal(manual, dialog.UseManualHourlyRate);
             typeof(CreatePrinterWindow).GetMethod("Save_Click", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(dialog, [null, new RoutedEventArgs()]);
-            Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(30)));
             Assert.Equal(expected, dialog.HourlyRate);
             Assert.Equal(lifetime, dialog.LifetimeHours);
             Assert.Equal("ancien volume", dialog.BuildVolume);
@@ -3291,7 +3291,7 @@ public sealed partial class EstimateUiTests : IDisposable
             Read<TextBox>("_annualHours").Text = "incorrect";
             Read<CheckBox>("_useManual").IsChecked = manual;
             typeof(CreatePrinterWindow).GetMethod("Save_Click", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(dialog, [null, new RoutedEventArgs()]);
-            if (valid) { Assert.False(Read<TextBlock>("_error").IsVisible, Read<TextBlock>("_error").Text); Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(2))); Assert.Equal(.83m, dialog.HourlyRate); }
+            if (valid) { Assert.False(Read<TextBlock>("_error").IsVisible, Read<TextBlock>("_error").Text); Assert.True(await done.WaitAsync(TimeSpan.FromSeconds(30))); Assert.Equal(.83m, dialog.HourlyRate); }
             else Assert.True(Read<TextBlock>("_error").IsVisible);
         }
         finally { if (!done.IsCompleted) dialog.Close(false); owner.Close(); }

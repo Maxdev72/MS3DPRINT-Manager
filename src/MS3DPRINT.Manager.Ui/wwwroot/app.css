@@ -481,7 +481,6 @@ td .badge { margin-left: 8px; }
 .render-grid.thirds { background: linear-gradient(to right, transparent 33.2%, rgba(255,255,255,.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.45) 66.6%, transparent 66.8%), linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.45) 66.6%, transparent 66.8%); }
 .render-grid.quarters { background: linear-gradient(to right, transparent 24.9%, rgba(255,255,255,.45) 25%, transparent 25.2%, transparent 49.9%, rgba(255,255,255,.45) 50%, transparent 50.2%, transparent 74.9%, rgba(255,255,255,.45) 75%, transparent 75.2%), linear-gradient(to bottom, transparent 24.9%, rgba(255,255,255,.45) 25%, transparent 25.2%, transparent 49.9%, rgba(255,255,255,.45) 50%, transparent 50.2%, transparent 74.9%, rgba(255,255,255,.45) 75%, transparent 75.2%); }
 .axis-row > .swatch-btn { flex: none; width: 20px; height: 20px; } .axis-row > .swatch-btn + span { flex: 1; }
-.server-only { margin-top: 24px; }
 .thumb-wrap { position: relative; display: inline-flex; }
 .thumb-big { display: none; position: absolute; left: 44px; top: -8px; z-index: 30; width: 240px; height: 240px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); box-shadow: 0 12px 32px rgba(0,0,0,.4); pointer-events: none; }
 .thumb-wrap:hover .thumb-big { display: block; }
@@ -552,20 +551,6 @@ input, textarea { caret-color: var(--accent); }
 
 /* ---- Page by page (1.5.2) ---- */
 .page { max-width: 1760px; }
-/* Recettes: the watched ceilings as quiet gauges, amber from 80 %, red once reached. */
-.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 32px; }
-.meter { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.meter-label { font-size: 12.5px; color: var(--muted); }
-.meter strong { font-size: 18px; font-variant-numeric: tabular-nums; }
-.meter .faint { font-size: 12px; }
-.meter-bar { height: 4px; border-radius: 4px; background: var(--hover); overflow: hidden; margin-top: 4px; }
-.meter-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--muted); transform-origin: left; animation: meter-grow 600ms var(--ease-out) both; }
-.meter.warn .meter-bar > span { background: var(--warn); }
-.meter.danger .meter-bar > span { background: var(--danger); }
-.meter-note { font-size: 12px; color: var(--warn); }
-.meter.danger .meter-note { color: var(--danger); }
-@keyframes meter-grow { from { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) { .meter-bar > span { animation: none; } }
 /* Modèles 3D: a ticked site is a soft fill, not a coloured outline on every card. */
 .site-chip { background: transparent; color: var(--muted); transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast); }
 .site-chip.on { border-color: var(--line); background: var(--hover); color: var(--text); }
@@ -587,18 +572,8 @@ input, textarea { caret-color: var(--accent); }
 /* A repeated row action (Restaurer): quiet outline until the row is pointed at. */
 .btn.quiet-btn { border-color: transparent; background: transparent; color: var(--muted); }
 tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line); color: var(--text); background: var(--panel); }
-/* Online workshop state: a quiet pill in the top bar, beside the theme and notifications. */
-.server-bar { display: flex; align-items: center; gap: 8px; height: 30px; margin-right: 8px; padding: 0 3px 0 12px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 12.5px; white-space: nowrap; min-width: 0; }
-.server-bar > .icon { color: var(--ok); flex: none; }
-.server-bar > span { overflow: hidden; text-overflow: ellipsis; }
-.server-bar .warn { color: var(--warn); max-width: 280px; }
-.server-bar .btn.small { height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; }
 .topbar-actions { align-items: center; min-width: 0; }
-.server-bar { flex: none; }
-.server-bar > span { max-width: 240px; }
 .search { min-width: 160px; }
-/* Narrow window: the pill keeps its icon and action, the full state stays in its tooltip. */
-@media (max-width: 1500px) { .server-bar > span:not(.warn) { display: none; } .server-bar { padding-left: 9px; } }
 /* The search gives way first: the right-hand actions never slide under it. */
 .global-search { min-width: 180px; }
 .topbar-actions { flex: 1 0 auto; }
@@ -652,25 +627,7 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .table .sort { min-height: 24px; padding: 4px 0; margin: -4px 0; }
 .table input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
 
-/* ---- Lot B (1.5.5): Recettes and Achats ---- */
-.month-row td { padding: 22px 6px 8px; border-bottom: 1px solid var(--line); }
-.month-row td strong { font-size: 13.5px; font-weight: 600; margin-right: 10px; }
-.month-row td .faint { font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.table tbody tr.month-row:hover { background: none; }
-.cell-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
-.point-toggle { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 99px; border: 1px solid transparent; background: none; color: var(--faint); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast); }
-tr:hover .point-toggle:not(.on), .point-toggle:focus-visible { border-color: var(--line); color: var(--text); }
-.point-toggle.on { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
-.point-toggle.on:hover { background: color-mix(in srgb, var(--ok) 20%, transparent); }
-.pop-sep { height: 1px; margin: 4px 6px; background: var(--line); }
-.pop-title-small { padding: 6px 10px 2px; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
 .btn .tab-count { margin-left: 2px; }
-/* Ceilings far from their limit: one quiet line of small meters instead of a band of figures. */
-.meters.quiet { gap: 8px 28px; }
-.meters.quiet .meter strong { display: none; }
-.meters.quiet .meter-label { font-size: 12px; color: var(--faint); }
-.meters.quiet .meter-bar { height: 3px; margin-top: 2px; }
-
 /* ---- Lot C (1.5.5): Paramètres ---- */
 /* Each value sits next to its label instead of at the far edge of the card. */
 .value-row { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr); justify-content: start; gap: 6px 28px; padding: 8px 0; min-height: 40px; }

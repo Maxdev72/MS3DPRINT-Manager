@@ -3,7 +3,7 @@
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <application android:label="MS3DPRINT Compagnon" android:allowBackup="false" android:supportsRtl="true">
-    <!-- The camera app writes the photo of the receipt here; only this app can read the cache folder it points to. -->
+    <!-- The camera app writes the photo to add to a project here; only this app can read the cache folder it points to. -->
     <provider android:name="androidx.core.content.FileProvider"
               android:authorities="fr.ms3dprint.compagnon.fileprovider"
               android:exported="false"

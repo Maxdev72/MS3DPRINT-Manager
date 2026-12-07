@@ -4,11 +4,19 @@
 
 ## État livré localement
 
-- Android **1.7**, versionCode **9** (onglets Projets · Tâches · Clients · Documents, connexion par identifiant et mot de passe Nextcloud ; APK Release signé vérifié sur l’émulateur le 7 décembre 2026, onglets non testés sans atelier connecté), application `fr.ms3dprint.compagnon`, Android 8/API26 minimum, ARM64 et x86_64.
-- Windows **1.6.0** préparée (non publiée : la vérification GitHub de la 1.5.21 échoue encore, journal à lire), application Blazor Hybrid WPF/WebView2. Comptabilité (achats, recettes, seuils, encaissements, lecture des tickets, carte « Mon entreprise ») et serveur ms3dforge.fr retirés du code ; les fichiers comptables existants de l’atelier restent sur le disque, jamais lus ni réécrits (`AccountingDataPreservedTests`). Page reprise seule après la veille (`WebViewRecovery`).
-- Sources et tests publiés pour reprendre le développement. Aucun tag, GitHub Release ou déploiement Play Store n’est inclus dans cette publication de branche.
+- **Windows 1.6.0 prête** : application Blazor Hybrid WPF/WebView2. La CI a été corrigée dans `796abd0` (délais de garde des tests indépendants de la machine GitHub plus lente) ; **le tag `v1.6.0` attend l’accord de l’utilisateur**. Comptabilité (achats, recettes, seuils, encaissements, lecture des tickets, carte « Mon entreprise ») et serveur ms3dforge.fr retirés du code ; les fichiers comptables existants de l’atelier restent sur le disque, jamais lus ni réécrits (`AccountingDataPreservedTests`). Page reprise seule après la veille (`WebViewRecovery`).
+- **Téléphone : Compagnon 1.7 fabriqué à la main**, versionCode **9**, application `fr.ms3dprint.compagnon`, Android 8/API26 minimum, ARM64 et x86_64 (onglets Projets · Tâches · Clients · Documents, connexion par identifiant et mot de passe Nextcloud ; vérifié sur l’émulateur, onglets non testés sans atelier connecté). Il est signé avec l’ancienne clé.
+- **Signature par une clé externe** : l’utilisateur crée la clé de publication ; elle n’entre jamais dans le dépôt, seulement dans trois secrets GitHub (voir « Mises à jour du Compagnon »). Sans ces secrets, la release ne contient que Windows.
+- **Une seule réinstallation manuelle** : passer du 1.7 fait à la main (ancienne clé) à l’APK de la CI (nouvelle clé) exige de désinstaller puis réinstaller le Compagnon, car Android refuse un changement de signature. Ensuite les mises à jour sont automatiques. Prévenir l’utilisateur que le travail non envoyé est perdu à la désinstallation : envoyer d’abord.
 - Les binaires, journaux de build, sauvegardes et résultats locaux restent sous `outputs/`, ignoré par Git. Dernière livraison locale : `outputs/android-upgrade/delivery/MS3DPRINT Compagnon.apk` et `MS3DPRINTManager-win-Setup.exe`, avec INSTALLATION.txt et validation.json.
-- La signature APK est encore celle de débogage utilisée pour les installations directes précédentes. Préparer une stratégie de signature de production avant diffusion large, en tenant compte des mises à jour des installations existantes.
+
+## Mises à jour du Compagnon
+
+- `Android/Services/AppUpdater.cs` interroge la dernière release GitHub (`AppUpdateCheck` dans `Core/Mobile`), au plus **une fois par heure** (et au retour sur l’application). Si une version plus récente porte l’APK, le bandeau « Mettre à jour » apparaît ; l’installation passe par `InstallResultReceiver`.
+- Fichiers de la release : `MS3DPRINT-Compagnon.apk` et `MS3DPRINT-Compagnon.apk.sha256`. L’empreinte SHA-256 est vérifiée avant l’installation ; les téléchargements ne quittent que les hôtes GitHub. La mise à jour est refusée tant que du travail reste à envoyer. Une release sans APK est tolérée par le téléphone.
+- Règle de version (`tools/release/android-version.ps1`) : tag `vX.Y.Z` → versionName `X.Y.Z`, versionCode `X*10000 + Y*100 + Z` (1.6.0 → 10600, toujours au-dessus des codes manuels 1 à 9). Tout autre format de tag est refusé.
+- Trois secrets GitHub : `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (alias `compagnon`). L’APK n’est construit que si le premier existe, **après** la publication Windows : un échec de l’APK fait échouer le job mais ne bloque jamais Windows (JDK 21 imposé). Ne jamais écrire ces valeurs ni un fichier `*.keystore` dans le dépôt ou le chat.
+- Conflit de signature (`FailureConflict` / `FailureIncompatible`) : message « réinstallation manuelle », pas de nouvel essai.
 
 ## Fonctions Android actuelles
 
@@ -18,7 +26,7 @@ Réglages (roue dentée) : un seul formulaire, `cloud.ms3dprint.fr` prérempli (
 
 Mon atelier autonome contient Clients, Projets, Tâches et Documents. Après connexion, les onglets Atelier/Projets pointent vers ces données. Création/modification clients et projets, tâches/sous-tâches et achèvement sont disponibles. Les chemins, UUID, codes et références des fiches existantes ne sont pas modifiables dans ce lot. Pas de suppression client/projet.
 
-Documents parcourt les fichiers existants de l’atelier et ouvre/télécharge une copie jusqu’à 32 Mio. Le cache sert hors ligne après téléchargement. Fiche projet → Photographier / Ajouter des fichiers (7 décembre 2026) : le fichier est d’abord gardé dans le stockage privé du téléphone (`uploads/`), puis envoyé à la synchronisation dans `06_PHOTOS_RENDUS` (images) ou `02_FICHIERS_CLIENT` (autres), 32 Mio maximum, sans jamais écraser (« nom (2) ») ; une copie identique déjà présente compte comme envoyée. Pour un projet créé sur le téléphone, le fichier attend que le PC ait créé le dossier et publié la fiche. Pas encore : retirer un fichier en attente, ajout depuis le menu Partager Android ou l’onglet Documents ; une photo récupérée après fermeture de l’application par Android part vers la saisie d’achat. Non validé sur émulateur ni téléphone. Les dossiers historiques sans fiche sont parcourables, sans création automatique de profils.
+Documents parcourt les fichiers existants de l’atelier et ouvre/télécharge une copie jusqu’à 32 Mio. Le cache sert hors ligne après téléchargement. Fiche projet → Photographier / Ajouter des fichiers (7 décembre 2026) : le fichier est d’abord gardé dans le stockage privé du téléphone (`uploads/`), puis envoyé à la synchronisation dans `06_PHOTOS_RENDUS` (images) ou `02_FICHIERS_CLIENT` (autres), 32 Mio maximum, sans jamais écraser (« nom (2) ») ; une copie identique déjà présente compte comme envoyée. Pour un projet créé sur le téléphone, le fichier attend que le PC ait créé le dossier et publié la fiche. Pas encore : retirer un fichier en attente, ajout depuis le menu Partager Android ou l’onglet Documents ; une photo récupérée après fermeture de l’application par Android n’est pas rattachée au projet (à traiter). Non validé sur émulateur ni téléphone. Les dossiers historiques sans fiche sont parcourables, sans création automatique de profils.
 
 ### Ancienne architecture retirée (Compagnon 1.7)
 
@@ -53,11 +61,11 @@ Les chemins abrégés du tableau partent de `src/MS3DPRINT.Manager.*`. Lire les 
 
 ## Validation déjà effectuée
 
-Le **6 décembre 2026**, les suites complètes ont passé : Core **1581**, Ui **92**, Server **148**, Estimator **73**, soit **1894 tests .NET**. Le filtre fonctionnel atelier a passé 95 tests. L’APK Release a passé sur émulateur isolé 16 contrôles historiques, 9 de navigation/validation directe et 6 de tâches, soit 31 contrôles Android.
+Au dernier contrôle (Release), les suites complètes ont passé : Core **1416**, Ui **97**, Server **148**, Estimator **73**, soit **1734 tests .NET**. Le filtre fonctionnel atelier a passé 95 tests. L’APK Release a passé sur émulateur isolé 16 contrôles historiques, 9 de navigation/validation directe et 6 de tâches, soit 31 contrôles Android.
 
 Une revue indépendante a relevé 4 P1 et 6 P2, corrigés avec régressions : reçus, identité d’atelier, fourches, hash d’intention en attente, champs JSON inconnus, chargement de connexion après démarrage, changement de compte, copie de document interrompue et reprise de référence historique. Les sources finales ont été réinspectées par le coordinateur ; ne pas prétendre qu’une seconde approbation indépendante ou une validation de production a eu lieu.
 
-Avant le transfert du **7 décembre 2026**, les contrôles ont été relancés : **167 tests Core** ciblant atelier/mobile/imprimantes et **92 tests Ui**, tous réussis. Les décomptes des suites complètes ci-dessus restent ceux du 6 décembre.
+Avant le transfert du **7 décembre 2026**, les contrôles ont été relancés : **167 tests Core** ciblant atelier/mobile/imprimantes et **92 tests Ui**, tous réussis (contrôle intermédiaire du 7 décembre). 
 
 **Restent non validés : le compte Nextcloud réel, son fournisseur Android et un téléphone ARM64 réel.** Les tests de transport/session utilisent des fixtures. Les contrôles natifs de connexion utilisent uniquement des identifiants fictifs et une adresse HTTP refusée avant réseau.
 
@@ -79,13 +87,13 @@ Les scripts `tools/android/smoke.py` et `autonomous_smoke.py` exigent l’émula
 
 ## Suite souhaitée par l’utilisateur
 
-1. Valider le lot actuel sur le téléphone et le compte Nextcloud réels, PC éteint, hors ligne puis synchronisation, conflits et reprise PC. Les identifiants doivent être saisis dans l’APK, pas transmis dans le chat.
-2. Ajouter photos/fichiers/documents aux projets depuis le téléphone, en traitant aussi les nouveaux dossiers et les reprises d’envoi.
-3. Compléter demandes/calendrier. **Achats et Recettes sont mis de côté (7 décembre 2026)** : la comptabilité se fait dans Indy. Menus, liens, indicateurs, seuils, bilan projet et saisie Android (onglets Saisir et Activité, partage Android) sont retirés ; les pages, le code et les données restent en place. Les scripts émulateur `smoke.py` et `monitoring_smoke.py` touchent encore ces onglets et sont à adapter.
-4. Ajouter surveillance/caméras directement sur le réseau atelier ou via VPN, sans publier les codes d’accès imprimante dans Nextcloud.
-5. Ensuite : filaments et estimation rapide ; production-signature/mises à jour/publication avant diffusion large.
+1. Tag `v1.6.0` après son accord, une fois la clé et les trois secrets créés ; puis réinstallation manuelle du Compagnon et premier contrôle de la mise à jour automatique.
+2. Valider le lot sur le téléphone et le compte Nextcloud réels, PC éteint, hors ligne puis synchronisation, conflits et reprise PC. Les identifiants doivent être saisis dans l’APK, pas transmis dans le chat.
+3. Photos/fichiers : retirer un fichier en attente, ajout depuis le menu Partager Android ou l’onglet Documents ; rattacher une photo récupérée après fermeture par Android.
+4. Compléter demandes/calendrier. **Achats et Recettes sont mis de côté** : la comptabilité se fait dans Indy. Les scripts émulateur `smoke.py` et `monitoring_smoke.py` touchent encore ces onglets et sont à adapter.
+5. Surveillance/caméras directement sur le réseau atelier ou via VPN, sans publier les codes d’accès imprimante dans Nextcloud ; filaments et estimation rapide.
 
-Cette liste est une feuille de route, pas la preuve que tous ces lots ont été autorisés ou implémentés. La demande actuelle porte sur la publication des sources pour poursuivre dans Claude.
+Cette liste est une feuille de route, pas la preuve que tous ces lots ont été autorisés ou implémentés.
 
 ## Documents de conception
 

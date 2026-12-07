@@ -71,8 +71,8 @@
             @if (Show("mobile"))
             {
                 <section class="card">
-                    @CardHead("download", "Application mobile", "Le téléphone lit l’atelier dans le dossier « " + MobileExchange.FolderName + " ». Les modifications de tâches sont appliquées automatiquement si leur version est à jour.")
-                    <label class="check"><input type="checkbox" checked="@mobilePublish" @onchange="ChangeMobile" /> Partager l’atelier avec le téléphone (projets, clients, tâches, demandes et surveillance)</label>
+                    @CardHead("download", "Application mobile", "L’atelier est publié dans le dossier « " + MobileExchange.FolderName + " ». Le Compagnon Android travaille désormais directement avec Nextcloud et ne lit plus ce dossier.")
+                    <label class="check"><input type="checkbox" checked="@mobilePublish" @onchange="ChangeMobile" /> Publier l’atelier dans le dossier d’échange (projets, clients, tâches, demandes et surveillance)</label>
                     <p class="muted">La surveillance transmet les derniers états et alertes des imprimantes, sans leurs codes d’accès. Les observations sont datées ; le PC doit rester ouvert. Les caméras restent consultables sur le PC.</p>
                     @Value("Dossier d’échange", MobileExchange.FolderName)
                     @Value("État de l’atelier", (Mobile.PublishedAt == DateTimeOffset.MinValue ? "pas encore publié depuis l’ouverture du logiciel" : $"publié à {Mobile.PublishedAt:HH:mm}") + (Mobile.Error is null ? "" : " · erreur : " + Mobile.Error))
@@ -203,7 +203,7 @@
     public static readonly (string Key, string Title, string Detail, string Icon)[] Sections =
     [
         ("tarifs", "Tarifs", "Devis et cotisations", "calc"),
-        ("projets", "Projets", "Dossiers et classement", "folder"), ("connexions", "Connexions", "Téléphone et serveur", "refresh"),
+        ("projets", "Projets", "Dossiers et classement", "folder"), ("connexions", "Connexions", "Dossier d’échange mobile", "refresh"),
         ("storage", "Données", "Espace et sauvegardes", "layers"), ("application", "Application", "Performances et version", "sliders")
     ];
 
@@ -235,7 +235,7 @@
         : section switch
         {
             "projets" => ("Projets", "Choisissez les dossiers à créer et le classement des fichiers pour vos prochains projets."),
-            "connexions" => ("Connexions", "Échangez avec l’application mobile ou ouvrez l’atelier en ligne."),
+            "connexions" => ("Connexions", "Gérez le dossier d’échange mobile de l’atelier."),
             "storage" => ("Données", "Retrouvez vos données, créez une sauvegarde ou restaurez une copie de votre espace de travail."),
             "application" => ("Application", "Adaptez les performances et consultez les informations du logiciel."),
             _ => ("Tarifs", "Définissez vos tarifs et vos hypothèses de production une fois, pour vos prochains devis.")

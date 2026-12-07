@@ -24,6 +24,14 @@ jobs:
             dotnet test "tests/$p" -c Release
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
+      - run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          dotnet publish src/MS3DPRINT.Manager.Windows.Blazor -c Release -r win-x64 --self-contained true -p:Version=$v -o publish
+          # previous release first, so delta packages are built (fails harmlessly on the very first release)
+          vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }}
+          vpk pack --packId MS3DPRINTManager --packTitle "MS3DPRINT Manager" --packAuthors "MS3DPRINT" --packVersion $v --packDir publish --mainExe MS3DPRINT.Manager.Windows.App.exe --icon src/MS3DPRINT.Manager.Windows.Blazor/Assets/app-icon.ico
+          vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} --tag ${{ github.ref_name }} --publish --releaseName "MS3DPRINT Manager $v"
+      # After the Windows upload: an APK failure fails the job but never blocks the Windows release (the phone tolerates a release without APK).
       - name: Android APK skipped
         if: env.HAS_ANDROID_KEY != 'true'
         run: Write-Host "::warning::ANDROID_KEYSTORE_BASE64 is not set: the Compagnon APK is skipped, this release carries Windows only."
@@ -41,6 +49,7 @@ jobs:
           [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:KEYSTORE_BASE64))
           $version = & tools/release/android-version.ps1 -Tag '${{ github.ref_name }}' | ConvertFrom-StringData
           dotnet publish src/MS3DPRINT.Manager.Android -c Release -f net10.0-android `
+            -p:JavaSdkDirectory=$env:JAVA_HOME_21_X64 `
             -p:ApplicationDisplayVersion=$($version.name) -p:ApplicationVersion=$($version.code) `
             -p:AndroidSigningKeyStore=$keystore -p:AndroidSigningKeyAlias=$env:KEY_ALIAS `
             -p:AndroidSigningKeyPass=env:KEYSTORE_PASSWORD -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD -o apk
@@ -50,13 +59,6 @@ jobs:
           $apk = Get-ChildItem apk -Filter '*-Signed.apk' | Select-Object -First 1
           Copy-Item $apk.FullName MS3DPRINT-Compagnon.apk
           (Get-FileHash MS3DPRINT-Compagnon.apk -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content MS3DPRINT-Compagnon.apk.sha256 -NoNewline
-      - run: |
-          $v = '${{ github.ref_name }}'.TrimStart('v')
-          dotnet publish src/MS3DPRINT.Manager.Windows.Blazor -c Release -r win-x64 --self-contained true -p:Version=$v -o publish
-          # previous release first, so delta packages are built (fails harmlessly on the very first release)
-          vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }}
-          vpk pack --packId MS3DPRINTManager --packTitle "MS3DPRINT Manager" --packAuthors "MS3DPRINT" --packVersion $v --packDir publish --mainExe MS3DPRINT.Manager.Windows.App.exe --icon src/MS3DPRINT.Manager.Windows.Blazor/Assets/app-icon.ico
-          vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} --tag ${{ github.ref_name }} --publish --releaseName "MS3DPRINT Manager $v"
       - name: Attach APK to the release
         if: env.HAS_ANDROID_KEY == 'true'
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
