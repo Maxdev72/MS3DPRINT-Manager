@@ -5,7 +5,7 @@ using Android.Widget;
 
 namespace MS3DPRINT.Manager.Companion.Services;
 
-/// <summary>Android's answer to an update: asks the user when Android requires it, says so when it failed.</summary>
+/// <summary>Android's answer to an update: asks the user when Android requires it, says so when it failed (not when the user cancelled).</summary>
 [BroadcastReceiver(Exported = false)]
 public sealed class InstallResultReceiver : BroadcastReceiver
 {
@@ -23,7 +23,11 @@ public sealed class InstallResultReceiver : BroadcastReceiver
                 context.StartActivity(confirm);
             }
         }
-        else if (status != (int)PackageInstallStatus.Success)
-            Toast.MakeText(context, "Mise à jour non installée. " + intent.GetStringExtra(PackageInstaller.ExtraStatusMessage), ToastLength.Long)!.Show();
+        else if (status != (int)PackageInstallStatus.Success && status != (int)PackageInstallStatus.FailureAborted)
+        {
+            // Android's status text is English and technical: it goes to the log only.
+            Android.Util.Log.Warn("MS3DPRINT", $"Mise à jour refusée ({status}) : {intent.GetStringExtra(PackageInstaller.ExtraStatusMessage)}");
+            Toast.MakeText(context, "La mise à jour n’a pas été installée. Réessayez depuis le Compagnon.", ToastLength.Long)!.Show();
+        }
     }
 }

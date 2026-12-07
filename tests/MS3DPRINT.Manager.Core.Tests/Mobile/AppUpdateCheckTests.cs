@@ -18,8 +18,8 @@ public sealed class AppUpdateCheckTests
         Assert.Equal(new Version(1, 6, 2), release.Version);
         Assert.EndsWith("/v1.6.2/MS3DPRINT-Compagnon.apk", release.Apk.AbsoluteUri);
         Assert.EndsWith("/v1.6.2/MS3DPRINT-Compagnon.apk.sha256", release.Sha256.AbsoluteUri);
-        Assert.True(AppUpdateCheck.IsNewer(release, new Version(1, 6, 1)));
-        Assert.False(AppUpdateCheck.IsNewer(release, new Version(1, 6, 2)));
+        Assert.True(AppUpdateCheck.IsNewer(release, installedVersionCode: 10601));
+        Assert.False(AppUpdateCheck.IsNewer(release, installedVersionCode: 10602));
     }
 
     [Fact]

@@ -35,7 +35,6 @@ public static class AppUpdater
     public static async Task<AppRelease?> CheckAsync(bool force = false)
     {
         if (!force && DateTimeOffset.Now - _lastCheck < TimeSpan.FromHours(1)) return null;
-        _lastCheck = DateTimeOffset.Now;
 #if DEBUG
         if (DebugRelease() is { } test) return test;
 #endif
@@ -44,13 +43,18 @@ public static class AppUpdater
             using var request = new HttpRequestMessage(HttpMethod.Get, AppUpdateCheck.LatestRelease);
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            _lastCheck = DateTimeOffset.Now; // only once GitHub answered: without network the next resume tries again
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 1024 * 1024) return null;
             var json = await response.Content.ReadAsByteArrayAsync();
             if (json.Length > 1024 * 1024) return null;
             var release = AppUpdateCheck.Parse(json);
             return release is not null && AppUpdateCheck.IsNewer(release, InstalledCode) ? release : null;
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or Java.Lang.Exception) { return null; }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or Java.Lang.Exception)
+        {
+            Android.Util.Log.Warn("MS3DPRINT", "Recherche de mise à jour : " + exception);
+            return null;
+        }
     }
 
     /// <summary>Downloads the APK into the private cache, checks it against the published SHA-256 and asks Android to install it.</summary>
@@ -73,12 +77,12 @@ public static class AppUpdater
             {
                 using (var sha = await GetAsync(release.Sha256))
                 {
-                    if (sha.Content.Headers.ContentLength > 4096) throw new IOException("Empreinte de mise à jour invalide.");
+                    if (sha.Content.Headers.ContentLength > 4096) throw new UpdateProblem("Empreinte de mise à jour invalide.");
                     expected = await sha.Content.ReadAsStringAsync();
                 }
                 using var response = await GetAsync(release.Apk);
                 var length = response.Content.Headers.ContentLength;
-                if (length > ApkLimit) throw new IOException("Mise à jour trop volumineuse.");
+                if (length > ApkLimit) throw new UpdateProblem("Mise à jour trop volumineuse.");
                 await using var input = await response.Content.ReadAsStreamAsync();
                 await using var output = File.Create(file);
                 var buffer = new byte[81920];
@@ -86,7 +90,7 @@ public static class AppUpdater
                 for (int read; (read = await input.ReadAsync(buffer)) > 0;)
                 {
                     total += read;
-                    if (total > ApkLimit) throw new IOException("Mise à jour trop volumineuse.");
+                    if (total > ApkLimit) throw new UpdateProblem("Mise à jour trop volumineuse.");
                     await output.WriteAsync(buffer.AsMemory(0, read));
                     if (length > 0) progress.Report((double)total / length.Value);
                 }
@@ -94,25 +98,39 @@ public static class AppUpdater
             expected = expected.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.ToLowerInvariant() ?? "";
             string actual;
             await using (var stream = File.OpenRead(file)) actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream));
-            if (actual != expected) throw new IOException("La mise à jour téléchargée est abîmée. Réessayez.");
+            if (actual != expected) throw new UpdateProblem("La mise à jour téléchargée est abîmée. Réessayez.");
 
             var installer = context.PackageManager!.PackageInstaller;
             var parameters = new PackageInstaller.SessionParams(PackageInstallMode.FullInstall);
             if (OperatingSystem.IsAndroidVersionAtLeast(31)) parameters.SetRequireUserAction((int)PackageInstallUserAction.NotRequired);
             var id = installer.CreateSession(parameters);
-            using var session = installer.OpenSession(id);
-            await using (var apk = File.OpenRead(file))
-            using (var output = session.OpenWrite("compagnon.apk", 0, apk.Length))
+            try
             {
-                await apk.CopyToAsync(output);
-                session.Fsync(output);
+                using var session = installer.OpenSession(id);
+                await using (var apk = File.OpenRead(file))
+                using (var output = session.OpenWrite("compagnon.apk", 0, apk.Length))
+                {
+                    await apk.CopyToAsync(output);
+                    session.Fsync(output);
+                }
+                var intent = new Intent(context, typeof(InstallResultReceiver));
+                var flags = PendingIntentFlags.UpdateCurrent | (OperatingSystem.IsAndroidVersionAtLeast(31) ? PendingIntentFlags.Mutable : 0);
+                var pending = PendingIntent.GetBroadcast(context, id, intent, flags)!;
+                session.Commit(pending.IntentSender);
             }
-            var intent = new Intent(context, typeof(InstallResultReceiver));
-            var flags = PendingIntentFlags.UpdateCurrent | (OperatingSystem.IsAndroidVersionAtLeast(31) ? PendingIntentFlags.Mutable : 0);
-            var pending = PendingIntent.GetBroadcast(context, id, intent, flags)!;
-            session.Commit(pending.IntentSender);
+            catch
+            {
+                installer.AbandonSession(id);
+                throw;
+            }
         }
-        catch (Java.Lang.Exception exception) { throw new IOException("Android a refusé la mise à jour : " + exception.Message, exception); }
+        catch (Exception exception) when (exception is not UpdateProblem
+            and (IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or Java.Lang.Exception))
+        {
+            // System texts are in English and technical: the detail goes to the log, the user gets a fixed sentence.
+            Android.Util.Log.Warn("MS3DPRINT", "Mise à jour : " + exception);
+            throw new UpdateProblem("La mise à jour n’a pas pu être préparée. Réessayez plus tard.", exception);
+        }
         finally { File.Delete(file); }
     }
 
@@ -123,7 +141,7 @@ public static class AppUpdater
         {
             if (address.Scheme != Uri.UriSchemeHttps || !DownloadHosts.Contains(address.Host)
                 || address.Host == "github.com" && !address.AbsoluteUri.StartsWith(AppUpdateCheck.Downloads, StringComparison.Ordinal))
-                throw new IOException("Adresse de mise à jour refusée.");
+                throw new UpdateProblem("Adresse de mise à jour refusée.");
             var response = await Http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } next)
             {
@@ -131,11 +149,14 @@ public static class AppUpdater
                 address = next.IsAbsoluteUri ? next : new Uri(address, next);
                 continue;
             }
-            if (!response.IsSuccessStatusCode) { response.Dispose(); throw new IOException("Téléchargement impossible pour le moment. Réessayez plus tard."); }
+            if (!response.IsSuccessStatusCode) { response.Dispose(); throw new UpdateProblem("Téléchargement impossible pour le moment. Réessayez plus tard."); }
             return response;
         }
-        throw new IOException("Téléchargement impossible pour le moment. Réessayez plus tard.");
+        throw new UpdateProblem("Téléchargement impossible pour le moment. Réessayez plus tard.");
     }
+
+    /// <summary>A failure whose message is a French sentence for the user.</summary>
+    private sealed class UpdateProblem(string message, Exception? inner = null) : IOException(message, inner);
 
 #if DEBUG
     /// <summary>Debug builds only: an APK pushed into the cache (debug-update.apk + .sha256) poses as a release of version 99.0.0, to try the installer without GitHub.</summary>

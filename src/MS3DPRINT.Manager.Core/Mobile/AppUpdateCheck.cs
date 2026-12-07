@@ -35,8 +35,6 @@ public static class AppUpdateCheck
         catch (JsonException) { return null; }
     }
 
-    public static bool IsNewer(AppRelease release, Version installed) => IsNewer(release, VersionCode(installed));
-
     /// <summary>Compares Android version codes: the hand-made 1.7 build has code 9, so any tagged release (1.6.0 → 10600) is newer.</summary>
     public static bool IsNewer(AppRelease release, long installedVersionCode) => VersionCode(release.Version) > installedVersionCode;
 

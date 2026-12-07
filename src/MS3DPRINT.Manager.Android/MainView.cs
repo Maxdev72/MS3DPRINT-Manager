@@ -144,8 +144,14 @@ public sealed class MainView : UserControl
         _update.Children.Add(state);
         try
         {
-            // Pending work survives the update on the phone anyway; this only sends it to Nextcloud first while the app is still open.
             if (_app.Workshop?.PendingCount > 0) await _app.RefreshWorkshopAsync();
+            if (_app.Workshop?.PendingCount > 0)
+            {
+                // Sync failed or was already running: never install over work that Nextcloud has not received yet.
+                var problem = _app.Workshop?.Problem ?? _app.WorkshopConnectionProblem;
+                ShowUpdate(release, "Travail non envoyé : synchronisez avant de mettre à jour." + (problem is null ? "" : " " + problem));
+                return;
+            }
             state.Text = "Téléchargement…";
             await AppUpdater.InstallAsync(release, new Progress<double>(done => state.Text = $"Téléchargement… {done:P0}"));
             state.Text = "Installation demandée à Android. Suivez ses instructions si elles s’affichent.";
