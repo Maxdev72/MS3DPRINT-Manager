@@ -275,7 +275,7 @@ public sealed class MainView : UserControl
     {
         _overlay.Children.Clear();
         var cancel = Ui.Ui.Secondary("Annuler"); cancel.Click += (_, _) => _overlay.IsVisible = false;
-        var yes = Ui.Ui.Danger("Confirmer", Glyph.Trash); yes.Click += (_, _) => { _overlay.IsVisible = false; onYes(); };
+        var yes = Ui.Ui.Danger("Confirmer"); yes.Click += (_, _) => { _overlay.IsVisible = false; onYes(); };
         var sheet = new Border
         {
             Background = Pal.Surface, BorderBrush = Pal.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18, 18, 0, 0), Padding = new Thickness(20, 22, 20, 24), VerticalAlignment = VerticalAlignment.Bottom,

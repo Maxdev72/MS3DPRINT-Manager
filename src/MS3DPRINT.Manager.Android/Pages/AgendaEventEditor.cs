@@ -32,7 +32,7 @@ public sealed class AgendaEventEditor : UserControl
     private readonly TextBox _location = Input("AgendaLocation", "Lieu", 500);
     private readonly TextBox _notes = Input("AgendaNotes", "Notes", 10000, multiline: true);
     private readonly ContentControl _error = new();
-    private readonly Button _saveButton = Identify(UiKit.Primary("Enregistrer dans l’agenda", Glyph.Check), "AgendaSave", "Enregistrer dans l’agenda");
+    private readonly Button _saveButton = Identify(UiKit.Primary("Enregistrer", Glyph.Check), "AgendaSave", "Enregistrer l’événement");
     private readonly ScrollViewer _scroll;
     private readonly string _baseline;
     private bool _busy;
@@ -65,13 +65,13 @@ public sealed class AgendaEventEditor : UserControl
         _saveButton.Click += async (_, _) => await SaveAsync();
 
         var back = Identify(UiKit.Quiet("Retour", Glyph.Back), "AgendaBack", "Retour");
+        back.HorizontalAlignment = HorizontalAlignment.Left;
         back.Click += (_, _) => RequestBack();
         var body = new StackPanel
         {
             Spacing = 12, Margin = new Thickness(16, 12, 16, 24), Children =
             {
                 back, UiKit.Title(original is null ? "Nouvel événement" : "Modifier l’événement"),
-                UiKit.Muted("Enregistré dans l’agenda du téléphone, qui l’envoie à Google Agenda."),
                 _error, UiKit.Field("Titre", _title), UiKit.Field("Agenda", _calendar), _allDay,
                 UiKit.Field("Début", _startDate), _startTime, UiKit.Field("Fin", _endDate), _endTime,
                 UiKit.Field("Lieu", _location), UiKit.Field("Notes", _notes)
@@ -79,7 +79,7 @@ public sealed class AgendaEventEditor : UserControl
         };
         if (choices.Length == 0)
         {
-            body.Children.Insert(3, UiKit.Banner("Aucun agenda modifiable sur ce téléphone. Ajoutez votre compte Google dans les réglages Android.", BannerKind.Warning));
+            body.Children.Insert(2, UiKit.Banner("Aucun agenda modifiable sur ce téléphone. Ajoutez votre compte Google dans les réglages Android.", BannerKind.Warning));
             _saveButton.IsEnabled = false;
         }
         if (original is not null && delete is not null)
@@ -100,7 +100,7 @@ public sealed class AgendaEventEditor : UserControl
             body.Children.Add(remove);
         }
         _scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var bar = new Border { Background = Pal.Sidebar, Padding = new Thickness(16, 10), Child = _saveButton };
+        var bar = new Border { Background = Pal.Canvas, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 10), Child = _saveButton };
         var layout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _scroll, bar } };
         Grid.SetRow(bar, 1);
         Content = layout;

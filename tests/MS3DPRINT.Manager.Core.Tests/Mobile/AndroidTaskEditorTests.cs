@@ -11,8 +11,7 @@ namespace MS3DPRINT.Manager.Core.Tests.Mobile;
 [Collection("WorkspaceEnvironment")]
 public sealed class AndroidTaskEditorTests
 {
-    private static PcSnapshot Snapshot() => new(DateTimeOffset.Now, "Atelier fictif", [], [], new(2026, 0, 0, 0, [], 0, [], 0), [])
-    { WorkspaceId = Guid.NewGuid(), TaskChangesVersion = 1 };
+    private static readonly Guid Workspace = Guid.NewGuid();
 
     [Fact]
     public async Task The_editor_keeps_its_text_and_expected_version_when_the_local_save_fails()
@@ -24,7 +23,7 @@ public sealed class AndroidTaskEditorTests
             var task = new SnapshotTask(Guid.NewGuid(), "Avant", "Note", null, "None", false, null, null, null, null, []) { UpdatedAt = version };
             MobileTaskChange? submitted = null;
             var closed = false;
-            var editor = new TaskEditor(Snapshot(), task, change => { submitted = change; throw new IOException("Écriture refusée"); }, () => closed = true, (_, _, action) => action());
+            var editor = new TaskEditor(Workspace, [], task, change => { submitted = change; throw new IOException("Écriture refusée"); }, () => closed = true, (_, _, action) => action());
             var window = new Window { Content = editor }; window.Show();
             try
             {
@@ -50,7 +49,7 @@ public sealed class AndroidTaskEditorTests
         {
             Action? confirm = null;
             var closed = false;
-            var editor = new TaskEditor(Snapshot(), null, _ => Task.CompletedTask, () => closed = true, (_, _, action) => confirm = action);
+            var editor = new TaskEditor(Workspace, [], null, _ => Task.CompletedTask, () => closed = true, (_, _, action) => confirm = action);
             var window = new Window { Content = editor }; window.Show();
             try
             {
@@ -75,7 +74,7 @@ public sealed class AndroidTaskEditorTests
         {
             var task = new SnapshotTask(Guid.NewGuid(), "Tâche", null, null, "None", false, null, null, null, null, []) { UpdatedAt = DateTimeOffset.UtcNow };
             MobileTaskChange? submitted = null;
-            var editor = new TaskEditor(Snapshot(), task, change => { submitted = change; return Task.CompletedTask; }, () => { }, (_, _, action) => action());
+            var editor = new TaskEditor(Workspace, [], task, change => { submitted = change; return Task.CompletedTask; }, () => { }, (_, _, action) => action());
             var window = new Window { Content = editor }; window.Show();
             try
             {
@@ -96,13 +95,12 @@ public sealed class AndroidTaskEditorTests
         await using var session = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));
         await session.Dispatch(async () =>
         {
-            var snapshot = Snapshot();
             var task = new SnapshotTask(Guid.NewGuid(), "PC", "Note PC", null, "None", false, null, null, null, null,
                 [new(Guid.NewGuid(), "Étape PC")]) { UpdatedAt = DateTimeOffset.UtcNow };
-            var proposal = new MobileTaskChange(Guid.NewGuid(), snapshot.WorkspaceId!.Value, task.Id, task.UpdatedAt,
+            var proposal = new MobileTaskChange(Guid.NewGuid(), Workspace, task.Id, task.UpdatedAt,
                 "Proposition", null, null, MS3DPRINT.Manager.Core.Projects.ProjectPriority.None, false);
             MobileTaskChange? submitted = null;
-            var editor = new TaskEditor(snapshot, task, change => { submitted = change; return Task.CompletedTask; }, () => { }, (_, _, action) => action(), proposal);
+            var editor = new TaskEditor(Workspace, [], task, change => { submitted = change; return Task.CompletedTask; }, () => { }, (_, _, action) => action(), proposal);
             var window = new Window { Content = editor }; window.Show();
             try
             {

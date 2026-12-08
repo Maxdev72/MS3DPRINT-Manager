@@ -108,12 +108,16 @@ public sealed class NextcloudConnectionPage : UserControl
             {
                 _notice,
                 _summary,
-                _setup,
-                Ui.Ui.Muted("Tout est enregistré d’abord sur le téléphone, puis envoyé à Nextcloud dès que le réseau le permet. Le PC crée les dossiers des nouveaux clients et projets à sa prochaine ouverture.", 13)
+                _setup
             }
         };
-        if (appearance is { } look) body.Children.Add(AppearanceChoice(look.Read, look.Write));
-        if (version is not null) body.Children.Add(Ui.Ui.Muted(version(), 13));
+        if (appearance is { } look)
+        {
+            body.Children.Add(Ui.Ui.Overline("Apparence"));
+            body.Children.Add(AppearanceChoice(look.Read, look.Write));
+        }
+        var application = new StackPanel { Spacing = 10 };
+        if (version is not null) application.Children.Add(Ui.Ui.Text(version(), 16));
         if (trials is { } choice)
         {
             var box = new CheckBox { Content = Ui.Ui.Text("Recevoir les versions d’essai"), IsChecked = choice.Read(), MinHeight = 48, VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top, Padding = new Thickness(8, 7, 0, 0), Name = "AppUpdateTrials" };
@@ -122,8 +126,13 @@ public sealed class NextcloudConnectionPage : UserControl
                 try { choice.Write(box.IsChecked == true); }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { _report(exception); }
             };
-            body.Children.Add(box);
-            body.Children.Add(Ui.Ui.Muted("Pour essayer une nouvelle version avant sa publication. La version définitive la remplace ensuite toute seule.", 13));
+            application.Children.Add(box);
+            application.Children.Add(Ui.Ui.Muted("Pour essayer une nouvelle version avant sa publication. La version définitive la remplace ensuite toute seule.", 13));
+        }
+        if (application.Children.Count > 0)
+        {
+            body.Children.Add(Ui.Ui.Overline("Application"));
+            body.Children.Add(Ui.Ui.Card(application, padding: 18));
         }
         body.Children.Add(_diagnostic);
         _scroll.Content = body;
@@ -165,8 +174,7 @@ public sealed class NextcloudConnectionPage : UserControl
             rings.Add(ring); swatches.Children.Add(button);
         }
         PaintRings();
-        var stack = new StackPanel { Spacing = 14, Children = { new TextBlock { Text = "APPARENCE", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Pal.Faint, LetterSpacing = 0.8 },
-            Ui.Ui.Field("Thème", theme.View), Ui.Ui.Field("Couleur des actions", swatches) } };
+        var stack = new StackPanel { Spacing = 14, Children = { Ui.Ui.Field("Thème", theme.View), Ui.Ui.Field("Couleur des actions", swatches) } };
         return Ui.Ui.Card(stack, padding: 18);
     }
 
@@ -399,13 +407,16 @@ public sealed class NextcloudConnectionPage : UserControl
             return;
         }
         var (server, folder) = Describe(current);
-        _summary.Children.Add(Ui.Ui.Section("Mon atelier"));
-        _summary.Children.Add(Ui.Ui.Banner("Connecté à " + server, BannerKind.Success));
-        _summary.Children.Add(Ui.Ui.Muted("Compte : " + current.Username));
-        _summary.Children.Add(Ui.Ui.Muted("Dossier de l’atelier : " + folder));
-        if (_describe() is { Length: > 0 } state) _summary.Children.Add(Ui.Ui.Muted(state));
+        var facts = new StackPanel { Spacing = 6 };
+        var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = Pal.Success, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        facts.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { dot, Ui.Ui.Text("Connecté à " + server, 16, bold: true) } });
+        facts.Children.Add(Ui.Ui.Muted("Compte : " + current.Username));
+        facts.Children.Add(Ui.Ui.Muted("Dossier de l’atelier : " + folder));
+        if (_describe() is { Length: > 0 } state) facts.Children.Add(Ui.Ui.Muted(state));
         if (_legacyUnsent() is var legacy and > 0)
-            _summary.Children.Add(Ui.Ui.Muted($"{legacy} ancienne(s) saisie(s) de l’ancien mode d’échange restent stockées sur ce téléphone, sans être envoyées.", 13));
+            facts.Children.Add(Ui.Ui.Muted($"{legacy} ancienne(s) saisie(s) de l’ancien mode d’échange restent stockées sur ce téléphone, sans être envoyées.", 13));
+        _summary.Children.Add(Ui.Ui.Overline("Atelier"));
+        _summary.Children.Add(Ui.Ui.Card(facts, padding: 18));
         _summary.Children.Add(_sync);
         _summary.Children.Add(_change);
         _summary.Children.Add(_forget);

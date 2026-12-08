@@ -134,6 +134,7 @@ internal abstract class WorkshopProfileEditor : UserControl
         _fields = fields;
         _initial = fields.Select(FieldValue).ToArray();
         var returnButton = WorkshopControls.Identify(UiKit.Quiet("Retour", Glyph.Back), "WorkshopEditorBack");
+        returnButton.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         returnButton.Click += (_, _) => back();
         var error = new ContentControl();
         var body = new StackPanel
@@ -144,7 +145,7 @@ internal abstract class WorkshopProfileEditor : UserControl
         };
         foreach (var control in controls) body.Children.Add(control);
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var save = WorkshopControls.Identify(UiKit.Primary("Enregistrer sur le téléphone", Glyph.Check), saveId);
+        var save = WorkshopControls.Identify(UiKit.Primary("Enregistrer", Glyph.Check), saveId);
         save.Click += async (_, _) =>
         {
             if (IsSaving) return;
@@ -167,7 +168,7 @@ internal abstract class WorkshopProfileEditor : UserControl
                 save.IsEnabled = returnButton.IsEnabled = body.IsEnabled = true;
             }
         };
-        var actions = new Border { Background = Pal.Sidebar, Padding = new Thickness(16, 10), Child = save };
+        var actions = new Border { Background = Pal.Canvas, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 10), Child = save };
         Grid.SetRow(actions, 1);
         Content = new Grid { RowDefinitions = new("*,Auto"), Children = { scroll, actions } };
     }

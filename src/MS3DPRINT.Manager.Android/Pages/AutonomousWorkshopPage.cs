@@ -906,21 +906,17 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     {
         if (ObservedSession() is not { State: { } state } session) return;
         var navigateBack = EditorBack(session, state.WorkspaceId, back);
-        // TaskEditor only needs the project choices and workspace identity from this adapter.
-        var projects = state.Projects.Select(project => new SnapshotProject(project.Reference, project.ProjectName, ClientName(project.ClientId) ?? project.ClientCode,
-            project.Status.ToString(), project.DueDate, project.Priority.ToString(), false, null, 0, 0)
-        { Id = project.Id, ClientId = project.ClientId }).ToArray();
-        var snapshot = new PcSnapshot(state.RefreshedAt, "Atelier Nextcloud", [], projects, new(DateTime.Now.Year, 0, 0, 0, [], 0, [], 0), [])
-        { WorkspaceId = state.WorkspaceId, TaskChangesVersion = 1 };
+        var projects = state.Projects.OrderBy(project => StatusRank(project.Status)).ThenBy(project => project.ProjectName, StringComparer.CurrentCultureIgnoreCase)
+            .Select(project => new TaskEditor.ProjectChoice(project.Id, project.ProjectName + " · " + project.Reference, project.ClientId)).ToArray();
         var task = original is null ? null : new SnapshotTask(original.Id, original.Title, original.Notes, original.DueDate, original.Priority.ToString(),
-            original.IsCompleted, projects.FirstOrDefault(project => project.Id == original.ProjectId)?.Reference, ProjectName(original.ProjectId),
+            original.IsCompleted, state.Projects.FirstOrDefault(project => project.Id == original.ProjectId)?.Reference, ProjectName(original.ProjectId),
             ClientName(original.ClientId), original.List, original.Steps)
         { UpdatedAt = original.UpdatedAt, ProjectId = original.ProjectId, ClientId = original.ClientId };
         var retry = proposal is null ? null : new MobileTaskChange(Guid.NewGuid(), state.WorkspaceId, proposal.Id, original?.UpdatedAt,
             proposal.Title, proposal.Notes, proposal.DueDate, proposal.Priority, proposal.IsCompleted, proposal.ProjectId, proposal.ClientId, proposal.List, proposal.Steps);
         var saving = false;
         var done = false;
-        var editor = new TaskEditor(snapshot, task, async change =>
+        var editor = new TaskEditor(state.WorkspaceId, projects, task, async change =>
         {
             saving = true;
             try

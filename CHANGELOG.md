@@ -2,6 +2,9 @@
 
 ## Prochaine version (non publiée)
 
+- Compagnon : nouveau look terminé. Projets filtrés par statut (En cours, Devis, Terminés) en cartes avec avancement et prochaine tâche à cocher ; clients avec initiales, type, ville et nombre de projets ; dossiers aux noms lisibles (« Photos et rendus ») avec icônes et taille des fichiers.
+- Compagnon : fiches Projet, Client et Tâche avec grand titre, rangée d'actions (Modifier, Tâche, Agenda ; Appeler, SMS, E-mail, Itinéraire) et sections en cartes.
+- Compagnon : agenda, formulaires et Réglages (Atelier, Apparence, Application) dans le nouveau style ; bouton « Enregistrer » fixe en bas, explications répétées retirées.
 ## Version 1.8.0 — 8 décembre 2026
 
 - Compagnon : nouveau look aux couleurs du PC. Thème clair, sombre ou automatique et couleur des actions au choix (bleu, vert, violet, rouge, orange, jaune) dans Réglages → Apparence, appliqués tout de suite ; titres en Bricolage Grotesque comme sur le PC.

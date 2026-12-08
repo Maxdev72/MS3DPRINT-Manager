@@ -94,7 +94,7 @@ public sealed partial class AutonomousWorkshopPage
             };
             return button;
         }
-        var label = UiKit.Text(French.TextInfo.ToTitleCase(_month.ToString("MMMM yyyy", French)), 20, bold: true);
+        var label = UiKit.Display(French.TextInfo.ToTitleCase(_month.ToString("MMMM yyyy", French)), 22);
         label.VerticalAlignment = VerticalAlignment.Center;
         var today = WorkshopControls.Identify(UiKit.Quiet("Aujourd’hui"), "WorkshopCalendarToday", "Aujourd’hui");
         today.HorizontalAlignment = HorizontalAlignment.Right;
@@ -121,7 +121,7 @@ public sealed partial class AutonomousWorkshopPage
         view.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         for (var column = 0; column < 7; column++)
         {
-            var weekday = new TextBlock { Text = weekdays[column], FontSize = 12, Foreground = Pal.Faint, HorizontalAlignment = HorizontalAlignment.Center };
+            var weekday = new TextBlock { Text = weekdays[column], FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Pal.Faint, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 6) };
             Grid.SetColumn(weekday, column);
             view.Children.Add(weekday);
         }
@@ -135,7 +135,7 @@ public sealed partial class AutonomousWorkshopPage
             {
                 Text = date.Day.ToString(CultureInfo.InvariantCulture), FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center,
                 FontWeight = date == today || selected ? FontWeight.Bold : FontWeight.Normal,
-                Foreground = selected ? Pal.OnAccent : date.Month != _month.Month ? Pal.Faint : date == today ? Pal.Accent : Pal.Text
+                Foreground = selected ? Pal.OnAccent : date == today ? Pal.Accent : date.Month != _month.Month ? Pal.Faint : Pal.Text
             };
             var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, Height = 6 };
             foreach (var brush in items.Select(Dot).Distinct().Take(3))
@@ -143,9 +143,8 @@ public sealed partial class AutonomousWorkshopPage
             var cell = WorkshopControls.Identify(new Button
             {
                 Content = new StackPanel { Spacing = 3, Children = { number, dots } }, MinHeight = 48, Padding = new Thickness(0, 6),
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, CornerRadius = new CornerRadius(10),
-                Background = selected ? Pal.Brand : Brushes.Transparent, BorderBrush = date == today && !selected ? Pal.Accent : null,
-                BorderThickness = new Thickness(date == today && !selected ? 1 : 0)
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, CornerRadius = new CornerRadius(14),
+                Background = selected ? Pal.Accent : date == today ? Pal.AccentSoft : Brushes.Transparent, BorderThickness = new Thickness(0)
             }, "WorkshopCalendarDay-" + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 date.ToString("dddd d MMMM", French) + (items.Length == 0 ? " · rien de prévu" : $" · {items.Length} élément" + (items.Length > 1 ? "s" : "")));
             cell.Click += (_, _) =>
@@ -158,7 +157,10 @@ public sealed partial class AutonomousWorkshopPage
             Grid.SetRow(cell, index / 7 + 1);
             view.Children.Add(cell);
         }
-        return view;
+        return new Border
+        {
+            Background = Pal.Surface, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18), Padding = new Thickness(8, 10), Child = view
+        };
     }
 
     private static IBrush Dot(CalendarItem item) => item.Kind switch
