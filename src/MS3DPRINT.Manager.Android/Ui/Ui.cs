@@ -55,6 +55,12 @@ public static class Glyph
     public const string Users = "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.2a6.5 6.5 0 0 1 3.5 5.8";
     public const string File = "M6 3h8l4 4v14H6Z M14 3v4h4 M9 12h6 M9 16h6";
     public const string Clock ="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z M12 7.5V12l3 2";
+    public const string Forward = "M9 5l7 7-7 7";
+    public const string Down = "M5 9l7 7 7-7";
+    public const string Phone = "M5 4h3.5l2 5-2.5 1.6a11 11 0 0 0 5.4 5.4L15 13.5l5 2V19a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2Z";
+    public const string Message = "M4 5h16v11H9.5L4 20Z";
+    public const string Mail = "M3 6h18v12H3Z M3.5 7l8.5 6 8.5-6";
+    public const string Pin = "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z M12 7.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z";
 
     /// <summary>Outlines are drawn as strokes on a 24 x 24 grid, like in the Windows software (a fill would hide open lines).</summary>
     public static Control Icon(string data, double size = 22, IBrush? brush = null)

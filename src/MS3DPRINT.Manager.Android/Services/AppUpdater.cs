@@ -72,6 +72,9 @@ public static class AppUpdater
         }
     }
 
+    /// <summary>Whether Android already lets the Compagnon install its own updates (« installer des applications inconnues »).</summary>
+    public static bool CanInstall => Application.Context.PackageManager?.CanRequestPackageInstalls() == true;
+
     /// <summary>Downloads the APK into the private cache, checks it against the published SHA-256 and asks Android to install it.</summary>
     public static async Task InstallAsync(AppRelease release, IProgress<double> progress)
     {

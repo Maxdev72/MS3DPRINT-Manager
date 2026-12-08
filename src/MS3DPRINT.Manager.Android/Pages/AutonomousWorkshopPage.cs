@@ -5,6 +5,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
 using MS3DPRINT.Manager.Companion.Ui;
 using MS3DPRINT.Manager.Core.Clients;
 using MS3DPRINT.Manager.Core.Mobile;
@@ -25,7 +27,7 @@ public sealed class AutonomousWorkshopPage : UserControl
     private readonly Func<string, byte[], Task> _openDocument;
     private readonly ContentControl _content = new();
     private readonly StackPanel _status = new() { Spacing = 6 };
-    private readonly StackPanel _results = new() { Spacing = 8, Margin = new Thickness(0, 0, 0, 88) }; // room for the + button over the last row
+    private readonly StackPanel _results = new() { Spacing = 16, Margin = new Thickness(0, 0, 0, 88) }; // room for the + button over the last row
     private readonly TextBox _search = WorkshopControls.Identify(UiKit.Input(new TextBox()), "WorkshopSearch", "Rechercher dans l’atelier");
     private readonly ScrollViewer _browse;
     private readonly Grid _browseHost;
@@ -51,11 +53,24 @@ public sealed class AutonomousWorkshopPage : UserControl
     private Guid? _detailsProject;
     private (Guid Project, string Text, BannerKind Kind)? _fileMessage;
     private bool _addingFiles;
+    private readonly Func<Uri, Task> _openLink;
+    private readonly HashSet<Guid> _toggling = [];
+    private bool _showDone;
+    private string? _taskProblem;
+    private Action? _detailsBack;
+    private IDisposable? _undoTimer;
+    private readonly Border _undoBar = new()
+    {
+        IsVisible = false, Background = Pal.Raised, BorderBrush = Pal.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+        Padding = new Thickness(16, 4, 4, 4), Margin = new Thickness(16, 16, 88, 16), MinHeight = 56, VerticalAlignment = VerticalAlignment.Bottom
+    };
 
     /// <param name="pickFiles">true: one photo from the camera; false: files chosen by the user.</param>
     public AutonomousWorkshopPage(Func<IWorkshopSession?> session, Action openSettings, Action<string, string, Action> confirm,
-        Func<string, byte[], Task> openDocument, Func<bool, Task<IReadOnlyList<(string Name, byte[] Content)>>> pickFiles)
+        Func<string, byte[], Task> openDocument, Func<bool, Task<IReadOnlyList<(string Name, byte[] Content)>>> pickFiles,
+        Func<Uri, Task>? openLink = null)
     {
+        _openLink = openLink ?? (_ => throw new IOException("Aucune application ne peut ouvrir ce lien."));
         _session = session;
         _openSettings = openSettings;
         _confirm = confirm;
@@ -85,7 +100,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         };
         WorkshopControls.Identify(_add, "WorkshopAdd");
         _add.Click += (_, _) => AddItem();
-        _browseHost = new Grid { Children = { _browse, _add } };
+        _browseHost = new Grid { Children = { _browse, _undoBar, _add } };
         Content = _content;
         AttachedToVisualTree += (_, _) => { _attached = true; Refresh(); };
         DetachedFromVisualTree += (_, _) => { _attached = false; ResetDocuments(); };
@@ -125,6 +140,8 @@ public sealed class AutonomousWorkshopPage : UserControl
         {
             var changed = index != _section;
             _section = index;
+            _showDone = false;
+            HideUndo();
             _selectTab(index);
             _search.Text = "";
             ShowBrowse();
@@ -168,6 +185,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         _hasDraft = hasDraft;
         _saving = saving;
         _detailsProject = null;
+        HideUndo();
         _content.Content = page;
     }
 
@@ -198,6 +216,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         }
 
         if (_localMessage is not null) _status.Children.Add(UiKit.Banner(_localMessage, BannerKind.Success));
+        if (_taskProblem is not null) _status.Children.Add(UiKit.Banner(_taskProblem, BannerKind.Error));
         // The last synchronisation is in the app's title bar; only what waits is repeated here.
         if (session.PendingCount is var pending and > 0)
             _status.Children.Add(UiKit.Muted(pending == 1 ? "1 modification en attente d’envoi" : $"{pending} modifications en attente d’envoi"));
@@ -280,51 +299,278 @@ public sealed class AutonomousWorkshopPage : UserControl
         SetAdd("Nouveau client", true);
         var clients = state.Clients.Where(client => Matches(query, WorkshopControls.ClientName(client), client.ClientCode,
             client.PrimaryContact?.Email)).OrderBy(WorkshopControls.ClientName, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        foreach (var client in clients)
-            _results.Children.Add(Row(WorkshopControls.ClientName(client), client.ClientCode, "WorkshopClientRow-" + client.Id,
-                () => ShowClient(client)));
+        AddGroup(null, clients.Select(client => (Control)Row(WorkshopControls.ClientName(client), Joined(client.ClientCode, OpenProjects(state, client.Id)),
+            "WorkshopClientRow-" + client.Id, () => ShowClient(client))));
         return clients.Length;
     }
+
+    private static string? OpenProjects(WorkshopState state, Guid clientId) =>
+        state.Projects.Count(project => project.ClientId == clientId && project.Status == ProjectStatus.InProgress) switch
+        {
+            0 => null,
+            1 => "1 projet en cours",
+            var count => $"{count} projets en cours"
+        };
 
     private int ProjectRows(WorkshopState state, string query)
     {
         SetAdd("Nouveau projet", state.Clients.Count > 0);
         if (state.Clients.Count == 0) _results.Children.Add(UiKit.Muted("Créez un client pour lui rattacher un projet."));
         var clients = state.Clients.ToDictionary(client => client.Id, WorkshopControls.ClientName);
+        var today = Today();
         var projects = state.Projects.Where(project => Matches(query, project.ProjectName, project.Reference, clients.GetValueOrDefault(project.ClientId)))
             .OrderByDescending(project => project.UpdatedAt).ToArray();
-        foreach (var project in projects)
-            _results.Children.Add(Row(project.ProjectName, Joined(project.Reference, WorkshopProjectEditor.StatusLabel(project.Status)),
-                "WorkshopProjectRow-" + project.Id, () => ShowProject(project)));
+        foreach (var status in (ProjectStatus[])[ProjectStatus.InProgress, ProjectStatus.Quote, ProjectStatus.Completed])
+        {
+            var items = projects.Where(project => project.Status == status).ToArray();
+            if (items.Length == 0) continue;
+            var rows = items.Select(project => (Control)ProjectRow(project, clients.GetValueOrDefault(project.ClientId), today, () => ShowProject(project)));
+            if (status == ProjectStatus.Completed) AddFolded(StatusGroup(status), items.Length, rows, query.Length > 0);
+            else AddGroup($"{StatusGroup(status)} · {items.Length}", rows);
+        }
         return projects.Length;
+    }
+
+    private static string StatusGroup(ProjectStatus status) => status switch
+    {
+        ProjectStatus.InProgress => "En cours",
+        ProjectStatus.Quote => "Devis",
+        _ => "Terminés"
+    };
+
+    private static int StatusRank(ProjectStatus status) => status switch { ProjectStatus.InProgress => 0, ProjectStatus.Quote => 1, _ => 2 };
+
+    private static Border StatusPill(ProjectStatus status)
+    {
+        var (background, foreground) = status switch
+        {
+            ProjectStatus.InProgress => (Pal.AccentSoft, Pal.Accent),
+            ProjectStatus.Quote => (Pal.WarningSoft, Pal.Warning),
+            _ => (Pal.SuccessSoft, Pal.Success)
+        };
+        return UiKit.Pill(WorkshopProjectEditor.StatusLabel(status), background, foreground);
+    }
+
+    private Button ProjectRow(ProjectProfile project, string? client, DateOnly today, Action open, bool pill = false)
+    {
+        var late = project.Status != ProjectStatus.Completed && project.DueDate < today;
+        return Row(project.ProjectName, Joined(project.Reference, client, DueLabel(project.DueDate, today)), "WorkshopProjectRow-" + project.Id, open,
+            late ? Pal.Danger : null, trailing: pill ? StatusPill(project.Status) : null);
     }
 
     private int TaskRows(WorkshopState state, string query)
     {
         SetAdd("Nouvelle tâche", true);
         var projects = state.Projects.ToDictionary(project => project.Id, project => project.ProjectName);
-        var found = state.Tasks.Where(task => !task.IsDeleted && Matches(query, task.Title, task.Notes, task.List,
-            task.ProjectId is { } id ? projects.GetValueOrDefault(id) : null)).ToArray();
-        // Same order as the PC page: its project blocks, then the tasks done in the last days.
-        var (blocks, done) = TaskViews.ByProject(found, DateOnly.FromDateTime(DateTime.Now));
-        var tasks = blocks.SelectMany(block => block.Tasks).Concat(done).ToArray();
-        foreach (var task in tasks)
-            _results.Children.Add(Row(task.Title, Joined(task.IsCompleted ? "Terminée" : "À faire", DateLabel(task.DueDate), task.List),
-                "WorkshopTaskRow-" + task.Id, () => ShowTask(task)));
-        return tasks.Length;
+        var today = Today();
+        // Done tasks stay a week, under a folded heading; a search finds them all.
+        var found = state.Tasks.Where(task => !task.IsDeleted && (query.Length > 0 || !task.IsCompleted || DoneSince(task, today.AddDays(-7)))
+            && Matches(query, task.Title, task.Notes, task.List, task.ProjectId is { } id ? projects.GetValueOrDefault(id) : null)).ToArray();
+        foreach (var group in TaskViews.Group(TaskViews.All, found, today))
+        {
+            var rows = group.Tasks.Select(task => TaskRow(task, projects, today, Refresh, () => ShowTask(task), undo: true));
+            if (group.Tasks[0].IsCompleted) AddFolded("Terminées récemment", group.Tasks.Count, rows, query.Length > 0);
+            else AddGroup($"{group.Title} · {group.Tasks.Count}", rows, group.Late ? Pal.Danger : null);
+        }
+        return found.Length;
     }
 
-    private void ShowClient(ClientProfile client) => ShowDetails(WorkshopControls.ClientName(client),
-        ActionButton("Modifier le client", Glyph.Edit, "WorkshopEditClient", () => EditClient(client, null, () => ShowClient(client))),
-        BackToBrowse, ClientDetails(client));
+    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);
 
-    private void ShowProject(ProjectProfile project)
+    private static bool DoneSince(WorkTask task, DateOnly since) =>
+        task.CompletedAt is { } at && DateOnly.FromDateTime(at.ToLocalTime().DateTime) > since;
+
+    /// <summary>A task line: the round check on the left finishes or reopens it at once, the rest opens it.</summary>
+    private Control TaskRow(WorkTask task, IReadOnlyDictionary<Guid, string>? projects, DateOnly today, Action after, Action open, bool undo = false)
     {
-        ShowDetails(project.ProjectName,
-            ActionButton("Modifier le projet", Glyph.Edit, "WorkshopEditProject", () => EditProject(project, null, () => ShowProject(project))),
-            BackToBrowse, ProjectFiles(project, ProjectDetails(project)));
-        _detailsProject = project.Id;
+        var steps = task.Steps is { Count: > 0 } list ? $"{list.Count(step => step.IsCompleted)}/{list.Count} sous-tâches" : null;
+        var meta = Joined(task.ProjectId is { } id ? projects?.GetValueOrDefault(id) : null, DueLabel(task.DueDate, today), steps);
+        var urgency = task.IsCompleted ? null : task.DueDate < today ? Pal.Danger : task.DueDate == today ? Pal.Warning : null;
+        var row = Row(task.Title, meta, "WorkshopTaskRow-" + task.Id, open, urgency, done: task.IsCompleted);
+        row.Padding = new Thickness(0, 12, 12, 12);
+        var done = !task.IsCompleted;
+        var check = CheckButton("WorkshopTaskCheck-" + task.Id, task.IsCompleted, (done ? "Terminer " : "Rouvrir ") + task.Title,
+            () => _ = SaveTaskAsync(task.Id, current => Completed(current, done), after, undo));
+        Grid.SetColumn(row, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { check, row } };
     }
+
+    private static WorkTask Completed(WorkTask task, bool done) =>
+        task with { CompletedAt = done ? task.CompletedAt ?? DateTimeOffset.UtcNow : null };
+
+    private Button CheckButton(string id, bool done, string name, Action click)
+    {
+        var mark = new Border
+        {
+            Width = 26, Height = 26, CornerRadius = new CornerRadius(13), BorderThickness = new Thickness(2),
+            BorderBrush = done ? Pal.Success : Pal.Faint, Background = done ? Pal.Success : Brushes.Transparent
+        };
+        if (done)
+        {
+            var tick = Glyph.Icon(Glyph.Check, 18, Pal.Canvas);
+            tick.HorizontalAlignment = HorizontalAlignment.Center;
+            tick.VerticalAlignment = VerticalAlignment.Center;
+            mark.Child = tick;
+        }
+        var button = WorkshopControls.Identify(new Button
+        {
+            Content = mark, Width = 56, MinHeight = 56, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch
+        }, id, name);
+        button.Click += (_, _) =>
+        {
+            button.IsEnabled = false;
+            click();
+        };
+        return button;
+    }
+
+    /// <summary>Saves one change of a task through the same queue as the form, against the version shown now.</summary>
+    private async Task SaveTaskAsync(Guid id, Func<WorkTask, WorkTask> change, Action after, bool undo = false)
+    {
+        if (!_toggling.Add(id)) return;
+        _taskProblem = null;
+        try
+        {
+            if (ObservedSession() is not { State: { } state } session || state.Tasks.FirstOrDefault(task => task.Id == id && !task.IsDeleted) is not { } current)
+                return;
+            var updated = change(current) with { UpdatedAt = DateTimeOffset.UtcNow };
+            await SaveChecked(session, state.WorkspaceId, () => session.SaveTaskAsync(updated, current));
+            if (undo && updated.IsCompleted != current.IsCompleted)
+                ShowUndo(updated.IsCompleted ? "Tâche terminée" : "Tâche rouverte", id, current.CompletedAt);
+        }
+        catch (Exception exception) when (WorkshopControls.IsExpectedFailure(exception))
+        {
+            _taskProblem = "La tâche n’a pas été enregistrée. " + exception.Message;
+        }
+        finally
+        {
+            _toggling.Remove(id);
+            after();
+        }
+    }
+
+    private void ShowUndo(string text, Guid id, DateTimeOffset? previous)
+    {
+        HideUndo();
+        var cancel = WorkshopControls.Identify(UiKit.Quiet("Annuler"), "WorkshopUndoTask", "Annuler : " + text);
+        cancel.HorizontalAlignment = HorizontalAlignment.Right;
+        cancel.Click += (_, _) =>
+        {
+            HideUndo();
+            _ = SaveTaskAsync(id, task => task with { CompletedAt = previous }, Refresh);
+        };
+        var label = UiKit.Text(text, 15);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(cancel, 1);
+        _undoBar.Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { label, cancel } };
+        _undoBar.IsVisible = true;
+        _undoTimer = DispatcherTimer.RunOnce(HideUndo, TimeSpan.FromSeconds(6));
+    }
+
+    private void HideUndo()
+    {
+        _undoTimer?.Dispose();
+        _undoTimer = null;
+        _undoBar.IsVisible = false;
+    }
+
+    private void ShowClient(ClientProfile client, Action? back = null)
+    {
+        var to = back ?? BackToBrowse;
+        var state = _session()?.State;
+        client = state?.Clients.FirstOrDefault(item => item.Id == client.Id) ?? client;
+        void Again() => ShowClient(client, to);
+        var today = Today();
+        var projects = (state?.Projects ?? []).Where(project => project.ClientId == client.Id)
+            .OrderBy(project => StatusRank(project.Status)).ThenByDescending(project => project.UpdatedAt)
+            .Select(project => (Control)ProjectRow(project, null, today, () => ShowProject(project, Again), pill: true)).ToArray();
+        var message = new ContentControl();
+        var parts = new List<Control> { message };
+        if (ContactActions(client, message) is { } contact) parts.Add(contact);
+        parts.Add(ActionButton("Modifier le client", Glyph.Edit, "WorkshopEditClient", () => EditClient(client, null, Again)));
+        parts.Add(ClientDetails(client));
+        parts.Add(projects.Length > 0 ? Group($"Projets · {projects.Length}", projects) : UiKit.Muted("Aucun projet pour ce client."));
+        ShowDetails(WorkshopControls.ClientName(client), to, [.. parts]);
+    }
+
+    /// <summary>Call, text, write or find the client with the phone's own apps; only for what the profile holds.</summary>
+    private Grid? ContactActions(ClientProfile client, ContentControl message)
+    {
+        var contact = client.PrimaryContact;
+        var actions = new List<Button>();
+        void Add(string label, string glyph, string id, string link)
+        {
+            if (Uri.TryCreate(link, UriKind.Absolute, out var address))
+                actions.Add(ActionButton(label, glyph, id, () => _ = OpenLinkAsync(address, message)));
+        }
+        var number = new string((WorkshopControls.Clean(contact?.Mobile) ?? WorkshopControls.Clean(contact?.Phone) ?? "")
+            .Where(character => char.IsDigit(character) || character == '+').ToArray());
+        if (number.Length > 0)
+        {
+            Add("Appeler", Glyph.Phone, "WorkshopClientCall", "tel:" + number);
+            Add("SMS", Glyph.Message, "WorkshopClientSms", "sms:" + number);
+        }
+        if (WorkshopControls.Clean(contact?.Email) is { } mail) Add("E-mail", Glyph.Mail, "WorkshopClientMail", "mailto:" + mail);
+        if (WorkshopControls.Clean(client.Address) is { } address)
+            Add("Itinéraire", Glyph.Pin, "WorkshopClientMap", "geo:0,0?q=" + Uri.EscapeDataString(address.ReplaceLineEndings(" ")));
+        if (actions.Count == 0) return null;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8, RowSpacing = 8 };
+        for (var index = 0; index < actions.Count; index++)
+        {
+            if (index % 2 == 0) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            Grid.SetColumn(actions[index], index % 2);
+            Grid.SetRow(actions[index], index / 2);
+            grid.Children.Add(actions[index]);
+        }
+        return grid;
+    }
+
+    private async Task OpenLinkAsync(Uri address, ContentControl message)
+    {
+        try
+        {
+            await _openLink(address);
+            message.Content = null;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        {
+            message.Content = UiKit.Banner(exception.Message, BannerKind.Error);
+        }
+    }
+
+    private void ShowProject(ProjectProfile project, Action? back = null)
+    {
+        var to = back ?? BackToBrowse;
+        var state = _session()?.State;
+        project = state?.Projects.FirstOrDefault(item => item.Id == project.Id) ?? project;
+        Control? shown = null;
+        void Return() => ShowProject(project, to);
+        void Again() { if (ReferenceEquals(_content.Content, shown)) Return(); }
+        var today = Today();
+        var parts = new List<Control> { StatusPill(project.Status) };
+        if (state?.Clients.FirstOrDefault(client => client.Id == project.ClientId) is { } owner)
+            parts.Add(Group("Client", [Row(WorkshopControls.ClientName(owner), owner.ClientCode, "WorkshopProjectClient", () => ShowClient(owner, Return))]));
+        parts.Add(ActionButton("Modifier le projet", Glyph.Edit, "WorkshopEditProject", () => EditProject(project, null, Return)));
+        parts.Add(ProjectDetails(project));
+        if (_taskProblem is not null) parts.Add(UiKit.Banner(_taskProblem, BannerKind.Error));
+        var tasks = (state?.Tasks ?? []).Where(task => !task.IsDeleted && task.ProjectId == project.Id && (!task.IsCompleted || DoneSince(task, today.AddDays(-7))))
+            .OrderBy(task => task.IsCompleted).ThenBy(task => task.DueDate is null).ThenBy(task => task.DueDate).ThenBy(task => task.Order).ToArray();
+        var open = tasks.Count(task => !task.IsCompleted);
+        if (tasks.Length > 0)
+            parts.Add(Group(open == 0 ? "Tâches · tout est fait" : $"Tâches · {open} à faire",
+                tasks.Select(task => TaskRow(task, null, today, Again, () => ShowTask(task, Return)))));
+        else parts.Add(UiKit.Muted("Aucune tâche en cours pour ce projet."));
+        parts.Add(ActionButton("Ajouter une tâche", Glyph.Plus, "WorkshopProjectAddTask", () => EditTask(null, NewTask(project), Return, saved: Return)));
+        parts.Add(ProjectFiles(project, new StackPanel { Spacing = 12 }));
+        shown = ShowDetails(project.ProjectName, to, [.. parts]);
+        _detailsProject = project.Id;
+        _detailsBack = to;
+    }
+
+    private WorkTask NewTask(ProjectProfile project) =>
+        WorkTask.New("", (_session()?.State?.Tasks ?? []).Select(task => task.Order).DefaultIfEmpty(-1).Max() + 1)
+            with { ProjectId = project.Id, ClientId = project.ClientId };
 
     private StackPanel ProjectFiles(ProjectProfile project, StackPanel details)
     {
@@ -348,6 +594,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         if (_addingFiles || ObservedSession() is not { } session) return;
         _addingFiles = true;
         _fileMessage = null;
+        var back = _detailsBack;
         try
         {
             var files = await _pickFiles(camera);
@@ -363,18 +610,39 @@ public sealed class AutonomousWorkshopPage : UserControl
         finally
         {
             _addingFiles = false;
-            if (_detailsProject == project.Id) ShowProject(project);
+            if (_detailsProject == project.Id) ShowProject(project, back);
         }
         await SynchronizeAsync();
-        if (_detailsProject == project.Id) ShowProject(project);
+        if (_detailsProject == project.Id) ShowProject(project, back);
     }
 
     private static bool IsImage(string name) =>
         Path.GetExtension(name).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp" or ".heic" or ".heif";
 
-    private void ShowTask(WorkTask task) => ShowDetails(task.Title,
-        ActionButton("Modifier la tâche", Glyph.Edit, "WorkshopEditTask", () => EditTask(task, null, () => ShowTask(task))),
-        BackToBrowse, TaskDetails(task));
+    private void ShowTask(WorkTask task, Action? back = null)
+    {
+        var to = back ?? BackToBrowse;
+        task = _session()?.State?.Tasks.FirstOrDefault(item => item.Id == task.Id && !item.IsDeleted) ?? task;
+        Control? shown = null;
+        void Return() => ShowTask(task, to);
+        void Again() { if (ReferenceEquals(_content.Content, shown)) Return(); }
+        var done = !task.IsCompleted;
+        var toggle = done
+            ? WorkshopControls.Identify(UiKit.Primary("Terminer la tâche", Glyph.Check), "WorkshopTaskToggle", "Terminer la tâche")
+            : ActionButton("Rouvrir la tâche", Glyph.Refresh, "WorkshopTaskToggle", () => { });
+        toggle.Click += (_, _) =>
+        {
+            toggle.IsEnabled = false;
+            _ = SaveTaskAsync(task.Id, current => Completed(current, done), Again);
+        };
+        var parts = new List<Control>();
+        if (task.IsCompleted) parts.Add(UiKit.Pill("Terminée", Pal.SuccessSoft, Pal.Success));
+        if (_taskProblem is not null) parts.Add(UiKit.Banner(_taskProblem, BannerKind.Error));
+        parts.Add(toggle);
+        parts.Add(ActionButton("Modifier la tâche", Glyph.Edit, "WorkshopEditTask", () => EditTask(task, null, Return)));
+        parts.Add(TaskDetails(task, Return, Again));
+        shown = ShowDetails(task.Title, to, [.. parts]);
+    }
 
     private Control ClientDetails(ClientProfile client) => Details(
         ("Type", client.Kind == ClientKind.Professional ? "Professionnel" : "Particulier"),
@@ -389,34 +657,59 @@ public sealed class AutonomousWorkshopPage : UserControl
 
     private StackPanel ProjectDetails(ProjectProfile project) => Details(
         ("Référence", project.Reference),
-        ("Client", ClientName(project.ClientId) ?? project.ClientCode),
-        ("Statut", WorkshopProjectEditor.StatusLabel(project.Status)),
         ("Priorité", WorkshopProjectEditor.PriorityLabel(project.Priority)),
         ("Échéance", DateLabel(project.DueDate)),
         ("Description", project.Description),
         ("Notes", project.Notes));
 
-    private Control TaskDetails(WorkTask task)
+    /// <summary>Without <paramref name="again"/> (a conflict being compared) nothing can be ticked or opened.</summary>
+    private Control TaskDetails(WorkTask task, Action? back = null, Action? again = null)
     {
-        var details = Details(
-            ("Statut", task.IsCompleted ? "Terminée" : "À faire"),
-            ("Projet", ProjectName(task.ProjectId)),
-            ("Client", ClientName(task.ClientId)),
-            ("Liste", task.List),
-            ("Priorité", WorkshopProjectEditor.PriorityLabel(task.Priority)),
+        var state = _session()?.State;
+        var body = new StackPanel { Spacing = 16 };
+        var links = new List<Control>();
+        if (state?.Projects.FirstOrDefault(project => project.Id == task.ProjectId) is { } project)
+            links.Add(Row(project.ProjectName, Joined("Projet", project.Reference), "WorkshopTaskProject", () => ShowProject(project, back!)));
+        if (state?.Clients.FirstOrDefault(client => client.Id == task.ClientId) is { } client)
+            links.Add(Row(WorkshopControls.ClientName(client), "Client", "WorkshopTaskClient", () => ShowClient(client, back!)));
+        if (links.Count > 0 && back is not null) body.Children.Add(Group(null, links));
+        body.Children.Add(Details(
             ("Échéance", DateLabel(task.DueDate)),
-            ("Notes", task.Notes));
-        if (task.Steps is { Count: > 0 })
+            ("Priorité", WorkshopProjectEditor.PriorityLabel(task.Priority)),
+            ("Liste", task.List),
+            ("Notes", task.Notes)));
+        if (task.Steps is { Count: > 0 } readOnly && again is null)
         {
-            details.Children.Add(UiKit.Section("Sous-tâches"));
-            foreach (var step in task.Steps)
-                details.Children.Add(UiKit.Muted((step.IsCompleted ? "Terminée · " : "À faire · ") + step.Title));
+            body.Children.Add(UiKit.Section("Sous-tâches"));
+            foreach (var step in readOnly) body.Children.Add(UiKit.Muted((step.IsCompleted ? "Terminée · " : "À faire · ") + step.Title));
         }
-        return details;
+        else if (task.Steps is { Count: > 0 } steps && again is not null)
+        {
+            var rows = steps.Select(step =>
+            {
+                var title = UiKit.Text(step.Title, 16, step.IsCompleted ? Pal.Muted : Pal.Text);
+                if (step.IsCompleted) title.TextDecorations = TextDecorations.Strikethrough;
+                title.VerticalAlignment = VerticalAlignment.Center;
+                title.Margin = new Thickness(0, 12, 12, 12);
+                var check = CheckButton("WorkshopTaskStep-" + step.Id, step.IsCompleted, (step.IsCompleted ? "Rouvrir " : "Cocher ") + step.Title,
+                    () => _ = SaveTaskAsync(task.Id, current => current with
+                    {
+                        Steps = current.Steps?.Select(item => item.Id == step.Id ? item with { IsCompleted = !step.IsCompleted } : item).ToArray()
+                    }, again));
+                Grid.SetColumn(title, 1);
+                return (Control)new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { check, title } };
+            });
+            body.Children.Add(Group($"Sous-tâches · {steps.Count(step => step.IsCompleted)}/{steps.Count}", rows));
+        }
+        return body;
     }
 
-    private void ShowDetails(string title, Button edit, Action back, Control details) =>
-        Show(Scroll(Panel(BackButton(back), UiKit.Title(title), edit, details)), back);
+    private Control ShowDetails(string title, Action back, params Control[] parts)
+    {
+        var page = Scroll(Panel([BackButton(back), UiKit.Title(title), .. parts]));
+        Show(page, back);
+        return page;
+    }
 
     private void BackToBrowse() => ShowBrowse();
 
@@ -442,7 +735,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         Show(editor, EditorBack(session, state.WorkspaceId, back), () => editor.HasChanges, () => editor.IsSaving);
     }
 
-    private void EditTask(WorkTask? original, WorkTask? proposal, Action back)
+    private void EditTask(WorkTask? original, WorkTask? proposal, Action back, Action? saved = null)
     {
         if (ObservedSession() is not { State: { } state } session) return;
         var navigateBack = EditorBack(session, state.WorkspaceId, back);
@@ -459,7 +752,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         var retry = proposal is null ? null : new MobileTaskChange(Guid.NewGuid(), state.WorkspaceId, proposal.Id, original?.UpdatedAt,
             proposal.Title, proposal.Notes, proposal.DueDate, proposal.Priority, proposal.IsCompleted, proposal.ProjectId, proposal.ClientId, proposal.List, proposal.Steps);
         var saving = false;
-        var saved = false;
+        var done = false;
         var editor = new TaskEditor(snapshot, task, async change =>
         {
             saving = true;
@@ -482,14 +775,14 @@ public sealed class AutonomousWorkshopPage : UserControl
                     UpdatedAt = now
                 };
                 await SaveChecked(session, state.WorkspaceId, () => session.SaveTaskAsync(updated, original));
-                saved = true;
+                done = true;
             }
             catch (Exception exception) when (WorkshopControls.IsExpectedFailure(exception))
             {
                 throw new IOException(exception.Message, exception);
             }
             finally { saving = false; }
-        }, () => { if (saved) Saved(); else navigateBack(); }, _confirm, retry);
+        }, () => { if (done) (saved ?? Saved)(); else navigateBack(); }, _confirm, retry);
         Show(editor, navigateBack, () => editor.HasChanges, () => saving);
     }
 
@@ -522,11 +815,9 @@ public sealed class AutonomousWorkshopPage : UserControl
     {
         var issues = _session()?.State?.Issues ?? [];
         var body = Panel(BackButton(BackToBrowse), UiKit.Title("Conflits à revoir"));
-        foreach (var issue in issues)
-        {
-            var title = IssueLabel(issue.Change.Kind);
-            body.Children.Add(Row(title, issue.Message, "WorkshopIssueRow-" + issue.Change.Id, () => ShowIssue(issue)));
-        }
+        if (issues.Count > 0)
+            body.Children.Add(Group(null, issues.Select(issue =>
+                (Control)Row(IssueLabel(issue.Change.Kind), issue.Message, "WorkshopIssueRow-" + issue.Change.Id, () => ShowIssue(issue)))));
         if (issues.Count == 0) body.Children.Add(UiKit.Muted("Aucun conflit en attente."));
         Show(Scroll(body), BackToBrowse);
     }
@@ -651,14 +942,14 @@ public sealed class AutonomousWorkshopPage : UserControl
         var query = _search.Text?.Trim() ?? "";
         var entries = _documents.Where(entry => Matches(query, NameOf(entry.Path)))
             .OrderByDescending(entry => entry.IsDirectory).ThenBy(entry => NameOf(entry.Path), StringComparer.CurrentCultureIgnoreCase).ToArray();
-        foreach (var entry in entries)
+        AddGroup(null, entries.Select(entry =>
         {
             var row = entry.IsDirectory
                 ? Row(NameOf(entry.Path), "Dossier", "WorkshopDocumentFolder-" + entry.Path, () => OpenFolder(entry.Path))
                 : Row(NameOf(entry.Path), "Document", "WorkshopDocumentFile-" + entry.Path, () => _ = OpenDocumentAsync(entry.Path));
             row.IsEnabled = entry.IsDirectory || _openingDocument is null;
-            _results.Children.Add(row);
-        }
+            return (Control)row;
+        }));
         if (entries.Length == 0)
             _results.Children.Add(UiKit.Muted(query.Length > 0 ? "Aucun document ne correspond à la recherche." : "Ce dossier est vide."));
     }
@@ -758,16 +1049,96 @@ public sealed class AutonomousWorkshopPage : UserControl
         return button;
     }
 
-    private static Button Row(string title, string metadata, string id, Action action)
+    /// <summary>A flat list line: bold title, one muted line under it, a chevron. Lines sit in a <see cref="Group"/>.</summary>
+    private static Button Row(string title, string? metadata, string id, Action action, IBrush? metaBrush = null, bool done = false, Control? trailing = null)
     {
-        var button = WorkshopControls.Identify(UiKit.Secondary(title), id, Joined(title, metadata));
-        var stack = new StackPanel { Spacing = 2, Children = { UiKit.Text(title, 16, bold: true) } };
-        if (!string.IsNullOrWhiteSpace(metadata)) stack.Children.Add(UiKit.Muted(metadata));
-        button.Content = stack;
-        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        var button = WorkshopControls.Identify(new Button
+        {
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(0), Padding = new Thickness(16, 12, 12, 12),
+            MinHeight = UiKit.Touch, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center
+        }, id, Joined(title, metadata));
+        var heading = UiKit.Text(title, 16, done ? Pal.Muted : Pal.Text, bold: !done);
+        if (done) heading.TextDecorations = TextDecorations.Strikethrough;
+        var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { heading } };
+        if (!string.IsNullOrWhiteSpace(metadata)) text.Children.Add(UiKit.Text(metadata, 14, metaBrush ?? Pal.Muted));
+        var chevron = Glyph.Icon(Glyph.Forward, 18, Pal.Faint);
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 10, Children = { text } };
+        if (trailing is not null)
+        {
+            Grid.SetColumn(trailing, 1);
+            line.Children.Add(trailing);
+        }
+        Grid.SetColumn(chevron, 2);
+        line.Children.Add(chevron);
+        button.Content = line;
         button.Click += (_, _) => action();
         return button;
     }
+
+    /// <summary>Lines in one rounded block, split by hairlines, under an optional small heading.</summary>
+    private static StackPanel Group(string? title, IEnumerable<Control> rows, IBrush? titleBrush = null)
+    {
+        var list = new StackPanel();
+        foreach (var row in rows)
+        {
+            if (list.Children.Count > 0) list.Children.Add(new Border { Height = 1, Background = Pal.Subtle, Margin = new Thickness(16, 0, 0, 0) });
+            list.Children.Add(row);
+        }
+        var group = new StackPanel { Spacing = 8 };
+        if (title is not null) group.Children.Add(Heading(title, titleBrush));
+        group.Children.Add(new Border
+        {
+            Background = Pal.Surface, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), ClipToBounds = true, Child = list
+        });
+        return group;
+    }
+
+    private static TextBlock Heading(string text, IBrush? brush = null) => new()
+    {
+        Text = text, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = brush ?? Pal.Faint, Margin = new Thickness(4, 0, 0, 0)
+    };
+
+    private void AddGroup(string? title, IEnumerable<Control> rows, IBrush? titleBrush = null)
+    {
+        var group = Group(title, rows, titleBrush);
+        if (((Panel)((Border)group.Children[^1]).Child!).Children.Count > 0) _results.Children.Add(group);
+    }
+
+    /// <summary>A group closed by default (what is finished): its heading opens and closes it.</summary>
+    private void AddFolded(string title, int count, IEnumerable<Control> rows, bool forceOpen)
+    {
+        var open = _showDone || forceOpen;
+        var arrow = Glyph.Icon(open ? Glyph.Down : Glyph.Forward, 18, Pal.Faint);
+        arrow.VerticalAlignment = VerticalAlignment.Center;
+        var label = Heading($"{title} · {count}");
+        label.VerticalAlignment = VerticalAlignment.Center;
+        var header = WorkshopControls.Identify(new Button
+        {
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0, 8), MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { label, arrow } }
+        }, "WorkshopShowDone", (open ? "Masquer : " : "Afficher : ") + title);
+        header.Click += (_, _) =>
+        {
+            _showDone = !_showDone;
+            RenderResults();
+        };
+        var block = new StackPanel { Spacing = 4, Children = { header } };
+        if (open) block.Children.Add(Group(null, rows));
+        _results.Children.Add(block);
+    }
+
+    private static string? DueLabel(DateOnly? date, DateOnly today) => date switch
+    {
+        null => null,
+        { } day when day == today => "aujourd’hui",
+        { } day when day == today.AddDays(1) => "demain",
+        { } day when day == today.AddDays(-1) => "hier",
+        { } day when day.Year == today.Year => day.ToString("d MMM", CultureInfo.GetCultureInfo("fr-FR")),
+        { } day => day.ToString("d MMM yyyy", CultureInfo.GetCultureInfo("fr-FR"))
+    };
 
     private static StackPanel Details(params (string Label, string? Value)[] fields)
     {

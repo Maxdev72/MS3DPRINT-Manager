@@ -112,7 +112,7 @@ public sealed class NextcloudConnectionPage : UserControl
         if (version is not null) body.Children.Add(Ui.Ui.Muted(version(), 13));
         if (trials is { } choice)
         {
-            var box = new CheckBox { Content = Ui.Ui.Text("Recevoir les versions d’essai"), IsChecked = choice.Read(), MinHeight = 48, Name = "AppUpdateTrials" };
+            var box = new CheckBox { Content = Ui.Ui.Text("Recevoir les versions d’essai"), IsChecked = choice.Read(), MinHeight = 48, VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top, Padding = new Thickness(8, 7, 0, 0), Name = "AppUpdateTrials" };
             box.IsCheckedChanged += (_, _) =>
             {
                 try { choice.Write(box.IsChecked == true); }

@@ -23,7 +23,7 @@ public sealed class TaskEditor : UserControl
     private readonly DatePicker _due = Ui.Ui.Input(new DatePicker());
     private readonly ComboBox _priority = Ui.Ui.Input(new ComboBox { ItemsSource = new[] { "Aucune", "Basse", "Moyenne", "Haute" } });
     private readonly ComboBox _project = Ui.Ui.Input(new ComboBox());
-    private readonly CheckBox _completed = new() { Content = "Tâche terminée", MinHeight = 48 };
+    private readonly CheckBox _completed = new() { Content = "Tâche terminée", MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(8, 7, 0, 0) };
     private readonly TextBox _stepTitle = Ui.Ui.Input(new TextBox { MaxLength = 500, PlaceholderText = "Nouvelle sous-tâche" });
     private readonly StackPanel _stepList = new() { Spacing = 8 };
     private readonly List<TaskStep> _steps;
@@ -78,7 +78,7 @@ public sealed class TaskEditor : UserControl
         {
             Spacing = 12, Margin = new Thickness(16, 12, 16, 24), Children =
             {
-                back, Ui.Ui.Title(original is null && proposal is null ? "Nouvelle tâche" : "Modifier la tâche"),
+                back, Ui.Ui.Title(original is null ? "Nouvelle tâche" : "Modifier la tâche"),
                 Ui.Ui.Muted("Enregistrer conserve la modification sur ce téléphone. Le PC l’applique après synchronisation Nextcloud, si sa version n’a pas changé."),
                 _error, Ui.Ui.Field("Titre", _title), Ui.Ui.Field("Notes", _notes), Ui.Ui.Field("Échéance", _due), clearDate,
                 Ui.Ui.Field("Priorité", _priority), Ui.Ui.Field("Projet", _project), _completed,
@@ -120,7 +120,7 @@ public sealed class TaskEditor : UserControl
         _stepList.Children.Clear();
         foreach (var step in _steps.ToArray())
         {
-            var check = new CheckBox { Content = Ui.Ui.Text(step.Title), IsChecked = step.IsCompleted, MinHeight = 48 };
+            var check = new CheckBox { Content = Ui.Ui.Text(step.Title), IsChecked = step.IsCompleted, MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(8, 7, 0, 0) };
             Identify(check, "MobileTaskStepDone-" + step.Id, step.Title);
             check.IsCheckedChanged += (_, _) =>
             {

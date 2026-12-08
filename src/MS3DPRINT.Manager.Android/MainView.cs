@@ -16,7 +16,7 @@ namespace MS3DPRINT.Manager.Companion;
 /// </summary>
 public sealed class MainView : UserControl
 {
-    private static readonly string[] Sections = ["Projets", "Tâches", "Clients", "Documents"];
+    private static readonly string[] Sections = ["Tâches", "Projets", "Clients", "Documents"];
     private readonly AppServices _app = AppServices.Current;
     private readonly AutonomousWorkshopPage _atelier;
     private readonly NextcloudConnectionPage _connection;
@@ -30,12 +30,14 @@ public sealed class MainView : UserControl
     private readonly Button _refresh;
     private readonly Button _gear;
     private readonly StackPanel _update = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 8), IsVisible = false };
+    private (AppRelease Release, Button Install)? _awaitingPermission;
     private readonly Border _status = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
 
     public MainView()
     {
         Background = Pal.Canvas;
-        _atelier = new AutonomousWorkshopPage(() => _app.Workshop, OpenSettings, Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync);
+        _atelier = new AutonomousWorkshopPage(() => _app.Workshop, OpenSettings, Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync,
+            address => OpenAsync(address, "Aucune application du téléphone ne peut ouvrir ce lien."));
         _connection = new NextcloudConnectionPage(() => _app.WorkshopConnection,
             () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
             _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
@@ -55,7 +57,7 @@ public sealed class MainView : UserControl
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(18, 10, 8, 8), Children = { logo, titleBlock, actions } };
         Grid.SetColumn(titleBlock, 1); Grid.SetColumn(actions, 2);
 
-        string[] icons = [Glyph.Projects, Glyph.Check, Glyph.Users, Glyph.File];
+        string[] icons = [Glyph.Check, Glyph.Projects, Glyph.Users, Glyph.File];
         for (var i = 0; i < Sections.Length; i++)
         {
             _nav.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
@@ -105,7 +107,9 @@ public sealed class MainView : UserControl
         return false;
     }
 
-    private static Task OpenBrowserAsync(Uri address)
+    private static Task OpenBrowserAsync(Uri address) => OpenAsync(address, "Aucun navigateur n’est disponible sur ce téléphone.");
+
+    private static Task OpenAsync(Uri address, string missing)
     {
         var activity = MainActivity.Instance ?? throw new IOException("Le navigateur ne peut pas être ouvert.");
         try
@@ -113,11 +117,21 @@ public sealed class MainView : UserControl
             using var intent = new Android.Content.Intent(Android.Content.Intent.ActionView, Android.Net.Uri.Parse(address.AbsoluteUri));
             activity.StartActivity(intent);
         }
-        catch (Java.Lang.Exception exception) { throw new IOException("Aucun navigateur n’est disponible sur ce téléphone.", exception); }
+        catch (Java.Lang.Exception exception) { throw new IOException(missing, exception); }
         return Task.CompletedTask;
     }
 
-    public void Resumed() { _ = _app.RefreshWorkshopAsync(); _ = CheckUpdateAsync(); }
+    public void Resumed()
+    {
+        _ = _app.RefreshWorkshopAsync();
+        // Back from Android's « install unknown apps » screen with the permission granted: carry on without a second tap.
+        if (_awaitingPermission is { } waiting && AppUpdater.CanInstall)
+        {
+            _awaitingPermission = null;
+            _ = InstallUpdateAsync(waiting.Release, waiting.Install);
+        }
+        else _ = CheckUpdateAsync();
+    }
 
     private async Task CheckUpdateAsync()
     {
@@ -140,6 +154,7 @@ public sealed class MainView : UserControl
     private async Task InstallUpdateAsync(AppRelease release, Button install)
     {
         install.IsEnabled = false;
+        while (_update.Children.Count > 2) _update.Children.RemoveAt(2); // the previous attempt's line
         var state = Ui.Ui.Muted("Envoi du travail en attente…", 13);
         _update.Children.Add(state);
         try
@@ -153,9 +168,11 @@ public sealed class MainView : UserControl
                 return;
             }
             state.Text = "Téléchargement…";
+            var allowed = AppUpdater.CanInstall;
             await AppUpdater.InstallAsync(release, new Progress<double>(done => state.Text = $"Téléchargement… {done:P0}"));
             state.Text = "Installation demandée à Android. Suivez ses instructions si elles s’affichent.";
             install.IsEnabled = true; // lets the user try again if they declined Android's question
+            if (!allowed) _awaitingPermission = (release, install);
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or TaskCanceledException or UnauthorizedAccessException)
         {

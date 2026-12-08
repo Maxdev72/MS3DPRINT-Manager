@@ -186,7 +186,7 @@ public sealed class AutonomousWorkshopUiTests
     });
 
     [Fact]
-    public Task Tasks_are_listed_in_the_same_order_as_on_the_pc() => WithPage((page, session, _) =>
+    public Task Tasks_are_grouped_by_due_date_late_first() => WithPage((page, session, _) =>
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         WorkTask Make(string title, DateOnly? due) => WorkTask.New(title, 0) with { DueDate = due };
@@ -200,6 +200,73 @@ public sealed class AutonomousWorkshopUiTests
         var titles = VisibleControls<TextBlock>(page).Select(block => block.Text!).Where(expected.Contains).ToArray();
         Assert.Equal(expected, titles);
         return System.Threading.Tasks.Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Ticking_a_task_in_the_list_finishes_it_and_undo_reopens_it() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Tâches");
+        Click(page, "WorkshopTaskCheck");
+        await WaitFor(() => session.SavedTask is not null);
+        Assert.Equal(session.Task, session.OriginalTask);
+        Assert.Equal(session.Task with { CompletedAt = session.SavedTask!.CompletedAt, UpdatedAt = session.SavedTask.UpdatedAt }, session.SavedTask);
+        Assert.NotNull(session.SavedTask.CompletedAt);
+
+        var finished = session.SavedTask;
+        session.State = session.State with { Tasks = [finished] };
+        Click(page, "WorkshopUndoTask");
+        await WaitFor(() => session.SavedTask!.CompletedAt is null);
+        Assert.Equal(finished, session.OriginalTask);
+    });
+
+    [Fact]
+    public Task Finished_tasks_are_folded_until_asked() => WithPage((page, session, _) =>
+    {
+        session.State = session.State with { Tasks = [session.Task with { CompletedAt = DateTimeOffset.UtcNow }] };
+        page.SelectSection("Tâches");
+        Assert.False(HasText(page, session.Task.Title));
+        Click(page, "WorkshopShowDone");
+        Assert.True(HasText(page, session.Task.Title));
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task A_subtask_is_ticked_from_the_task_page() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Tâches");
+        Click(page, "WorkshopTaskRow");
+        var step = session.Task.Steps![0];
+        Click(page, "WorkshopTaskStep-" + step.Id);
+        await WaitFor(() => session.SavedTask is not null);
+        Assert.False(Assert.Single(session.SavedTask!.Steps!).IsCompleted);
+        Assert.Null(session.SavedTask.CompletedAt);
+    });
+
+    [Fact]
+    public Task Client_page_calls_and_lists_its_projects() => WithPage((page, session, _) =>
+    {
+        Click(page, "WorkshopClientRow");
+        Click(page, "WorkshopClientCall");
+        Assert.Equal("tel:0612345678", session.OpenedLink?.OriginalString);
+        Click(page, "WorkshopClientMail");
+        Assert.Equal("mailto:lea@example.test", session.OpenedLink?.OriginalString);
+        Click(page, "WorkshopProjectRow");
+        Assert.True(HasText(page, session.Task.Title));
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Task_added_from_a_project_is_linked_to_it() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Projets");
+        Click(page, "WorkshopProjectRow");
+        Click(page, "WorkshopProjectAddTask");
+        Find<TextBox>(page, "MobileTaskTitle").Text = "Poncer";
+        Click(page, "MobileTaskSave");
+        await WaitFor(() => session.SavedTask is not null);
+        Assert.Null(session.OriginalTask);
+        Assert.Equal((session.Project.Id, (Guid?)session.Client.Id, "Poncer"), (session.SavedTask!.ProjectId!.Value, session.SavedTask.ClientId, session.SavedTask.Title));
+        Assert.True(HasText(page, "Photos et fichiers"));
     });
 
     [Theory]
@@ -237,7 +304,12 @@ public sealed class AutonomousWorkshopUiTests
                     return System.Threading.Tasks.Task.CompletedTask;
                 },
                 camera => System.Threading.Tasks.Task.FromResult<IReadOnlyList<(string, byte[])>>(
-                    camera ? [("photo.jpg", new byte[] { 7 })] : [("devis.pdf", new byte[] { 8 })]));
+                    camera ? [("photo.jpg", new byte[] { 7 })] : [("devis.pdf", new byte[] { 8 })]),
+                link =>
+                {
+                    session.OpenedLink = link;
+                    return System.Threading.Tasks.Task.CompletedTask;
+                });
             var window = new Window { Content = page };
             window.Show();
             try { await test(page, session, confirmation); }
@@ -309,6 +381,7 @@ public sealed class AutonomousWorkshopUiTests
         public WorkTask? OriginalTask { get; private set; }
         public string? OpenedDocument { get; set; }
         public byte[]? OpenedBytes { get; set; }
+        public Uri? OpenedLink { get; set; }
 
         public Task RefreshAsync(CancellationToken cancellationToken = default)
         {

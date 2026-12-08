@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## Prochaine version (1.7.0, non publiée)
+
+- Compagnon : la synchronisation est environ dix fois plus rapide (environ 30 s → 3 s sur l’émulateur de test). Seules les fiches modifiées depuis la dernière fois sont téléchargées, plusieurs à la fois.
+- Compagnon : l’application s’ouvre sur les tâches, groupées par échéance (en retard en rouge, aujourd’hui, demain…). Un rond à gauche termine une tâche d’un geste, avec « Annuler » pendant quelques secondes ; les tâches terminées de la semaine sont repliées en bas.
+- Compagnon : les sous-tâches se cochent directement depuis la page de la tâche, qui mène aussi à son projet et à son client.
+- Compagnon : la fiche client propose Appeler, SMS, E-mail et Itinéraire, et liste ses projets avec leur état.
+- Compagnon : la fiche projet montre son client, son état et ses tâches à cocher, avec « Ajouter une tâche » déjà rattachée au projet.
+- Compagnon : listes plus lisibles (lignes simples groupées ; projets classés En cours, Devis, Terminés).
+- Compagnon : mise à jour sans deuxième appui après l’autorisation d’Android, sans message répété, et cases à cocher alignées.
+
 ## Version 1.6.5 — 8 décembre 2026
 
 - Compagnon : Réglages → « Recevoir les versions d’essai » (désactivé par défaut). Une version d’essai du téléphone peut être essayée avant sa publication ; la version définitive la remplace ensuite toute seule. Le PC ne reçoit jamais les essais.

@@ -108,6 +108,27 @@ public sealed class WorkshopAutonomyTests : IDisposable
     }
 
     [Fact]
+    public async Task Second_synchronization_downloads_only_the_files_that_changed()
+    {
+        var kept = WorkTask.New("Inchangée", 1);
+        var edited = WorkTask.New("Avant", 2);
+        _remote.Files[$".ms3dprint-manager/tasks/{kept.Id}.json"] = JsonSerializer.SerializeToUtf8Bytes(kept);
+        _remote.Files[$".ms3dprint-manager/tasks/{edited.Id}.json"] = JsonSerializer.SerializeToUtf8Bytes(edited);
+        var session = new WorkshopSession(_private, _remote);
+        await session.RefreshAsync();
+        Assert.Null(session.Problem);
+        Assert.Contains($".ms3dprint-manager/tasks/{kept.Id}.json", _remote.Reads);
+
+        _remote.Files[$".ms3dprint-manager/tasks/{edited.Id}.json"] = JsonSerializer.SerializeToUtf8Bytes(edited with { Title = "Après" });
+        _remote.Reads.Clear();
+        await new WorkshopSession(_private, _remote).RefreshAsync();
+        var again = new WorkshopSession(_private, _remote);
+        Assert.Equal(["Après", "Inchangée"], again.State!.Tasks.Select(task => task.Title).Order());
+        Assert.DoesNotContain($".ms3dprint-manager/tasks/{kept.Id}.json", _remote.Reads);
+        Assert.Contains($".ms3dprint-manager/tasks/{edited.Id}.json", _remote.Reads);
+    }
+
+    [Fact]
     public async Task Invalid_download_cancellation_and_workspace_replacement_preserve_original_queue()
     {
         var session = new WorkshopSession(_private, _remote);
@@ -316,6 +337,9 @@ public sealed class WorkshopAutonomyTests : IDisposable
         public TaskCompletionSource? ReleaseListing;
         public Dictionary<string, byte[]> Files { get; } = [];
         public List<byte[]> Writes { get; } = [];
+        public System.Collections.Concurrent.ConcurrentBag<string> Reads { get; } = [];
+        // Like Nextcloud: the ETag follows the content.
+        private static string Tag(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16];
         private void Check(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -330,15 +354,16 @@ public sealed class WorkshopAutonomyTests : IDisposable
                 await ReleaseListing.Task.WaitAsync(token);
             }
             return Files.Where(p => p.Key.StartsWith(path + "/") && !p.Key[(path.Length + 1)..].Contains('/'))
-                .Select(p => new WorkshopRemoteEntry(p.Key, false, p.Value.Length, "tag")).ToArray();
+                .Select(p => new WorkshopRemoteEntry(p.Key, false, p.Value.Length, Tag(p.Value))).ToArray();
         }
         public Task<WorkshopRemoteFile?> ReadAsync(string path, int max, CancellationToken token = default)
         {
             Check(token);
+            Reads.Add(path);
             var bytes = path == ".ms3dprint-manager/mobile-workspace-id.txt"
                 ? (MissingMarker ? null : Encoding.UTF8.GetBytes(Workspace.ToString())) : Files.GetValueOrDefault(path);
             if (bytes?.Length > max) throw new InvalidDataException();
-            return Task.FromResult(bytes is null ? null : new WorkshopRemoteFile(bytes, "tag"));
+            return Task.FromResult(bytes is null ? null : new WorkshopRemoteFile(bytes, Tag(bytes)));
         }
         public Task CreateAsync(string path, byte[] bytes, CancellationToken token = default)
         {
