@@ -40,7 +40,7 @@ public sealed class MainView : UserControl
             () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
             _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
             OpenBrowserAsync, synchronize: _app.RefreshWorkshopAsync, describe: Describe, legacyUnsent: () => _app.LegacyUnsent,
-            version: () => "Version " + AppUpdater.InstalledName, report: LastError.Record, lastError: LastError.Read, network: AndroidNetwork.Handler);
+            version: () => "Version " + AppUpdater.InstalledName, trials: (() => AppUpdater.Trials, on => { AppUpdater.Trials = on; _update.IsVisible = false; _ = CheckUpdateAsync(); }), report: LastError.Record, lastError: LastError.Read, network: AndroidNetwork.Handler);
         _atelier.SectionChanged += PaintNavigation;
         _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); UpdateChrome(); });
 
@@ -128,7 +128,7 @@ public sealed class MainView : UserControl
     private void ShowUpdate(AppRelease release, string? problem = null)
     {
         _update.Children.Clear();
-        _update.Children.Add(Ui.Ui.Banner(problem ?? $"Nouvelle version {release.Version} disponible", problem is null ? BannerKind.Info : BannerKind.Error));
+        _update.Children.Add(Ui.Ui.Banner(problem ?? $"Nouvelle version {release.Label} disponible", problem is null ? BannerKind.Info : BannerKind.Error));
         var install = Ui.Ui.Primary("Mettre à jour", Glyph.Upload);
         install.Name = "AppUpdateInstall";
         AutomationProperties.SetName(install, "Mettre à jour");

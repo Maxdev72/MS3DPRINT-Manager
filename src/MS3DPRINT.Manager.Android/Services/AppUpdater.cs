@@ -10,6 +10,7 @@ namespace MS3DPRINT.Manager.Companion.Services;
 public static class AppUpdater
 {
     private const long ApkLimit = 200L * 1024 * 1024;
+    private const int ListLimit = 4 * 1024 * 1024; // ten releases with their assets stay far below
     private static DateTimeOffset _lastCheck;
     // Redirects are followed by hand so that only the APK download may leave github.com, and only for GitHub's file hosts.
     private static readonly HttpClient Http = new(AndroidNetwork.Handler()) { Timeout = TimeSpan.FromMinutes(10) };
@@ -31,6 +32,20 @@ public static class AppUpdater
 
     private static long InstalledCode => OperatingSystem.IsAndroidVersionAtLeast(28) ? Package.LongVersionCode : Package.VersionCode;
 
+    private static string TrialsFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "versions-essai");
+
+    /// <summary>Réglages → « Recevoir les versions d’essai »: off by default, kept in the app's private storage.</summary>
+    public static bool Trials
+    {
+        get => File.Exists(TrialsFile);
+        set
+        {
+            if (value) File.WriteAllText(TrialsFile, "");
+            else File.Delete(TrialsFile);
+            _lastCheck = default; // the next look takes the new choice into account
+        }
+    }
+
     /// <summary>A newer release that carries the phone package, or null (no network, no APK yet, already up to date). At most one look per hour.</summary>
     public static async Task<AppRelease?> CheckAsync(bool force = false)
     {
@@ -40,14 +55,14 @@ public static class AppUpdater
 #endif
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, AppUpdateCheck.LatestRelease);
+            using var request = new HttpRequestMessage(HttpMethod.Get, AppUpdateCheck.Releases);
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             _lastCheck = DateTimeOffset.Now; // only once GitHub answered: without network the next resume tries again
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 1024 * 1024) return null;
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > ListLimit) return null;
             var json = await response.Content.ReadAsByteArrayAsync();
-            if (json.Length > 1024 * 1024) return null;
-            var release = AppUpdateCheck.Parse(json);
+            if (json.Length > ListLimit) return null;
+            var release = AppUpdateCheck.Newest(json, Trials);
             return release is not null && AppUpdateCheck.IsNewer(release, InstalledCode) ? release : null;
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or Java.Lang.Exception)

@@ -54,7 +54,8 @@ public sealed class NextcloudConnectionPage : UserControl
         Action<string, string, Action> confirm, Func<int>? pendingCount = null,
         Func<Uri, Task>? openBrowser = null, Func<HttpMessageHandler?>? network = null,
         Func<Task>? synchronize = null, Func<string>? describe = null, Func<int>? legacyUnsent = null,
-        Func<string>? version = null, Action<Exception>? report = null, Func<string?>? lastError = null)
+        Func<string>? version = null, Action<Exception>? report = null, Func<string?>? lastError = null,
+        (Func<bool> Read, Action<bool> Write)? trials = null)
     {
         _report = exception => { report?.Invoke(exception); ShowDiagnostic(); };
         _lastError = lastError ?? (() => null);
@@ -109,6 +110,17 @@ public sealed class NextcloudConnectionPage : UserControl
             }
         };
         if (version is not null) body.Children.Add(Ui.Ui.Muted(version(), 13));
+        if (trials is { } choice)
+        {
+            var box = new CheckBox { Content = Ui.Ui.Text("Recevoir les versions d’essai"), IsChecked = choice.Read(), MinHeight = 48, Name = "AppUpdateTrials" };
+            box.IsCheckedChanged += (_, _) =>
+            {
+                try { choice.Write(box.IsChecked == true); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { _report(exception); }
+            };
+            body.Children.Add(box);
+            body.Children.Add(Ui.Ui.Muted("Pour essayer une nouvelle version avant sa publication. La version définitive la remplace ensuite toute seule.", 13));
+        }
         body.Children.Add(_diagnostic);
         _scroll.Content = body;
         Content = _scroll;
