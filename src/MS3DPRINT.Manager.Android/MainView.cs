@@ -16,22 +16,23 @@ namespace MS3DPRINT.Manager.Companion;
 /// </summary>
 public sealed class MainView : UserControl
 {
-    private static readonly string[] Sections = ["Tâches", "Projets", "Calendrier", "Clients", "Documents"];
+    private static readonly string[] Sections = ["Journée", "Projets", "Calendrier", "Clients", "Documents"];
+    private static readonly string[] Labels = ["Journée", "Projets", "Agenda", "Clients", "Documents"];
     private readonly AppServices _app = AppServices.Current;
     private readonly AutonomousWorkshopPage _atelier;
     private readonly NextcloudConnectionPage _connection;
     private bool _settings;
     private readonly List<Button> _tabs = [];
     private readonly List<Border> _pills = [];
-    private readonly Grid _nav = new() { Background = Pal.Sidebar };
-    private readonly TextBlock _title = new() { FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Pal.Text, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _sub = new() { FontSize = 12, Foreground = Pal.Faint };
+    private readonly Grid _nav = new() { Background = Pal.Canvas };
+    private readonly TextBlock _title = Ui.Ui.Display("", 30);
+    private readonly TextBlock _sub = new() { FontSize = 12.5, Foreground = Pal.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Grid _overlay = new() { IsVisible = false, Background = Pal.Scrim };
     private readonly Button _refresh;
     private readonly Button _gear;
     private readonly StackPanel _update = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 8), IsVisible = false };
     private (AppRelease Release, Button Install)? _awaitingPermission;
-    private readonly Border _status = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly Border _status = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
 
     /// <param name="restart">Rebuilt after a change of appearance: the services are already running.</param>
     /// <param name="inSettings">Reopen on Réglages, where the user just changed the appearance.</param>
@@ -52,27 +53,32 @@ public sealed class MainView : UserControl
 
         _refresh = IconButton(Glyph.Refresh, "Synchroniser l’atelier");
         _refresh.Click += async (_, _) => { _refresh.IsEnabled = false; try { await _app.RefreshWorkshopAsync(); } finally { _refresh.IsEnabled = true; } };
-        _gear = IconButton(Glyph.Settings, "Réglages");
+        _gear = IconButton(Glyph.Gear, "Réglages");
         _gear.Click += (_, _) => { if (_settings) Leave(); else OpenSettings(); };
         var subLine = new StackPanel { Orientation = Orientation.Horizontal, Children = { _status, _sub } };
-        var titleBlock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, subLine } };
-        var logo = Look.Logo(38); logo.Margin = new Thickness(0, 0, 12, 0); logo.VerticalAlignment = VerticalAlignment.Center;
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _refresh, _gear } };
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(18, 10, 8, 8), Children = { logo, titleBlock, actions } };
-        Grid.SetColumn(titleBlock, 1); Grid.SetColumn(actions, 2);
+        // Mockup C: the sync line above the screen's big title, the actions on the right.
+        var titleBlock = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { subLine, _title } };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _refresh, _gear } };
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(20, 10, 8, 6), Children = { titleBlock, actions } };
+        Grid.SetColumn(actions, 1);
 
         string[] icons = [Glyph.Check, Glyph.Projects, Glyph.Calendar, Glyph.Users, Glyph.File];
+        _nav.RowDefinitions = new RowDefinitions("Auto,Auto");
+        var line = new Border { Height = 1, Background = Pal.Subtle };
+        Grid.SetColumnSpan(line, Sections.Length);
+        _nav.Children.Add(line);
         for (var i = 0; i < Sections.Length; i++)
         {
             _nav.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
             var section = Sections[i];
-            var pill = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(12, 4), HorizontalAlignment = HorizontalAlignment.Center, Child = Glyph.Icon(icons[i], 24, Pal.Faint) };
+            var icon = Glyph.Icon(icons[i], 22, Pal.Faint); icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Center;
+            var pill = new Border { Width = 56, Height = 30, CornerRadius = new CornerRadius(15), HorizontalAlignment = HorizontalAlignment.Center, Child = icon };
             _pills.Add(pill);
-            var content = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Children = { pill, new TextBlock { Text = section, FontSize = 11, Foreground = Pal.Faint, HorizontalAlignment = HorizontalAlignment.Center } } };
-            var tab = new Button { Content = content, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, MinHeight = 62, Padding = new Thickness(0, 6), CornerRadius = new CornerRadius(0) };
+            var content = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Children = { pill, new TextBlock { Text = Labels[i], FontSize = 11.5, Foreground = Pal.Faint, HorizontalAlignment = HorizontalAlignment.Center } } };
+            var tab = new Button { Content = content, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, MinHeight = 66, Padding = new Thickness(0, 8, 0, 10), CornerRadius = new CornerRadius(0) };
             tab.Click += (_, _) => GoSection(section);
-            AutomationProperties.SetName(tab, "Onglet " + section);
-            Grid.SetColumn(tab, i); _tabs.Add(tab); _nav.Children.Add(tab);
+            AutomationProperties.SetName(tab, "Onglet " + Labels[i]);
+            Grid.SetColumn(tab, i); Grid.SetRow(tab, 1); _tabs.Add(tab); _nav.Children.Add(tab);
         }
 
         var host = new Grid { Children = { _atelier, _connection } };
@@ -80,7 +86,7 @@ public sealed class MainView : UserControl
         Grid.SetRow(_update, 1); Grid.SetRow(host, 2); Grid.SetRow(_nav, 3);
         root.Children.Add(bar); root.Children.Add(_update); root.Children.Add(host); root.Children.Add(_nav);
         Content = new Grid { Children = { root, _overlay } };
-        _atelier.SelectSection("Tâches");
+        _atelier.SelectSection("Journée");
         Show(settings: true);
         if (restart) { Show(settings: inSettings); return; }
         Loaded += async (_, _) =>
@@ -119,7 +125,7 @@ public sealed class MainView : UserControl
             Leave(); return true;
         }
         if (_atelier.CanGoBack) { _atelier.RequestBack(); return true; }
-        if (_atelier.SelectedSection != "Tâches") { GoSection("Tâches"); return true; }
+        if (_atelier.SelectedSection != "Journée") { GoSection("Journée"); return true; }
         return false;
     }
 
@@ -223,11 +229,13 @@ public sealed class MainView : UserControl
     {
         for (var i = 0; i < Sections.Length; i++)
         {
-            var on = !_settings && _atelier.SelectedSection == Sections[i];
+            // The full task list is reached from the Journée, which stays lit.
+            var shown = _atelier.SelectedSection == "Tâches" ? "Journée" : _atelier.SelectedSection;
+            var on = !_settings && shown == Sections[i];
             var content = (StackPanel)_tabs[i].Content!;
             _pills[i].Background = on ? Pal.AccentSoft : Brushes.Transparent;
             Glyph.Paint(_pills[i].Child!, on ? Pal.Accent : Pal.Faint);
-            ((TextBlock)content.Children[1]).Foreground = on ? Pal.Accent : Pal.Faint;
+            ((TextBlock)content.Children[1]).Foreground = on ? Pal.Text : Pal.Faint;
             ((TextBlock)content.Children[1]).FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
         }
         Glyph.Paint((Control)_gear.Content!, _settings ? Pal.Accent : Pal.Muted);
@@ -245,11 +253,11 @@ public sealed class MainView : UserControl
 
     private void UpdateChrome()
     {
-        _title.Text = _settings ? "Réglages" : _atelier.SelectedSection;
+        _title.Text = _settings ? "Réglages" : _atelier.SelectedSection switch { "Journée" => "Bonjour", "Calendrier" => "Agenda", var name => name };
         var workshop = _app.Workshop;
         _sub.Text = _app.StorageProblem ?? Describe();
         var trouble = _app.StorageProblem is not null || workshop?.Problem is not null || _app.WorkshopConnectionProblem is not null;
-        _sub.Foreground = _app.StorageProblem is not null ? Pal.Danger : trouble ? Pal.Warning : Pal.Faint;
+        _sub.Foreground = _app.StorageProblem is not null ? Pal.Danger : trouble ? Pal.Warning : Pal.Muted;
         _status.Background = _app.StorageProblem is not null ? Pal.Danger : workshop?.State is null ? Pal.Faint : trouble ? Pal.Warning : Pal.Success;
     }
 

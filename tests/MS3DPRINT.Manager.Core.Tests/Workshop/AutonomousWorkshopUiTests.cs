@@ -232,6 +232,35 @@ public sealed class AutonomousWorkshopUiTests
     });
 
     [Fact]
+    public Task Journee_counts_what_is_late_today_and_under_way_and_ticks_in_place() => WithPage(async (page, session, _) =>
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var project = session.Project with { Status = ProjectStatus.InProgress, DueDate = today.AddDays(3) };
+        var late = session.Task with { DueDate = today.AddDays(-1) };
+        session.State = session.State with
+        {
+            Projects = [project],
+            Tasks = [late, WorkTask.New("Tâche du jour", 1) with { DueDate = today }, WorkTask.New("Tâche finie", 2) with { CompletedAt = DateTimeOffset.UtcNow }]
+        };
+        page.Refresh();
+        page.SelectSection("Journée");
+        Assert.Equal("1 en retard", AutomationProperties.GetName(Find<Button>(page, "WorkshopTodayLate")));
+        Assert.Equal("1 pour aujourd’hui", AutomationProperties.GetName(Find<Button>(page, "WorkshopTodayDue")));
+        Assert.Equal("1 projet en cours", AutomationProperties.GetName(Find<Button>(page, "WorkshopTodayActive")));
+        Assert.Equal("1 à rendre cette semaine", AutomationProperties.GetName(Find<Button>(page, "WorkshopTodayWeek")));
+        Assert.True(HasText(page, project.ProjectName));
+        Assert.False(HasText(page, "Tâche finie"));
+
+        Click(page, "WorkshopTaskCheck-" + late.Id);
+        await WaitFor(() => session.SavedTask is not null);
+        Assert.NotNull(session.SavedTask!.CompletedAt);
+        Assert.Equal(late, session.OriginalTask);
+
+        Click(page, "WorkshopTodayAllTasks");
+        Assert.Equal("Tâches", page.SelectedSection);
+    });
+
+    [Fact]
     public Task Finished_tasks_are_folded_until_asked() => WithPage((page, session, _) =>
     {
         session.State = session.State with { Tasks = [session.Task with { CompletedAt = DateTimeOffset.UtcNow.AddDays(-2) }] };

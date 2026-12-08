@@ -19,8 +19,8 @@ namespace MS3DPRINT.Manager.Companion.Pages;
 
 public sealed partial class AutonomousWorkshopPage : UserControl
 {
-    private static readonly string[] Sections = ["Clients", "Projets", "Tâches", "Documents", "Calendrier"];
-    private static readonly string[] SectionIds = ["Clients", "Projects", "Tasks", "Documents", "Calendar"];
+    private static readonly string[] Sections = ["Clients", "Projets", "Tâches", "Documents", "Calendrier", "Journée"];
+    private static readonly string[] SectionIds = ["Clients", "Projects", "Tasks", "Documents", "Calendar", "Today"];
     private readonly Func<IWorkshopSession?> _session;
     private readonly Action _openSettings;
     private readonly Action<string, string, Action> _confirm;
@@ -95,11 +95,11 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         _browse = Scroll(Panel(_status, tabs.View, _search, _results));
         _add = new Button
         {
-            Width = 56, Height = 56, MinWidth = 56, MinHeight = 56, Padding = new Thickness(0), CornerRadius = new CornerRadius(28),
+            Width = 56, Height = 56, MinWidth = 56, MinHeight = 56, Padding = new Thickness(0), CornerRadius = new CornerRadius(18),
             Background = Pal.Accent, Content = Glyph.Icon(Glyph.Plus, 26, Pal.OnAccent),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(16)
+            Margin = new Thickness(18)
         };
         WorkshopControls.Identify(_add, "WorkshopAdd");
         _add.Click += (_, _) => AddItem();
@@ -211,6 +211,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private void RenderStatus(IWorkshopSession? session)
     {
         _status.Children.Clear();
+        _status.IsVisible = true;
         if (session is null)
         {
             _status.Children.Add(UiKit.Muted("Connectez Nextcloud pour accéder à l’atelier depuis ce téléphone."));
@@ -231,6 +232,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             _status.Children.Add(ActionButton(count == 1 ? "1 conflit à revoir" : $"{count} conflits à revoir", Glyph.Alert, "WorkshopIssues", ShowIssues));
         if (session.IsBusy || _refreshing)
             _status.Children.Add(UiKit.Muted("Synchronisation en cours…"));
+        _status.IsVisible = _status.Children.Count > 0;
     }
 
     private async Task SynchronizeAsync()
@@ -254,7 +256,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private void RenderResults()
     {
         var session = _session();
-        _search.IsVisible = session?.State is not null && _section != 4;
+        _search.IsVisible = session?.State is not null && _section is not (4 or 5);
         _search.PlaceholderText = "Rechercher · " + Sections[_section];
         _results.Children.Clear();
         _add.IsVisible = session?.State is not null && _section != 3;
@@ -272,6 +274,11 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         if (_section == 4)
         {
             RenderCalendar(state);
+            return;
+        }
+        if (_section == 5)
+        {
+            RenderJournee(state);
             return;
         }
 
@@ -298,7 +305,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         {
             case 0: EditClient(null, null, BackToBrowse); break;
             case 1: EditProject(null, null, BackToBrowse); break;
-            case 2: EditTask(null, null, BackToBrowse); break;
+            case 2 or 5: EditTask(null, null, BackToBrowse); break;
             case 4: AddOnDay(); break;
         }
     }
