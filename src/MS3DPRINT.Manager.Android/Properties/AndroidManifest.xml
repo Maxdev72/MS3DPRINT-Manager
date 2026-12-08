@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" android:installLocation="auto">
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- The Calendrier shows and edits the phone's agenda (the Google Agenda Android synchronises), asked only when opened. -->
+  <uses-permission android:name="android.permission.READ_CALENDAR" />
+  <uses-permission android:name="android.permission.WRITE_CALENDAR" />
   <application android:label="MS3DPRINT Compagnon" android:allowBackup="false" android:supportsRtl="true">
     <!-- The camera app writes the photo to add to a project here; only this app can read the cache folder it points to. -->
     <provider android:name="androidx.core.content.FileProvider"

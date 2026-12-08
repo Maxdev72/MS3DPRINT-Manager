@@ -27,6 +27,7 @@
     <Compile Include="../../src/MS3DPRINT.Manager.Windows.Blazor/WebViewRecovery.cs" Link="Windows/WebViewRecovery.cs" />
     <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/AutonomousWorkshop*.cs" Link="Workshop/%(Filename)%(Extension)" />
     <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/Workshop*Editor.cs" Link="Workshop/%(Filename)%(Extension)" />
+    <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/AgendaEventEditor.cs" Link="Workshop/AgendaEventEditor.cs" />
     <Compile Include="../../src/MS3DPRINT.Manager.Android/Pages/NextcloudConnectionPage.cs" Link="Workshop/NextcloudConnectionPage.cs" Condition="Exists('../../src/MS3DPRINT.Manager.Android/Pages/NextcloudConnectionPage.cs')" />
     <Compile Include="../../src/MS3DPRINT.Manager.Android/Services/NextcloudConnectionStore*.cs" Link="Workshop/%(Filename)%(Extension)" />
     <Compile Include="../../src/MS3DPRINT.Manager.Android/Services/WorkshopDocumentCache.cs" Link="Workshop/WorkshopDocumentCache.cs" Condition="Exists('../../src/MS3DPRINT.Manager.Android/Services/WorkshopDocumentCache.cs')" />

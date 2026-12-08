@@ -16,7 +16,7 @@ namespace MS3DPRINT.Manager.Companion;
 /// </summary>
 public sealed class MainView : UserControl
 {
-    private static readonly string[] Sections = ["Tâches", "Projets", "Clients", "Documents"];
+    private static readonly string[] Sections = ["Tâches", "Projets", "Calendrier", "Clients", "Documents"];
     private readonly AppServices _app = AppServices.Current;
     private readonly AutonomousWorkshopPage _atelier;
     private readonly NextcloudConnectionPage _connection;
@@ -37,7 +37,7 @@ public sealed class MainView : UserControl
     {
         Background = Pal.Canvas;
         _atelier = new AutonomousWorkshopPage(() => _app.Workshop, OpenSettings, Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync,
-            address => OpenAsync(address, "Aucune application du téléphone ne peut ouvrir ce lien."));
+            address => OpenAsync(address, "Aucune application du téléphone ne peut ouvrir ce lien."), new PhoneAgenda());
         _connection = new NextcloudConnectionPage(() => _app.WorkshopConnection,
             () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
             _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
@@ -57,7 +57,7 @@ public sealed class MainView : UserControl
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(18, 10, 8, 8), Children = { logo, titleBlock, actions } };
         Grid.SetColumn(titleBlock, 1); Grid.SetColumn(actions, 2);
 
-        string[] icons = [Glyph.Check, Glyph.Projects, Glyph.Users, Glyph.File];
+        string[] icons = [Glyph.Check, Glyph.Projects, Glyph.Calendar, Glyph.Users, Glyph.File];
         for (var i = 0; i < Sections.Length; i++)
         {
             _nav.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));

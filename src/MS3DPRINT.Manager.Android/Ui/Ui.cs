@@ -56,6 +56,7 @@ public static class Glyph
     public const string File = "M6 3h8l4 4v14H6Z M14 3v4h4 M9 12h6 M9 16h6";
     public const string Clock ="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z M12 7.5V12l3 2";
     public const string Forward = "M9 5l7 7-7 7";
+    public const string Calendar = "M4 6h16v14H4Z M4 10.5h16 M8.5 3.5v4 M15.5 3.5v4";
     public const string Down = "M5 9l7 7 7-7";
     public const string Phone = "M5 4h3.5l2 5-2.5 1.6a11 11 0 0 0 5.4 5.4L15 13.5l5 2V19a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2Z";
     public const string Message = "M4 5h16v11H9.5L4 20Z";

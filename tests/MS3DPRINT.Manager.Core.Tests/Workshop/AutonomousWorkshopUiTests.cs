@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MS3DPRINT.Manager.Companion.Pages;
 using MS3DPRINT.Manager.Core.Clients;
+using MS3DPRINT.Manager.Core.Mobile;
 using MS3DPRINT.Manager.Core.Projects;
 using MS3DPRINT.Manager.Core.Tasks;
 using MS3DPRINT.Manager.Core.Tests.Estimates;
@@ -296,6 +297,105 @@ public sealed class AutonomousWorkshopUiTests
         Assert.True(HasText(page, "Photos et fichiers"));
     });
 
+    private static readonly DateTime TodayAt = DateTime.Today;
+
+    [Fact]
+    public Task Calendar_asks_once_then_shows_agenda_events_project_deadlines_and_tasks()
+    {
+        var agenda = new FakeAgenda { Allowed = false };
+        agenda.Items.Add(new(7, 1, "Rendez-vous client", TodayAt.AddHours(14), TodayAt.AddHours(15), false));
+        return WithPage((page, session, _) =>
+        {
+            var today = DateOnly.FromDateTime(TodayAt);
+            session.State = session.State with
+            {
+                Projects = [session.Project with { DueDate = today }], Tasks = [session.Task with { DueDate = today }]
+            };
+            page.SelectSection("Calendrier");
+            Assert.False(HasText(page, "Rendez-vous client"));
+            Click(page, "WorkshopAgendaAllow");
+            Assert.True(HasText(page, "Rendez-vous client"));
+            Assert.True(HasText(page, "14:00 – 15:00"));
+            Assert.True(HasText(page, session.Project.ProjectName));
+            Assert.True(HasText(page, session.Task.Title));
+            return System.Threading.Tasks.Task.CompletedTask;
+        }, agenda);
+    }
+
+    [Fact]
+    public Task New_event_goes_to_the_writable_agenda_of_the_chosen_day()
+    {
+        var agenda = new FakeAgenda();
+        return WithPage(async (page, _, _) =>
+        {
+            page.SelectSection("Calendrier");
+            Click(page, "WorkshopAgendaAdd");
+            Find<TextBox>(page, "AgendaTitle").Text = "Livraison Euro 3";
+            Click(page, "AgendaSave");
+            await WaitFor(() => agenda.Added is not null);
+            Assert.Equal(("Livraison Euro 3", 2L, TodayAt.AddHours(9), TodayAt.AddHours(10), false),
+                (agenda.Added!.Title, agenda.Added.CalendarId, agenda.Added.Start, agenda.Added.End, agenda.Added.AllDay));
+        }, agenda);
+    }
+
+    [Fact]
+    public Task An_event_is_changed_and_deleted_after_confirmation()
+    {
+        var agenda = new FakeAgenda();
+        agenda.Items.Add(new(7, 2, "Atelier", TodayAt.AddHours(10), TodayAt.AddHours(11), false, "Garage"));
+        return WithPage(async (page, _, confirmation) =>
+        {
+            page.SelectSection("Calendrier");
+            Click(page, "WorkshopAgendaEvent");
+            Find<TextBox>(page, "AgendaTitle").Text = "Atelier déplacé";
+            Click(page, "AgendaSave");
+            await WaitFor(() => agenda.Updated is not null);
+            Assert.Equal(agenda.Items[0] with { Title = "Atelier déplacé" }, agenda.Updated);
+
+            Click(page, "WorkshopAgendaEvent");
+            Click(page, "AgendaDelete");
+            Assert.Null(agenda.Deleted);
+            confirmation.Abandon!();
+            await WaitFor(() => agenda.Deleted == 7);
+        }, agenda);
+    }
+
+    [Fact]
+    public Task A_recurring_event_opens_in_the_agenda_app_instead_of_the_form()
+    {
+        var agenda = new FakeAgenda();
+        agenda.Items.Add(new(9, 2, "Réunion hebdo", TodayAt.AddHours(8), TodayAt.AddHours(9), false, Recurring: true));
+        return WithPage((page, _, _) =>
+        {
+            page.SelectSection("Calendrier");
+            Click(page, "WorkshopAgendaEvent");
+            Assert.Equal(9, agenda.Opened);
+            Assert.Empty(VisibleControls<TextBox>(page).Where(box => AutomationProperties.GetAutomationId(box) == "AgendaTitle"));
+            return System.Threading.Tasks.Task.CompletedTask;
+        }, agenda);
+    }
+
+    [Fact]
+    public Task Project_is_added_to_google_agenda_on_its_due_date()
+    {
+        var agenda = new FakeAgenda();
+        return WithPage(async (page, session, _) =>
+        {
+            var due = DateOnly.FromDateTime(TodayAt).AddDays(3);
+            session.State = session.State with { Projects = [session.Project with { DueDate = due }] };
+            page.SelectSection("Projets");
+            Click(page, "WorkshopProjectRow");
+            Click(page, "WorkshopAddToAgenda");
+            await WaitFor(() => VisibleControls<TextBox>(page).Any(box => AutomationProperties.GetAutomationId(box) == "AgendaTitle"));
+            Assert.Equal(session.Project.ProjectName, Find<TextBox>(page, "AgendaTitle").Text);
+            Click(page, "AgendaSave");
+            await WaitFor(() => agenda.Added is not null);
+            Assert.True(agenda.Added!.AllDay);
+            Assert.Equal(due.ToDateTime(TimeOnly.MinValue), agenda.Added.Start);
+            Assert.Contains(session.Project.Reference, agenda.Added.Notes);
+        }, agenda);
+    }
+
     [Theory]
     [InlineData("Clients", "WorkshopClientCompany")]
     [InlineData("Projets", "WorkshopProjectTitle")]
@@ -316,7 +416,7 @@ public sealed class AutonomousWorkshopUiTests
         return System.Threading.Tasks.Task.CompletedTask;
     });
 
-    private static async Task WithPage(Func<AutonomousWorkshopPage, FakeSession, Confirmation, Task> test)
+    private static async Task WithPage(Func<AutonomousWorkshopPage, FakeSession, Confirmation, Task> test, FakeAgenda? agenda = null)
     {
         await using var headless = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));
         await headless.Dispatch(async () =>
@@ -336,7 +436,7 @@ public sealed class AutonomousWorkshopUiTests
                 {
                     session.OpenedLink = link;
                     return System.Threading.Tasks.Task.CompletedTask;
-                });
+                }, agenda);
             var window = new Window { Content = page };
             window.Show();
             try { await test(page, session, confirmation); }
@@ -366,6 +466,29 @@ public sealed class AutonomousWorkshopUiTests
         for (var attempt = 0; attempt < 500 && !condition(); attempt++)
             await System.Threading.Tasks.Task.Delay(10);
         Assert.True(condition());
+    }
+
+    private sealed class FakeAgenda : IPhoneAgenda
+    {
+        public bool Allowed { get; set; } = true;
+        public List<AgendaEvent> Items { get; } = [];
+        public AgendaEvent? Added { get; private set; }
+        public AgendaEvent? Updated { get; private set; }
+        public long? Deleted { get; private set; }
+        public long? Opened { get; private set; }
+
+        public Task<bool> AskAsync()
+        {
+            Allowed = true;
+            return System.Threading.Tasks.Task.FromResult(true);
+        }
+
+        public IReadOnlyList<AgendaCalendar> Calendars() => [new(1, "Jours fériés", "Google", 0, false), new(2, "Atelier", "atelier@example.test", 0x3366FF, true)];
+        public IReadOnlyList<AgendaEvent> Events(DateTime from, DateTime to) => Items.Where(item => item.End > from && item.Start < to).ToArray();
+        public long Add(AgendaEvent value) { Added = value; return 99; }
+        public void Update(AgendaEvent value) => Updated = value;
+        public void Delete(long eventId) => Deleted = eventId;
+        public void Open(long eventId) => Opened = eventId;
     }
 
     private sealed class Confirmation

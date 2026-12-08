@@ -17,10 +17,10 @@ using UiKit = MS3DPRINT.Manager.Companion.Ui.Ui;
 
 namespace MS3DPRINT.Manager.Companion.Pages;
 
-public sealed class AutonomousWorkshopPage : UserControl
+public sealed partial class AutonomousWorkshopPage : UserControl
 {
-    private static readonly string[] Sections = ["Clients", "Projets", "Tâches", "Documents"];
-    private static readonly string[] SectionIds = ["Clients", "Projects", "Tasks", "Documents"];
+    private static readonly string[] Sections = ["Clients", "Projets", "Tâches", "Documents", "Calendrier"];
+    private static readonly string[] SectionIds = ["Clients", "Projects", "Tasks", "Documents", "Calendar"];
     private readonly Func<IWorkshopSession?> _session;
     private readonly Action _openSettings;
     private readonly Action<string, string, Action> _confirm;
@@ -68,8 +68,11 @@ public sealed class AutonomousWorkshopPage : UserControl
     /// <param name="pickFiles">true: one photo from the camera; false: files chosen by the user.</param>
     public AutonomousWorkshopPage(Func<IWorkshopSession?> session, Action openSettings, Action<string, string, Action> confirm,
         Func<string, byte[], Task> openDocument, Func<bool, Task<IReadOnlyList<(string Name, byte[] Content)>>> pickFiles,
-        Func<Uri, Task>? openLink = null)
+        Func<Uri, Task>? openLink = null, IPhoneAgenda? agenda = null)
     {
+        _agenda = agenda;
+        _month = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
+        _day = DateOnly.FromDateTime(DateTime.Today);
         _openLink = openLink ?? (_ => throw new IOException("Aucune application ne peut ouvrir ce lien."));
         _session = session;
         _openSettings = openSettings;
@@ -251,7 +254,7 @@ public sealed class AutonomousWorkshopPage : UserControl
     private void RenderResults()
     {
         var session = _session();
-        _search.IsVisible = session?.State is not null;
+        _search.IsVisible = session?.State is not null && _section != 4;
         _search.PlaceholderText = "Rechercher · " + Sections[_section];
         _results.Children.Clear();
         _add.IsVisible = session?.State is not null && _section != 3;
@@ -264,6 +267,11 @@ public sealed class AutonomousWorkshopPage : UserControl
         if (_section == 3)
         {
             RenderDocuments();
+            return;
+        }
+        if (_section == 4)
+        {
+            RenderCalendar(state);
             return;
         }
 
@@ -291,6 +299,7 @@ public sealed class AutonomousWorkshopPage : UserControl
             case 0: EditClient(null, null, BackToBrowse); break;
             case 1: EditProject(null, null, BackToBrowse); break;
             case 2: EditTask(null, null, BackToBrowse); break;
+            case 4: AddOnDay(); break;
         }
     }
 
@@ -596,6 +605,9 @@ public sealed class AutonomousWorkshopPage : UserControl
         if (state?.Clients.FirstOrDefault(client => client.Id == project.ClientId) is { } owner)
             parts.Add(Group("Client", [Row(WorkshopControls.ClientName(owner), owner.ClientCode, "WorkshopProjectClient", () => ShowClient(owner, Return))]));
         parts.Add(ActionButton("Modifier le projet", Glyph.Edit, "WorkshopEditProject", () => EditProject(project, null, Return)));
+        if (AgendaButton(project.ProjectName, project.DueDate,
+            Joined(project.Reference, state?.Clients.FirstOrDefault(client => client.Id == project.ClientId) is { } who ? WorkshopControls.ClientName(who) : null), Return) is { } agenda)
+            parts.Add(agenda);
         parts.Add(ProjectDetails(project));
         if (_taskProblem is not null) parts.Add(UiKit.Banner(_taskProblem, BannerKind.Error));
         var tasks = (state?.Tasks ?? []).Where(task => !task.IsDeleted && task.ProjectId == project.Id && (!task.IsCompleted || DoneSince(task, today.AddDays(-7))))
@@ -768,6 +780,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         if (_taskProblem is not null) parts.Add(UiKit.Banner(_taskProblem, BannerKind.Error));
         parts.Add(toggle);
         parts.Add(ActionButton("Modifier la tâche", Glyph.Edit, "WorkshopEditTask", () => EditTask(task, null, Return)));
+        if (AgendaButton(task.Title, task.DueDate, ProjectName(task.ProjectId), Return) is { } agenda) parts.Add(agenda);
         parts.Add(TaskDetails(task, Return, Again));
         shown = ShowDetails(task.Title, to, [.. parts]);
     }

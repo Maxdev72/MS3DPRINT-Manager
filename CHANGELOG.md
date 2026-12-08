@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Prochaine version (non publiée)
+
+- Compagnon : nouvel onglet Calendrier. Le mois avec un point par chose prévue, puis le jour choisi : événements Google Agenda, échéances des projets en cours et tâches à faire (à cocher d’un geste).
+- Compagnon : Google Agenda dans les deux sens, par l’agenda du téléphone qu’Android synchronise avec Google (autorisation demandée une fois). Ajouter, modifier et supprimer un événement (suppression après confirmation) ; un événement répété s’ouvre dans l’application Agenda.
+- Compagnon : « Ajouter à Google Agenda » sur la fiche d’un projet (journée de son échéance) et d’une tâche ; le formulaire s’ouvre rempli, on vérifie puis on enregistre.
+
 ## Version 1.7.1 — 8 décembre 2026
 
 - Compagnon : la fiche projet montre « Fichiers du projet » : le dossier du projet sur Nextcloud, ses sous-dossiers et ses fichiers (avec leur taille) ; un appui ouvre le fichier dans l’application du téléphone. Un fichier déjà ouvert reste disponible hors ligne.
