@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Prochaine version (1.7.0, non publiée)
+## Version 1.7.0 — 8 décembre 2026
 
 - Compagnon : la synchronisation est environ dix fois plus rapide (environ 30 s → 3 s sur l’émulateur de test). Seules les fiches modifiées depuis la dernière fois sont téléchargées, plusieurs à la fois.
 - Compagnon : l’application s’ouvre sur les tâches, groupées par échéance (en retard en rouge, aujourd’hui, demain…). Un rond à gauche termine une tâche d’un geste, avec « Annuler » pendant quelques secondes ; les tâches terminées de la semaine sont repliées en bas.
