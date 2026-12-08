@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Prochaine version (non publiée)
+
+- Compagnon : les tâches sont rangées par projet comme sur le PC (nom du projet, client et référence, « n à faire », retard ou prochaine date) ; le titre du projet ouvre sa fiche. Une tâche cochée aujourd’hui reste à sa place, barrée.
+- Compagnon : synchronisation encore plus courte : les cinq dossiers de l’atelier sont lus en même temps et une vérification en double est supprimée quand rien n’est envoyé (au plus huit demandes à la fois vers la box).
+
 ## Version 1.7.0 — 8 décembre 2026
 
 - Compagnon : la synchronisation est environ dix fois plus rapide (environ 30 s → 3 s sur l’émulateur de test). Seules les fiches modifiées depuis la dernière fois sont téléchargées, plusieurs à la fois.

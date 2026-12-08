@@ -97,7 +97,7 @@ public sealed class WebDavWorkshopRemoteTests
     }
 
     [Fact]
-    public async Task Final_listing_cannot_read_past_cumulative_32_MiB_budget()
+    public async Task Listings_and_downloads_share_one_32_MiB_budget()
     {
         const int fileSize = 256 * 1024;
         var ids = Enumerable.Range(0, 127).Select(_ => Guid.NewGuid()).ToArray();
@@ -128,8 +128,9 @@ public sealed class WebDavWorkshopRemoteTests
         {
             var session = new WorkshopSession(dir, remote);
             await session.RefreshAsync();
+            // The folders are listed together, so this listing is read first; its bytes count, and the downloads then overflow.
+            Assert.True(spent.Opened);
             Assert.NotNull(session.Problem);
-            Assert.False(spent.Opened);
             Assert.Null(session.State);
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }

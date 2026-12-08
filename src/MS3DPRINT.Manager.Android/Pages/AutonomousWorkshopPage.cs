@@ -361,18 +361,62 @@ public sealed class AutonomousWorkshopPage : UserControl
     private int TaskRows(WorkshopState state, string query)
     {
         SetAdd("Nouvelle tâche", true);
-        var projects = state.Projects.ToDictionary(project => project.Id, project => project.ProjectName);
+        var projects = state.Projects.ToDictionary(project => project.Id);
+        var clients = state.Clients.ToDictionary(client => client.Id, WorkshopControls.ClientName);
         var today = Today();
-        // Done tasks stay a week, under a folded heading; a search finds them all.
-        var found = state.Tasks.Where(task => !task.IsDeleted && (query.Length > 0 || !task.IsCompleted || DoneSince(task, today.AddDays(-7)))
-            && Matches(query, task.Title, task.Notes, task.List, task.ProjectId is { } id ? projects.GetValueOrDefault(id) : null)).ToArray();
-        foreach (var group in TaskViews.Group(TaskViews.All, found, today))
+        var found = state.Tasks.Where(task => !task.IsDeleted && Matches(query, task.Title, task.Notes, task.List,
+            task.ProjectId is { } id && projects.TryGetValue(id, out var owner) ? owner.ProjectName : null)).ToArray();
+        // Same blocks as the PC page: one per project, the most urgent first; a task ticked today keeps its place, struck through.
+        var (blocks, done) = TaskViews.ByProject(found, today);
+        var shown = 0;
+        foreach (var block in blocks)
         {
-            var rows = group.Tasks.Select(task => TaskRow(task, projects, today, Refresh, () => ShowTask(task), undo: true));
-            if (group.Tasks[0].IsCompleted) AddFolded("Terminées récemment", group.Tasks.Count, rows, query.Length > 0);
-            else AddGroup($"{group.Title} · {group.Tasks.Count}", rows, group.Late ? Pal.Danger : null);
+            var project = block.ProjectId is { } id ? projects.GetValueOrDefault(id) : null;
+            if (block.Open == 0 && project?.Status == ProjectStatus.Completed) continue;
+            _results.Children.Add(ProjectBlock(block, project, project is null ? null : clients.GetValueOrDefault(project.ClientId), today,
+                block.Tasks.Select(task => TaskRow(task, null, today, Refresh, () => ShowTask(task), undo: true))));
+            shown += block.Tasks.Count;
         }
-        return found.Length;
+        if (done.Count > 0)
+            AddFolded("Terminées récemment", done.Count, done.Select(task =>
+                TaskRow(task, projects.ToDictionary(pair => pair.Key, pair => pair.Value.ProjectName), today, Refresh, () => ShowTask(task), undo: true)),
+                query.Length > 0);
+        return shown + done.Count;
+    }
+
+    /// <summary>A project's heading over its tasks, like on the PC: name, client and reference, what is left, late or next date.</summary>
+    private StackPanel ProjectBlock(TaskProjectBlock block, ProjectProfile? project, string? client, DateOnly today, IEnumerable<Control> rows)
+    {
+        var facts = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 6 };
+        facts.Children.Add(UiKit.Pill(block.Open switch { 0 => "Tout est fait", 1 => "1 à faire", var open => $"{open} à faire" }, Pal.Neutral, Pal.Muted));
+        if (block.Late)
+        {
+            var late = block.Tasks.Count(task => !task.IsCompleted && task.DueDate < today);
+            facts.Children.Add(UiKit.Pill(late > 1 ? $"{late} en retard" : "En retard", Pal.DangerSoft, Pal.Danger));
+        }
+        else if (block.Next is { } next) facts.Children.Add(UiKit.Pill("Prochaine : " + DueLabel(next, today), Pal.Neutral, Pal.Muted));
+        var text = new StackPanel { Spacing = 2, Children = { UiKit.Text(project?.ProjectName ?? "Sans projet", 17, block.Late ? Pal.Danger : Pal.Text, bold: true) } };
+        if (project is not null) text.Children.Add(UiKit.Text(Joined(client, project.Reference), 13, Pal.Faint));
+        text.Children.Add(facts);
+        Control heading = text;
+        if (project is not null)
+        {
+            var chevron = Glyph.Icon(Glyph.Forward, 18, Pal.Faint);
+            chevron.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(chevron, 1);
+            var open = WorkshopControls.Identify(new Button
+            {
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(4, 4, 12, 4),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { text, chevron } }
+            }, "WorkshopTaskProjectHeading-" + project.Id, "Projet " + project.ProjectName);
+            open.Click += (_, _) => ShowProject(project);
+            heading = open;
+        }
+        else text.Margin = new Thickness(4, 4, 12, 4);
+        var group = Group(null, rows);
+        group.Children.Insert(0, heading);
+        return group;
     }
 
     private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);

@@ -186,17 +186,28 @@ public sealed class AutonomousWorkshopUiTests
     });
 
     [Fact]
-    public Task Tasks_are_grouped_by_due_date_late_first() => WithPage((page, session, _) =>
+    public Task Tasks_are_grouped_under_their_project_like_on_the_pc() => WithPage((page, session, _) =>
+    {
+        page.SelectSection("Tâches");
+        Assert.True(HasText(page, session.Project.ProjectName));
+        Assert.True(HasText(page, "1 à faire"));
+        Click(page, "WorkshopTaskProjectHeading");
+        Assert.True(HasText(page, "Photos et fichiers"));
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Tasks_without_project_come_late_first() => WithPage((page, session, _) =>
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         WorkTask Make(string title, DateOnly? due) => WorkTask.New(title, 0) with { DueDate = due };
         session.State = session.State with
         {
-            Tasks = [Make("Sans échéance", null), Make("Aujourd’hui", today), Make("En retard", today.AddDays(-1))]
+            Tasks = [Make("Tâche sans date", null), Make("Tâche du jour", today), Make("Tâche d’hier", today.AddDays(-1))]
         };
         page.Refresh();
         page.SelectSection("Tâches");
-        string[] expected = ["En retard", "Aujourd’hui", "Sans échéance"];
+        string[] expected = ["Tâche d’hier", "Tâche du jour", "Tâche sans date"];
         var titles = VisibleControls<TextBlock>(page).Select(block => block.Text!).Where(expected.Contains).ToArray();
         Assert.Equal(expected, titles);
         return System.Threading.Tasks.Task.CompletedTask;
@@ -222,7 +233,7 @@ public sealed class AutonomousWorkshopUiTests
     [Fact]
     public Task Finished_tasks_are_folded_until_asked() => WithPage((page, session, _) =>
     {
-        session.State = session.State with { Tasks = [session.Task with { CompletedAt = DateTimeOffset.UtcNow }] };
+        session.State = session.State with { Tasks = [session.Task with { CompletedAt = DateTimeOffset.UtcNow.AddDays(-2) }] };
         page.SelectSection("Tâches");
         Assert.False(HasText(page, session.Task.Title));
         Click(page, "WorkshopShowDone");

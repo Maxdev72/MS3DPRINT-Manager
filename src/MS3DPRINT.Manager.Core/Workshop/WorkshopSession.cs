@@ -128,9 +128,14 @@ public sealed class WorkshopSession : IWorkshopSession
             Volatile.Write(ref _busy, 1);
             Changed?.Invoke();
             int budget = WorkshopCodec.SyncLimit;
+            // The five folders are listed together and their files downloaded together: at most eight requests at once for the box.
+            using var downloads = new SemaphoreSlim(8);
             async Task<WorkshopRemoteFile?> Read(string path, int limit, CancellationToken token)
             {
-                var file = await _remote.ReadAsync(path, Math.Min(limit, Volatile.Read(ref budget)), token).ConfigureAwait(false);
+                WorkshopRemoteFile? file;
+                await downloads.WaitAsync(token).ConfigureAwait(false);
+                try { file = await _remote.ReadAsync(path, Math.Min(limit, Volatile.Read(ref budget)), token).ConfigureAwait(false); }
+                finally { downloads.Release(); }
                 if (file is null) return null;
                 // Files are read several at a time: the shared budget is taken atomically.
                 if (file.Content.Length > limit || Interlocked.Add(ref budget, -file.Content.Length) < 0)
@@ -144,7 +149,7 @@ public sealed class WorkshopSession : IWorkshopSession
             var id = await ReadIdentity(create: !File.Exists(ActivePath), cancellationToken, Read).ConfigureAwait(false);
             var prior = ReadCache(id);
             var local = ReadQueue(id);
-            var etags = new Dictionary<string, string>(StringComparer.Ordinal);
+            var etags = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.Ordinal);
 
             // A file whose ETag has not changed since the last synchronisation is taken from the private copy instead of
             // downloaded again; the others are read a few at a time. Before this, every sync fetched every file in turn.
@@ -153,12 +158,12 @@ public sealed class WorkshopSession : IWorkshopSession
                 IReadOnlyList<WorkshopRemoteEntry> entries;
                 if (_remote is WebDavWorkshopRemote dav)
                 {
-                    var listing = await dav.ListBoundedAsync(directory, budget, cancellationToken).ConfigureAwait(false);
+                    var listing = await dav.ListBoundedAsync(directory, Volatile.Read(ref budget), cancellationToken).ConfigureAwait(false);
                     entries = listing.Entries;
-                    budget -= listing.Bytes;
+                    Interlocked.Add(ref budget, -listing.Bytes);
                 }
                 else entries = await _remote.ListAsync(directory, cancellationToken).ConfigureAwait(false);
-                if (budget < 0 || entries.Count > WorkshopCodec.EntryLimit) throw new InvalidDataException("La synchronisation dépasse la limite de taille.");
+                if (Volatile.Read(ref budget) < 0 || entries.Count > WorkshopCodec.EntryLimit) throw new InvalidDataException("La synchronisation dépasse la limite de taille.");
                 var reuse = kept is null || key is null ? new Dictionary<Guid, T>() : kept.ToDictionary(key);
                 var files = new List<(WorkshopRemoteEntry Entry, Guid Id)>();
                 var ids = new HashSet<Guid>();
@@ -170,12 +175,12 @@ public sealed class WorkshopSession : IWorkshopSession
                     if (!Guid.TryParseExact(name[..^5], journal ? "N" : "D", out var fileId) &&
                         (journal || !Guid.TryParseExact(name[..^5], "N", out fileId)) || !ids.Add(fileId))
                         throw new InvalidDataException("Une fiche porte un nom invalide ou dupliqué.");
-                    if (entry.Length > Math.Min(budget, WorkshopCodec.MetadataLimit)) throw new InvalidDataException("La synchronisation dépasse la limite de taille.");
+                    if (entry.Length > Math.Min(Volatile.Read(ref budget), WorkshopCodec.MetadataLimit)) throw new InvalidDataException("La synchronisation dépasse la limite de taille.");
                     files.Add((entry, fileId));
                     if (entry.ETag is { Length: > 0 } tag) etags[entry.Path] = tag;
                 }
                 var result = new T[files.Count];
-                await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = cancellationToken },
+                await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancellationToken },
                     async (index, token) =>
                     {
                         var (entry, fileId) = files[index];
@@ -193,26 +198,31 @@ public sealed class WorkshopSession : IWorkshopSession
                     throw new InvalidDataException("L’identifiant de la fiche diffère de son nom de fichier.");
                 return profile;
             }
-            var clients = await Load(Metadata + "/clients", (b, i) => Profile<ClientProfile>(b, i, WorkshopEntityKind.Client), false,
-                prior?.Clients, c => c.Id).ConfigureAwait(false);
-            var projects = await Load(Metadata + "/projects", (b, i) => Profile<ProjectProfile>(b, i, WorkshopEntityKind.Project), false,
-                prior?.Projects, p => p.Id).ConfigureAwait(false);
-            var tasks = await Load(Metadata + "/tasks", (b, i) => Profile<WorkTask>(b, i, WorkshopEntityKind.Task), false,
-                prior?.Tasks, t => t.Id).ConfigureAwait(false);
-            var observed = (await Load(Changes, (bytes, fileId) =>
+            // The five folders are read at the same time: one round trip to the box instead of five in a row.
+            var loadingClients = Load(Metadata + "/clients", (b, i) => Profile<ClientProfile>(b, i, WorkshopEntityKind.Client), false,
+                prior?.Clients, c => c.Id);
+            var loadingProjects = Load(Metadata + "/projects", (b, i) => Profile<ProjectProfile>(b, i, WorkshopEntityKind.Project), false,
+                prior?.Projects, p => p.Id);
+            var loadingTasks = Load(Metadata + "/tasks", (b, i) => Profile<WorkTask>(b, i, WorkshopEntityKind.Task), false,
+                prior?.Tasks, t => t.Id);
+            var loadingChanges = Load(Changes, (bytes, fileId) =>
             {
                 var change = WorkshopCodec.ParseChange(bytes);
                 if (change.WorkspaceId != id || change.Id != fileId) throw new InvalidDataException("Identité du changement invalide.");
                 if (local.TryGetValue(fileId, out var intent) && !bytes.AsSpan().SequenceEqual(WorkshopCodec.Serialize(intent)))
                     throw new InvalidDataException("Le fichier Nextcloud diffère du changement enregistré sur le téléphone.");
                 return change;
-            }, true, prior?.Changes.Where(c => !local.ContainsKey(c.Id)), c => c.Id).ConfigureAwait(false)).ToDictionary(c => c.Id);
-            var receipts = (await Load(Receipts, (bytes, fileId) =>
+            }, true, prior?.Changes.Where(c => !local.ContainsKey(c.Id)), c => c.Id);
+            var loadingReceipts = Load(Receipts, (bytes, fileId) =>
             {
                 var receipt = WorkshopCodec.ParseReceipt(bytes);
                 if (receipt.WorkspaceId != id || receipt.ChangeId != fileId) throw new InvalidDataException("Identité du reçu invalide.");
                 return receipt;
-            }, true, prior?.Receipts, r => r.ChangeId).ConfigureAwait(false)).ToDictionary(r => r.ChangeId);
+            }, true, prior?.Receipts, r => r.ChangeId);
+            await Task.WhenAll(loadingClients, loadingProjects, loadingTasks, loadingChanges, loadingReceipts).ConfigureAwait(false);
+            var (clients, projects, tasks) = (loadingClients.Result, loadingProjects.Result, loadingTasks.Result);
+            var observed = loadingChanges.Result.ToDictionary(c => c.Id);
+            var receipts = loadingReceipts.Result.ToDictionary(r => r.ChangeId);
 
             var verified = new Dictionary<Guid, WorkshopChange>(observed);
             if (prior != null)
@@ -249,8 +259,9 @@ public sealed class WorkshopSession : IWorkshopSession
                 }
             }
 
-            await VerifyIdentity(id, cancellationToken, Read).ConfigureAwait(false);
-            var snapshot = new Snapshot(id, [.. clients], [.. projects], [.. tasks], [.. verified.Values], [.. receipts.Values], DateTimeOffset.UtcNow, etags);
+            // Nothing was sent: the check just above still holds, no need for a second round trip.
+            if (toSend.Count != 0) await VerifyIdentity(id, cancellationToken, Read).ConfigureAwait(false);
+            var snapshot = new Snapshot(id, [.. clients], [.. projects], [.. tasks], [.. verified.Values], [.. receipts.Values], DateTimeOffset.UtcNow, new Dictionary<string, string>(etags, StringComparer.Ordinal));
             cancellationToken.ThrowIfCancellationRequested();
             // Validate the projection before replacing the last good cache on disk.
             var combined = new Dictionary<Guid, WorkshopChange>(verified);
