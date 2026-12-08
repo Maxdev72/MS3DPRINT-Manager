@@ -260,6 +260,35 @@ public sealed class AutonomousWorkshopUiTests
         Assert.Equal("Tâches", page.SelectedSection);
     });
 
+    [Theory]
+    [InlineData("06_PHOTOS_RENDUS", "Photos et rendus")]
+    [InlineData("02_FICHIERS_CLIENT", "Fichiers client")]
+    [InlineData("08_COMPTABILITE", "Comptabilité")]
+    [InlineData("05_DOCUMENTATION", "Documentation")]
+    [InlineData("AC-2026-001_Support", "AC-2026-001_Support")]
+    public void Numbered_folders_read_as_words(string folder, string shown) => Assert.Equal(shown, AutonomousWorkshopPage.ReadableFolder(folder));
+
+    [Theory]
+    [InlineData("12 rue des Lilas\n72000 Le Mans", "Le Mans")]
+    [InlineData("3 place du Marché, 75011 Paris", "Paris")]
+    [InlineData("Quelque part", null)]
+    [InlineData(null, null)]
+    public void Client_city_comes_from_the_postcode_line(string? address, string? city) => Assert.Equal(city, AutonomousWorkshopPage.City(address));
+
+    [Fact]
+    public Task Project_filters_show_one_status_at_a_time() => WithPage((page, session, _) =>
+    {
+        session.State = session.State with { Projects = [session.Project, session.Project with { Id = Guid.NewGuid(), ProjectName = "Devis à faire", Status = ProjectStatus.Quote }] };
+        page.Refresh();
+        page.SelectSection("Projets");
+        Assert.True(HasText(page, session.Project.ProjectName));
+        Assert.False(HasText(page, "Devis à faire"));
+        Click(page, "WorkshopProjectFilter-Quote");
+        Assert.True(HasText(page, "Devis à faire"));
+        Assert.False(HasText(page, session.Project.ProjectName));
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
     [Fact]
     public Task Finished_tasks_are_folded_until_asked() => WithPage((page, session, _) =>
     {
@@ -301,7 +330,7 @@ public sealed class AutonomousWorkshopUiTests
     {
         page.SelectSection("Projets");
         Click(page, "WorkshopProjectRow");
-        await WaitFor(() => HasText(page, "02_FICHIERS_CLIENT"));
+        await WaitFor(() => HasText(page, "Fichiers client"));
         Click(page, "WorkshopProjectFolder");
         await WaitFor(() => HasText(page, "plan.pdf"));
         Assert.True(HasText(page, "2 Ko"));

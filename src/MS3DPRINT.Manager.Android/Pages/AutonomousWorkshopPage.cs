@@ -310,43 +310,6 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         }
     }
 
-    private int ClientRows(WorkshopState state, string query)
-    {
-        SetAdd("Nouveau client", true);
-        var clients = state.Clients.Where(client => Matches(query, WorkshopControls.ClientName(client), client.ClientCode,
-            client.PrimaryContact?.Email)).OrderBy(WorkshopControls.ClientName, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        AddGroup(null, clients.Select(client => (Control)Row(WorkshopControls.ClientName(client), Joined(client.ClientCode, OpenProjects(state, client.Id)),
-            "WorkshopClientRow-" + client.Id, () => ShowClient(client))));
-        return clients.Length;
-    }
-
-    private static string? OpenProjects(WorkshopState state, Guid clientId) =>
-        state.Projects.Count(project => project.ClientId == clientId && project.Status == ProjectStatus.InProgress) switch
-        {
-            0 => null,
-            1 => "1 projet en cours",
-            var count => $"{count} projets en cours"
-        };
-
-    private int ProjectRows(WorkshopState state, string query)
-    {
-        SetAdd("Nouveau projet", state.Clients.Count > 0);
-        if (state.Clients.Count == 0) _results.Children.Add(UiKit.Muted("Créez un client pour lui rattacher un projet."));
-        var clients = state.Clients.ToDictionary(client => client.Id, WorkshopControls.ClientName);
-        var today = Today();
-        var projects = state.Projects.Where(project => Matches(query, project.ProjectName, project.Reference, clients.GetValueOrDefault(project.ClientId)))
-            .OrderByDescending(project => project.UpdatedAt).ToArray();
-        foreach (var status in (ProjectStatus[])[ProjectStatus.InProgress, ProjectStatus.Quote, ProjectStatus.Completed])
-        {
-            var items = projects.Where(project => project.Status == status).ToArray();
-            if (items.Length == 0) continue;
-            var rows = items.Select(project => (Control)ProjectRow(project, clients.GetValueOrDefault(project.ClientId), today, () => ShowProject(project)));
-            if (status == ProjectStatus.Completed) AddFolded(StatusGroup(status), items.Length, rows, query.Length > 0);
-            else AddGroup($"{StatusGroup(status)} · {items.Length}", rows);
-        }
-        return projects.Length;
-    }
-
     private static string StatusGroup(ProjectStatus status) => status switch
     {
         ProjectStatus.InProgress => "En cours",
@@ -645,7 +608,8 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         photo.IsEnabled = files.IsEnabled = !_addingFiles;
         details.Children.Add(photo);
         details.Children.Add(files);
-        details.Children.Add(UiKit.Muted("Photos dans " + ProjectLocator.PhotosFolderName + ", autres fichiers dans " + ClientFilesFolder + "."));
+        details.Children.Add(UiKit.Muted("Les photos vont dans « " + ReadableFolder(ProjectLocator.PhotosFolderName) + " », les autres fichiers dans « "
+            + ReadableFolder(ClientFilesFolder) + " »."));
         foreach (var upload in (_session()?.Uploads ?? []).Where(upload => upload.ProjectId == project.Id))
             details.Children.Add(UiKit.Muted(upload.FileName + " · " + (upload.Problem ?? "en attente de synchronisation")));
         return details;
@@ -688,13 +652,14 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             body.Children.Clear();
             if (folder != root)
             {
-                body.Children.Add(UiKit.Muted(folder[(root.Length + 1)..]));
+                body.Children.Add(UiKit.Muted(string.Join(" › ", folder[(root.Length + 1)..].Split('/').Select(ReadableFolder))));
                 body.Children.Add(ActionButton("Dossier parent", Glyph.Back, "WorkshopProjectFolderParent", () => _ = ListAsync(ParentOf(folder)), quiet: true));
             }
             var rows = entries.OrderByDescending(entry => entry.IsDirectory).ThenBy(entry => NameOf(entry.Path), StringComparer.CurrentCultureIgnoreCase)
                 .Select(entry => (Control)(entry.IsDirectory
-                    ? Row(NameOf(entry.Path), "Dossier", "WorkshopProjectFolder-" + entry.Path, () => _ = ListAsync(entry.Path))
-                    : Row(NameOf(entry.Path), Size(entry.Length), "WorkshopProjectFile-" + entry.Path, () => _ = OpenAsync(entry.Path, folder)))).ToArray();
+                    ? Row(ReadableFolder(NameOf(entry.Path)), "Dossier", "WorkshopProjectFolder-" + entry.Path, () => _ = ListAsync(entry.Path), leading: EntryIcon(Glyph.Folder))
+                    : Row(NameOf(entry.Path), Size(entry.Length), "WorkshopProjectFile-" + entry.Path, () => _ = OpenAsync(entry.Path, folder),
+                        leading: EntryIcon(FileGlyph(NameOf(entry.Path)))))).ToArray();
             if (rows.Length == 0) body.Children.Add(UiKit.Muted("Ce dossier est vide."));
             else body.Children.Add(Group(null, rows));
             // A shorter folder would leave the list above the screen: keep it in sight after a move.
@@ -1070,8 +1035,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
 
     private void RenderDocuments()
     {
-        _results.Children.Add(UiKit.Section("Dossier en cours"));
-        _results.Children.Add(UiKit.Muted(_documentPath.Length == 0 ? "Racine de l’atelier" : _documentPath));
+        _results.Children.Add(UiKit.Muted(_documentPath.Length == 0 ? "Atelier" : "Atelier › " + string.Join(" › ", _documentPath.Split('/').Select(ReadableFolder))));
         if (_documentPath.Length > 0)
             _results.Children.Add(ActionButton("Dossier parent", Glyph.Back, "WorkshopDocumentParent", () => OpenFolder(ParentOf(_documentPath))));
         if (_documentError is not null)
@@ -1093,8 +1057,9 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         AddGroup(null, entries.Select(entry =>
         {
             var row = entry.IsDirectory
-                ? Row(NameOf(entry.Path), "Dossier", "WorkshopDocumentFolder-" + entry.Path, () => OpenFolder(entry.Path))
-                : Row(NameOf(entry.Path), "Document", "WorkshopDocumentFile-" + entry.Path, () => _ = OpenDocumentAsync(entry.Path));
+                ? Row(ReadableFolder(NameOf(entry.Path)), "Dossier", "WorkshopDocumentFolder-" + entry.Path, () => OpenFolder(entry.Path), leading: EntryIcon(Glyph.Folder))
+                : Row(NameOf(entry.Path), Size(entry.Length) ?? "Document", "WorkshopDocumentFile-" + entry.Path, () => _ = OpenDocumentAsync(entry.Path),
+                    leading: EntryIcon(FileGlyph(NameOf(entry.Path))));
             row.IsEnabled = entry.IsDirectory || _openingDocument is null;
             return (Control)row;
         }));
@@ -1198,7 +1163,8 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     }
 
     /// <summary>A flat list line: bold title, one muted line under it, a chevron. Lines sit in a <see cref="Group"/>.</summary>
-    private static Button Row(string title, string? metadata, string id, Action action, IBrush? metaBrush = null, bool done = false, Control? trailing = null)
+    private static Button Row(string title, string? metadata, string id, Action action, IBrush? metaBrush = null, bool done = false, Control? trailing = null,
+        Control? leading = null)
     {
         var button = WorkshopControls.Identify(new Button
         {
@@ -1212,13 +1178,21 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         if (!string.IsNullOrWhiteSpace(metadata)) text.Children.Add(UiKit.Text(metadata, 14, metaBrush ?? Pal.Muted));
         var chevron = Glyph.Icon(Glyph.Forward, 18, Pal.Faint);
         chevron.VerticalAlignment = VerticalAlignment.Center;
-        var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 10, Children = { text } };
+        chevron.Margin = new Thickness(10, 0, 0, 0);
+        var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), Children = { text } };
+        Grid.SetColumn(text, 1);
+        if (leading is not null)
+        {
+            leading.Margin = new Thickness(0, 0, 12, 0);
+            line.Children.Add(leading);
+        }
         if (trailing is not null)
         {
-            Grid.SetColumn(trailing, 1);
+            trailing.Margin = new Thickness(10, 0, 0, 0);
+            Grid.SetColumn(trailing, 2);
             line.Children.Add(trailing);
         }
-        Grid.SetColumn(chevron, 2);
+        Grid.SetColumn(chevron, 3);
         line.Children.Add(chevron);
         button.Content = line;
         button.Click += (_, _) => action();
