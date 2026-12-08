@@ -193,7 +193,7 @@ public sealed class AutonomousWorkshopUiTests
         Assert.True(HasText(page, session.Project.ProjectName));
         Assert.True(HasText(page, "1 à faire"));
         Click(page, "WorkshopTaskProjectHeading");
-        Assert.True(HasText(page, "Photos et fichiers"));
+        Assert.True(HasText(page, "PHOTOS ET FICHIERS"));
         return System.Threading.Tasks.Task.CompletedTask;
     });
 
@@ -265,6 +265,7 @@ public sealed class AutonomousWorkshopUiTests
     [InlineData("02_FICHIERS_CLIENT", "Fichiers client")]
     [InlineData("08_COMPTABILITE", "Comptabilité")]
     [InlineData("05_DOCUMENTATION", "Documentation")]
+    [InlineData("04_IMPRESSION_3D", "Impression 3D")]
     [InlineData("AC-2026-001_Support", "AC-2026-001_Support")]
     public void Numbered_folders_read_as_words(string folder, string shown) => Assert.Equal(shown, AutonomousWorkshopPage.ReadableFolder(folder));
 
@@ -352,7 +353,7 @@ public sealed class AutonomousWorkshopUiTests
         await WaitFor(() => session.SavedTask is not null);
         Assert.Null(session.OriginalTask);
         Assert.Equal((session.Project.Id, (Guid?)session.Client.Id, "Poncer"), (session.SavedTask!.ProjectId!.Value, session.SavedTask.ClientId, session.SavedTask.Title));
-        Assert.True(HasText(page, "Photos et fichiers"));
+        Assert.True(HasText(page, "PHOTOS ET FICHIERS"));
     });
 
     private static readonly DateTime TodayAt = DateTime.Today;

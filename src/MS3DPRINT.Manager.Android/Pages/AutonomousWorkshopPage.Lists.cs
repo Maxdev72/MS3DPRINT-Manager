@@ -128,7 +128,7 @@ public sealed partial class AutonomousWorkshopPage
 
     private static Control Initials(ClientProfile client)
     {
-        var name = WorkshopControls.ClientName(client);
+        var name = WorkshopControls.ClientName(client).Split(" (")[0]; // « SOCIÉTÉ (RAISON SOCIALE) » → its own initials
         var letters = string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => char.IsLetter(word[0])).Take(2)
             .Select(word => char.ToUpper(word[0], French)));
         return new Border
@@ -159,6 +159,8 @@ public sealed partial class AutonomousWorkshopPage
         ["CAO"] = "CAO", ["STL"] = "STL", ["STEP"] = "STEP"
     };
 
+    private static readonly HashSet<string> Acronyms = ["3d", "cao", "stl", "step", "3mf", "pdf", "dao"];
+
     /// <summary>« 06_PHOTOS_RENDUS » reads « Photos et rendus »; a folder without the numbered prefix keeps its name.</summary>
     internal static string ReadableFolder(string name)
     {
@@ -166,7 +168,8 @@ public sealed partial class AutonomousWorkshopPage
         if (!match.Success) return name;
         var words = match.Groups[1].Value;
         if (FolderNames.TryGetValue(words, out var known)) return known;
-        var text = FrenchAccents.Restore(words.Replace('_', ' ').ToLowerInvariant());
+        var text = string.Join(' ', FrenchAccents.Restore(words.Replace('_', ' ').ToLowerInvariant()).Split(' ')
+            .Select(word => Acronyms.Contains(word) ? word.ToUpperInvariant() : word));
         return char.ToUpper(text[0], French) + text[1..];
     }
 

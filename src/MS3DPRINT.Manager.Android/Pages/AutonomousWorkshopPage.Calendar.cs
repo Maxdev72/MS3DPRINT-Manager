@@ -255,10 +255,11 @@ public sealed partial class AutonomousWorkshopPage
             BackToBrowse, saved: BackToBrowse);
 
     /// <summary>« Ajouter à Google Agenda » on a project or task: the form opens filled in, the user checks and saves.</summary>
-    private Button? AgendaButton(string title, DateOnly? day, string? notes, Action back)
+    private Button? AgendaButton(string title, DateOnly? day, string? notes, Action back, bool tile = false)
     {
         if (_agenda is null) return null;
-        return ActionButton("Ajouter à Google Agenda", Glyph.Calendar, "WorkshopAddToAgenda", async () =>
+        Func<string, string, string, Action, Button> make = tile ? ActionTile : (label, glyph, id, act) => ActionButton(label, glyph, id, act, quiet: true);
+        return make(tile ? "Agenda" : "Ajouter à Google Agenda", Glyph.Calendar, "WorkshopAddToAgenda", async () =>
         {
             if (!AgendaReady && !await _agenda.AskAsync())
             {
@@ -266,6 +267,6 @@ public sealed partial class AutonomousWorkshopPage
                 return;
             }
             EditEvent(null, NewEvent(day ?? Today(), title, notes, allDay: day is not null), back);
-        }, quiet: true);
+        });
     }
 }
