@@ -1,7 +1,8 @@
 # Journal des modifications
 
-## Prochaine version (non publiée)
+## Version 1.7.1 — 8 décembre 2026
 
+- Compagnon : la fiche projet montre « Fichiers du projet » : le dossier du projet sur Nextcloud, ses sous-dossiers et ses fichiers (avec leur taille) ; un appui ouvre le fichier dans l’application du téléphone. Un fichier déjà ouvert reste disponible hors ligne.
 - Compagnon : les tâches sont rangées par projet comme sur le PC (nom du projet, client et référence, « n à faire », retard ou prochaine date) ; le titre du projet ouvre sa fiche. Une tâche cochée aujourd’hui reste à sa place, barrée.
 - Compagnon : synchronisation encore plus courte : les cinq dossiers de l’atelier sont lus en même temps et une vérification en double est supprimée quand rien n’est envoyé (au plus huit demandes à la fois vers la box).
 

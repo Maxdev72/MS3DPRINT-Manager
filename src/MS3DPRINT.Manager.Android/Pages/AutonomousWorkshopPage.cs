@@ -607,6 +607,7 @@ public sealed class AutonomousWorkshopPage : UserControl
         else parts.Add(UiKit.Muted("Aucune tâche en cours pour ce projet."));
         parts.Add(ActionButton("Ajouter une tâche", Glyph.Plus, "WorkshopProjectAddTask", () => EditTask(null, NewTask(project), Return, saved: Return)));
         parts.Add(ProjectFiles(project, new StackPanel { Spacing = 12 }));
+        parts.Add(ProjectFolder(project));
         shown = ShowDetails(project.ProjectName, to, [.. parts]);
         _detailsProject = project.Id;
         _detailsBack = to;
@@ -632,6 +633,89 @@ public sealed class AutonomousWorkshopPage : UserControl
     }
 
     private const string ClientFilesFolder = "02_FICHIERS_CLIENT";
+
+    /// <summary>
+    /// The project's own folder on Nextcloud, browsed in place: sub-folders open below, a file opens in the phone's app.
+    /// Same reading as the Documents tab, so a folder or file seen once stays available offline.
+    /// </summary>
+    private Control ProjectFolder(ProjectProfile project)
+    {
+        var box = new StackPanel { Spacing = 8 };
+        box.Children.Add(UiKit.Section("Fichiers du projet"));
+        if (project.RelativePath is not { Length: > 0 } root || ObservedSession() is not { } session)
+        {
+            box.Children.Add(UiKit.Muted("Le dossier du projet sera créé par le PC à sa prochaine ouverture."));
+            return box;
+        }
+        var body = new StackPanel { Spacing = 8 };
+        box.Children.Add(body);
+        string? opening = null;
+        var first = true;
+
+        async Task ListAsync(string folder)
+        {
+            body.Children.Clear();
+            body.Children.Add(UiKit.Muted("Chargement des fichiers…"));
+            IReadOnlyList<WorkshopRemoteEntry> entries;
+            try { entries = await session.ListDocumentsAsync(folder); }
+            catch (Exception exception) when (WorkshopControls.IsExpectedFailure(exception))
+            {
+                body.Children.Clear();
+                body.Children.Add(UiKit.Banner("Impossible d’afficher les fichiers du projet. Vérifiez la connexion Nextcloud puis réessayez. "
+                    + exception.Message, BannerKind.Warning));
+                body.Children.Add(ActionButton("Réessayer", Glyph.Refresh, "WorkshopProjectFolderRetry", () => _ = ListAsync(folder)));
+                return;
+            }
+            body.Children.Clear();
+            if (folder != root)
+            {
+                body.Children.Add(UiKit.Muted(folder[(root.Length + 1)..]));
+                body.Children.Add(ActionButton("Dossier parent", Glyph.Back, "WorkshopProjectFolderParent", () => _ = ListAsync(ParentOf(folder)), quiet: true));
+            }
+            var rows = entries.OrderByDescending(entry => entry.IsDirectory).ThenBy(entry => NameOf(entry.Path), StringComparer.CurrentCultureIgnoreCase)
+                .Select(entry => (Control)(entry.IsDirectory
+                    ? Row(NameOf(entry.Path), "Dossier", "WorkshopProjectFolder-" + entry.Path, () => _ = ListAsync(entry.Path))
+                    : Row(NameOf(entry.Path), Size(entry.Length), "WorkshopProjectFile-" + entry.Path, () => _ = OpenAsync(entry.Path, folder)))).ToArray();
+            if (rows.Length == 0) body.Children.Add(UiKit.Muted("Ce dossier est vide."));
+            else body.Children.Add(Group(null, rows));
+            // A shorter folder would leave the list above the screen: keep it in sight after a move.
+            if (!first) Dispatcher.UIThread.Post(() => box.BringIntoView(), DispatcherPriority.Background);
+            first = false;
+        }
+
+        async Task OpenAsync(string path, string folder)
+        {
+            if (opening is not null) return;
+            opening = path;
+            var status = UiKit.Muted("Ouverture de " + NameOf(path) + "…");
+            body.Children.Insert(0, status);
+            try
+            {
+                var bytes = await session.ReadDocumentAsync(path);
+                if (box.IsEffectivelyVisible) await _openDocument(path, bytes);
+                body.Children.Remove(status);
+            }
+            catch (Exception exception) when (WorkshopControls.IsExpectedFailure(exception))
+            {
+                body.Children.Remove(status);
+                body.Children.Insert(0, UiKit.Banner(exception is HttpRequestException { StatusCode: null } or TaskCanceledException
+                    ? "Connexion Nextcloud indisponible. Ce fichier n’est pas disponible hors ligne."
+                    : "Impossible d’ouvrir ce fichier. " + exception.Message, BannerKind.Error));
+            }
+            finally { opening = null; }
+        }
+
+        _ = ListAsync(root);
+        return box;
+    }
+
+    private static string? Size(long length) => length switch
+    {
+        < 0 => null,
+        < 1024 => $"{length} o",
+        < 1024 * 1024 => $"{length / 1024.0:0} Ko",
+        _ => $"{length / 1024.0 / 1024.0:0.#} Mo"
+    };
 
     private async Task AddFilesAsync(ProjectProfile project, bool camera)
     {

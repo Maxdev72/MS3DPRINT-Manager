@@ -267,6 +267,22 @@ public sealed class AutonomousWorkshopUiTests
     });
 
     [Fact]
+    public Task Project_page_browses_its_folder_and_opens_a_file() => WithPage(async (page, session, _) =>
+    {
+        page.SelectSection("Projets");
+        Click(page, "WorkshopProjectRow");
+        await WaitFor(() => HasText(page, "02_FICHIERS_CLIENT"));
+        Click(page, "WorkshopProjectFolder");
+        await WaitFor(() => HasText(page, "plan.pdf"));
+        Assert.True(HasText(page, "2 Ko"));
+        Click(page, "WorkshopProjectFile");
+        await WaitFor(() => session.OpenedDocument is not null);
+        Assert.Equal(session.Project.RelativePath + "/02_FICHIERS_CLIENT/plan.pdf", session.OpenedDocument);
+        Click(page, "WorkshopProjectFolderParent");
+        await WaitFor(() => !HasText(page, "plan.pdf"));
+    });
+
+    [Fact]
     public Task Task_added_from_a_project_is_linked_to_it() => WithPage(async (page, session, _) =>
     {
         page.SelectSection("Projets");
@@ -430,6 +446,8 @@ public sealed class AutonomousWorkshopUiTests
             {
                 "" => [new("Papiers", true, 0, null)],
                 "Papiers" => [new("Papiers/Bon.pdf", false, 2, null)],
+                _ when relativePath == Project.RelativePath => [new(relativePath + "/02_FICHIERS_CLIENT", true, 0, null)],
+                _ when relativePath == Project.RelativePath + "/02_FICHIERS_CLIENT" => [new(relativePath + "/plan.pdf", false, 2048, null)],
                 _ => []
             });
 
