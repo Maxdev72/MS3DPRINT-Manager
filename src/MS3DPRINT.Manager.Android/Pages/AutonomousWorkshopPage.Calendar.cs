@@ -59,7 +59,8 @@ public sealed partial class AutonomousWorkshopPage
 
         var clients = state.Clients.ToDictionary(client => client.Id, WorkshopControls.ClientName);
         var projects = state.Projects.ToDictionary(project => project.Id, project => project.ProjectName);
-        var title = French.TextInfo.ToTitleCase(_day.ToString("dddd d MMMM", French)) + (_day == today ? " · aujourd’hui" : "");
+        var day = _day.ToString("dddd d MMMM", French);
+        var title = char.ToUpper(day[0], French) + day[1..] +(_day == today ? " · aujourd’hui" : "");
         var items = days[_day].ToArray();
         if (items.Length == 0)
         {
