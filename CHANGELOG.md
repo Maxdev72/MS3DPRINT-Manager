@@ -2,6 +2,11 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.0 — 8 décembre 2026
+
+- Compagnon : nouveau look aux couleurs du PC. Thème clair, sombre ou automatique et couleur des actions au choix (bleu, vert, violet, rouge, orange, jaune) dans Réglages → Apparence, appliqués tout de suite ; titres en Bricolage Grotesque comme sur le PC.
+- Compagnon : nouvel accueil « Journée » : quatre chiffres à toucher (en retard, pour aujourd’hui, projets en cours, à rendre cette semaine), les prochaines actions à cocher sur place avec « Annuler », les projets actifs avec leur avancement, et « Toutes les tâches ».
+- Compagnon : nouveau cadre : ligne de synchronisation au-dessus du grand titre, engrenage des Réglages, onglets Journée · Projets · Agenda · Clients · Documents, bouton + carré arrondi.
 - Compagnon : nouvel onglet Calendrier. Le mois avec un point par chose prévue, puis le jour choisi : événements Google Agenda, échéances des projets en cours et tâches à faire (à cocher d’un geste).
 - Compagnon : Google Agenda dans les deux sens, par l’agenda du téléphone qu’Android synchronise avec Google (autorisation demandée une fois). Ajouter, modifier et supprimer un événement (suppression après confirmation) ; un événement répété s’ouvre dans l’application Agenda.
 - Compagnon : « Ajouter à Google Agenda » sur la fiche d’un projet (journée de son échéance) et d’une tâche ; le formulaire s’ouvre rempli, on vérifie puis on enregistre.
