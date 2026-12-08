@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Version 1.6.5 — 8 décembre 2026
+
+- Compagnon : Réglages → « Recevoir les versions d’essai » (désactivé par défaut). Une version d’essai du téléphone peut être essayée avant sa publication ; la version définitive la remplace ensuite toute seule. Le PC ne reçoit jamais les essais.
+
 ## Version 1.6.4 — 8 décembre 2026
 
 - Compagnon : la connexion affiche son étape en direct (connexion, recherche du dossier de l’atelier avec le nombre de dossiers lus, chargement de l’atelier) : une longue attente ne ressemble plus à « il ne se passe rien ».
