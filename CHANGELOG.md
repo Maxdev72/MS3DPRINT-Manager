@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Version 1.6.4 — 7 décembre 2026
+## Version 1.6.4 — 8 décembre 2026
 
 - Compagnon : la connexion affiche son étape en direct (connexion, recherche du dossier de l’atelier avec le nombre de dossiers lus, chargement de l’atelier) : une longue attente ne ressemble plus à « il ne se passe rien ».
 - Compagnon : la connexion par le navigateur n’abandonne plus quand le téléphone coupe le réseau de l’application en arrière-plan ; elle réessaie jusqu’à la validation.
