@@ -3,32 +3,83 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using MS3DPRINT.Manager.Core.Storage;
 
 namespace MS3DPRINT.Manager.Companion.Ui;
 
-/// <summary>Same palette as the Windows software, so the two feel like one product.</summary>
+/// <summary>
+/// The palette of the Windows software (design B, app.css), light or dark, with the accent the user picked.
+/// The brushes are immutable (usable from any thread); <see cref="Apply"/> swaps them and the app rebuilds its screens.
+/// </summary>
 public static class Pal
 {
-    public static readonly IBrush Canvas = Brush.Parse("#071225");
-    public static readonly IBrush Sidebar = Brush.Parse("#060E1C");
-    public static readonly IBrush Surface = Brush.Parse("#0C1A2D");
-    public static readonly IBrush Raised = Brush.Parse("#11243B");
-    public static readonly IBrush Hover = Brush.Parse("#183650");
-    public static readonly IBrush Border = Brush.Parse("#2A4664");
-    public static readonly IBrush Subtle = Brush.Parse("#1C334E");
-    public static readonly IBrush Text = Brush.Parse("#F5F9FF");
-    public static readonly IBrush Muted = Brush.Parse("#C8D5E6");
-    public static readonly IBrush Faint = Brush.Parse("#91AAC8");
-    public static readonly IBrush Accent = Brush.Parse("#76B8FF");
-    public static readonly IBrush AccentSoft = Brush.Parse("#142C59");
-    public static readonly IBrush Brand = Brush.Parse("#245CFF");
-    public static readonly IBrush Success = Brush.Parse("#46D6A4");
-    public static readonly IBrush SuccessSoft = Brush.Parse("#10322A");
-    public static readonly IBrush Warning = Brush.Parse("#F4BC52");
-    public static readonly IBrush WarningSoft = Brush.Parse("#392D12");
-    public static readonly IBrush Danger = Brush.Parse("#F57F7F");
-    public static readonly IBrush DangerSoft = Brush.Parse("#3A1A1F");
-    public static readonly IBrush Neutral = Brush.Parse("#1D283B");
+    public static IImmutableSolidColorBrush Canvas { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Sidebar { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Surface { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Raised { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Hover { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Border { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Subtle { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Text { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Muted { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Faint { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Accent { get; private set; } = null!;
+    public static IImmutableSolidColorBrush AccentSoft { get; private set; } = null!;
+    public static IImmutableSolidColorBrush OnAccent { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Brand { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Success { get; private set; } = null!;
+    public static IImmutableSolidColorBrush SuccessSoft { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Warning { get; private set; } = null!;
+    public static IImmutableSolidColorBrush WarningSoft { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Danger { get; private set; } = null!;
+    public static IImmutableSolidColorBrush DangerSoft { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Neutral { get; private set; } = null!;
+    public static IImmutableSolidColorBrush Scrim { get; private set; } = null!;
+
+    public static bool Dark { get; private set; }
+
+    /// <summary>Accent per choice: the lighter tone reads on the dark ground, the deeper one on the light ground.</summary>
+    public static (Color Dark, Color Light) AccentColors(AccentPreference accent) => accent switch
+    {
+        AccentPreference.Green => (Color.Parse("#5EDB9C"), Color.Parse("#13804F")),
+        AccentPreference.Violet => (Color.Parse("#B79CFF"), Color.Parse("#6D3FD9")),
+        AccentPreference.Red => (Color.Parse("#FF8A8A"), Color.Parse("#C42B2B")),
+        AccentPreference.Orange => (Color.Parse("#FFAE6B"), Color.Parse("#B5560B")),
+        AccentPreference.Yellow => (Color.Parse("#F5D06B"), Color.Parse("#8A6A00")),
+        _ => (Color.Parse("#8CA0FF"), Color.Parse("#3454E6"))
+    };
+
+    static Pal() => Apply(dark: true, AccentPreference.Blue);
+
+    public static void Apply(bool dark, AccentPreference accent)
+    {
+        Dark = dark;
+        static IImmutableSolidColorBrush B(Color color) => new ImmutableSolidColorBrush(color);
+        static IImmutableSolidColorBrush H(string hex) => B(Color.Parse(hex));
+        static Color A(Color color, double alpha) => Color.FromArgb((byte)Math.Round(alpha * 255), color.R, color.G, color.B);
+        var tone = dark ? AccentColors(accent).Dark : AccentColors(accent).Light;
+        var ink = dark ? Colors.White : Colors.Black;
+        Canvas = Sidebar = dark ? H("#0B0B0D") : H("#EFEFED");
+        Surface = dark ? H("#131316") : H("#FFFFFF");
+        Raised = dark ? H("#1B1B20") : H("#F7F7F6");
+        Hover = B(A(ink, dark ? .05 : .04));
+        Border = B(A(ink, .14));
+        Subtle = B(A(ink, dark ? .07 : .08));
+        Text = dark ? H("#F4F4F5") : H("#18181B");
+        Muted = dark ? H("#A1A1AA") : H("#52525B");
+        Faint = dark ? H("#8B8B94") : H("#67676F");
+        Accent = Brand = B(tone);
+        AccentSoft = B(A(tone, dark ? .14 : .10));
+        // Dark text on the light accent tones, white on the deep ones: both pass 4.5:1.
+        OnAccent = dark ? H("#0B0B0D") : H("#FFFFFF");
+        Success = dark ? H("#5EDB9C") : H("#13804F");
+        Warning = dark ? H("#F2B94B") : H("#9A5B00");
+        Danger = dark ? H("#F87171") : H("#B42318");
+        SuccessSoft = B(A(Success.Color, .12)); WarningSoft = B(A(Warning.Color, .12)); DangerSoft = B(A(Danger.Color, .12));
+        Neutral = B(A(ink, dark ? .08 : .06));
+        Scrim = dark ? H("#CC000000") : H("#66000000");
+    }
 }
 
 /// <summary>Icon outlines shared with the Windows software (24 x 24 grid).</summary>
@@ -88,13 +139,21 @@ public static class Ui
         new() { Text = text, FontSize = size, Foreground = brush ?? Pal.Text, FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal, TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap };
 
     public static TextBlock Muted(string text, double size = 14) => Text(text, size, Pal.Muted);
-    public static TextBlock Title(string text) => Text(text, 26, Pal.Text, bold: true);
-    public static TextBlock Section(string text) => new() { Text = text, FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Pal.Text, Margin = new Thickness(0, 10, 0, 0) };
+    /// <summary>The titles' face, Bricolage Grotesque like on the PC; the app sets it once the font resource is available.</summary>
+    public static FontFamily DisplayFont { get; set; } = FontFamily.Default;
+
+    public static TextBlock Title(string text) => Display(text, 28);
+    public static TextBlock Display(string text, double size, IBrush? brush = null) =>
+        new() { Text = text, FontSize = size, FontFamily = DisplayFont, FontWeight = FontWeight.SemiBold, LetterSpacing = -0.4, Foreground = brush ?? Pal.Text, TextWrapping = TextWrapping.Wrap };
+    public static TextBlock Section(string text) => new() { Text = text, FontSize = 19, FontFamily = DisplayFont, FontWeight = FontWeight.SemiBold, Foreground = Pal.Text, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap };
+
+    /// <summary>The small capital heading above a group of rows.</summary>
+    public static TextBlock Overline(string text, IBrush? brush = null) => new() { Text = text.ToUpperInvariant(), FontSize = 12, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.8, Foreground = brush ?? Pal.Faint, Margin = new Thickness(4, 14, 4, 2) };
 
     public static StackPanel Field(string label, Control input, string? hint = null)
     {
         var stack = new StackPanel { Spacing = 6 };
-        stack.Children.Add(new TextBlock { Text = label, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Pal.Muted });
+        stack.Children.Add(new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Pal.Muted, Margin = new Thickness(2, 0, 0, 0) });
         stack.Children.Add(input);
         if (hint is not null) stack.Children.Add(new TextBlock { Text = hint, FontSize = 12, Foreground = Pal.Faint, TextWrapping = TextWrapping.Wrap });
         return stack;
@@ -108,14 +167,14 @@ public static class Ui
         if (control is TemplatedControl templated)
         {
             templated.Background = Pal.Raised; templated.BorderBrush = Pal.Border; templated.BorderThickness = new Thickness(1);
-            templated.CornerRadius = new CornerRadius(12); templated.FontSize = 16; templated.Foreground = Pal.Text;
+            templated.CornerRadius = new CornerRadius(12); templated.FontSize = 16; templated.Foreground = Pal.Text; control.MinHeight = 48;
             templated.Padding = new Thickness(14, 12);
         }
         return control;
     }
 
-    public static Button Primary(string text, string? icon = null) => Make(text, icon, Pal.Brand, Brushes.White, null);
-    public static Button Secondary(string text, string? icon = null) => Make(text, icon, Pal.Raised, Pal.Text, Pal.Border);
+    public static Button Primary(string text, string? icon = null) => Make(text, icon, Pal.Accent, Pal.OnAccent, null);
+    public static Button Secondary(string text, string? icon = null) => Make(text, icon, Pal.Neutral, Pal.Text, null);
     public static Button Quiet(string text, string? icon = null) => Make(text, icon, Brushes.Transparent, Pal.Accent, null);
     public static Button Danger(string text, string? icon = null) => Make(text, icon, Pal.DangerSoft, Pal.Danger, null);
 
@@ -127,18 +186,18 @@ public static class Ui
         return new Button
         {
             Content = row, MinHeight = Touch, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            Background = background, Foreground = foreground, BorderBrush = border, BorderThickness = new Thickness(border is null ? 0 : 1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 10)
+            Background = background, Foreground = foreground, BorderBrush = border, BorderThickness = new Thickness(border is null ? 0 : 1), CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 10)
         };
     }
 
     public static Border Card(Control content, IBrush? background = null, IBrush? border = null, double padding = 16) => new()
     {
-        Background = background ?? Pal.Surface, BorderBrush = border ?? Pal.Subtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(padding), Child = content
+        Background = background ?? Pal.Surface, BorderBrush = border ?? Pal.Subtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18), Padding = new Thickness(padding), Child = content
     };
 
     public static Border Pill(string text, IBrush background, IBrush foreground) => new()
     {
-        Background = background, CornerRadius = new CornerRadius(20), Padding = new Thickness(10, 3), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
+        Background = background, CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 3), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
         Child = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = foreground }
     };
 
@@ -157,7 +216,7 @@ public static class Ui
         var text = new TextBlock { Text = message, FontSize = 15, Foreground = Pal.Text, TextWrapping = TextWrapping.Wrap };
         Grid.SetColumn(text, 1);
         row.Children.Add(glyph); row.Children.Add(text);
-        return new Border { Background = background, BorderBrush = foreground, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 12), Child = row };
+        return new Border { Background = background, CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12), Child = row };
     }
 
     /// <summary>Two or three exclusive choices side by side.</summary>
@@ -171,9 +230,9 @@ public static class Ui
             for (var i = 0; i < buttons.Count; i++)
             {
                 var on = i == selected;
-                buttons[i].Background = on ? Pal.Brand : Pal.Raised;
-                buttons[i].BorderBrush = on ? Pal.Brand : Pal.Border;
-                ((TextBlock)buttons[i].Content!).Foreground = on ? Brushes.White : Pal.Muted;
+                buttons[i].Background = on ? Pal.Text : Pal.Neutral;
+                buttons[i].BorderBrush = on ? Pal.Text : Pal.Neutral;
+                ((TextBlock)buttons[i].Content!).Foreground = on ? Pal.Canvas : Pal.Muted;
             }
         }
         for (var i = 0; i < labels.Count; i++)
@@ -193,6 +252,17 @@ public static class Ui
     }
 
     public static Control Divider() => new Border { Height = 1, Background = Pal.Subtle, Margin = new Thickness(0, 4) };
+
+    /// <summary>A thin progress line, accent on a faint track.</summary>
+    public static Control Progress(double ratio)
+    {
+        var done = Math.Clamp(ratio, 0, 1);
+        var grid = new Grid { Height = 3, Background = Pal.Subtle };
+        grid.ColumnDefinitions.Add(new ColumnDefinition(done, GridUnitType.Star));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(1 - done, GridUnitType.Star));
+        grid.Children.Add(new Border { Background = Pal.Accent, CornerRadius = new CornerRadius(2) });
+        return grid;
+    }
 
     public static Control EmptyState(string title, string message, Control? action = null)
     {

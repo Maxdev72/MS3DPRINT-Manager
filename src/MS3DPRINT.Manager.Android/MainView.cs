@@ -26,14 +26,16 @@ public sealed class MainView : UserControl
     private readonly Grid _nav = new() { Background = Pal.Sidebar };
     private readonly TextBlock _title = new() { FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Pal.Text, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _sub = new() { FontSize = 12, Foreground = Pal.Faint };
-    private readonly Grid _overlay = new() { IsVisible = false, Background = Brush.Parse("#CC060A12") };
+    private readonly Grid _overlay = new() { IsVisible = false, Background = Pal.Scrim };
     private readonly Button _refresh;
     private readonly Button _gear;
     private readonly StackPanel _update = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 8), IsVisible = false };
     private (AppRelease Release, Button Install)? _awaitingPermission;
     private readonly Border _status = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
 
-    public MainView()
+    /// <param name="restart">Rebuilt after a change of appearance: the services are already running.</param>
+    /// <param name="inSettings">Reopen on Réglages, where the user just changed the appearance.</param>
+    public MainView(bool restart = false, bool inSettings = true)
     {
         Background = Pal.Canvas;
         _atelier = new AutonomousWorkshopPage(() => _app.Workshop, OpenSettings, Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync,
@@ -42,9 +44,11 @@ public sealed class MainView : UserControl
             () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
             _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
             OpenBrowserAsync, synchronize: _app.RefreshWorkshopAsync, describe: Describe, legacyUnsent: () => _app.LegacyUnsent,
-            version: () => "Version " + AppUpdater.InstalledName, trials: (() => AppUpdater.Trials, on => { AppUpdater.Trials = on; _update.IsVisible = false; _ = CheckUpdateAsync(); }), report: LastError.Record, lastError: LastError.Read, network: AndroidNetwork.Handler);
+            version: () => "Version " + AppUpdater.InstalledName, trials: (() => AppUpdater.Trials, on => { AppUpdater.Trials = on; _update.IsVisible = false; _ = CheckUpdateAsync(); }), report: LastError.Record, lastError: LastError.Read, network: AndroidNetwork.Handler,
+            appearance: (Appearance.Read, look => { Appearance.Write(look); (Avalonia.Application.Current as App)?.ApplyAppearance(look); }));
         _atelier.SectionChanged += PaintNavigation;
-        _app.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); UpdateChrome(); });
+        AttachedToVisualTree += (_, _) => PaintSystemBar();
+        _app.Changed += OnAppChanged;
 
         _refresh = IconButton(Glyph.Refresh, "Synchroniser l’atelier");
         _refresh.Click += async (_, _) => { _refresh.IsEnabled = false; try { await _app.RefreshWorkshopAsync(); } finally { _refresh.IsEnabled = true; } };
@@ -78,12 +82,24 @@ public sealed class MainView : UserControl
         Content = new Grid { Children = { root, _overlay } };
         _atelier.SelectSection("Tâches");
         Show(settings: true);
+        if (restart) { Show(settings: inSettings); return; }
         Loaded += async (_, _) =>
         {
             await _app.InitializeAsync();
             Show(settings: _app.Workshop is null);
             await CheckUpdateAsync();
         };
+    }
+
+    private void OnAppChanged() => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _atelier.Refresh(); _connection.Refresh(); UpdateChrome(); });
+
+    /// <summary>Detaches from the shared services before a rebuilt frame replaces this one.</summary>
+    public void Retire() => _app.Changed -= OnAppChanged;
+
+    /// <summary>The Android status and navigation bars take the page's ground, so the app reads edge to edge in both themes.</summary>
+    private void PaintSystemBar()
+    {
+        if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets) insets.SystemBarColor = Pal.Canvas.Color;
     }
 
     private static Button IconButton(string glyph, string name)

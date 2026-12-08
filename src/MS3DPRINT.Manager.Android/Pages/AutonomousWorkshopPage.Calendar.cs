@@ -135,7 +135,7 @@ public sealed partial class AutonomousWorkshopPage
             {
                 Text = date.Day.ToString(CultureInfo.InvariantCulture), FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center,
                 FontWeight = date == today || selected ? FontWeight.Bold : FontWeight.Normal,
-                Foreground = selected ? Brushes.White : date.Month != _month.Month ? Pal.Faint : date == today ? Pal.Accent : Pal.Text
+                Foreground = selected ? Pal.OnAccent : date.Month != _month.Month ? Pal.Faint : date == today ? Pal.Accent : Pal.Text
             };
             var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, Height = 6 };
             foreach (var brush in items.Select(Dot).Distinct().Take(3))

@@ -3,6 +3,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
+using MS3DPRINT.Manager.Core.Storage;
 using MS3DPRINT.Manager.Companion.Services;
 using MS3DPRINT.Manager.Companion.Ui;
 using MS3DPRINT.Manager.Core.Workshop;
@@ -55,7 +57,8 @@ public sealed class NextcloudConnectionPage : UserControl
         Func<Uri, Task>? openBrowser = null, Func<HttpMessageHandler?>? network = null,
         Func<Task>? synchronize = null, Func<string>? describe = null, Func<int>? legacyUnsent = null,
         Func<string>? version = null, Action<Exception>? report = null, Func<string?>? lastError = null,
-        (Func<bool> Read, Action<bool> Write)? trials = null)
+        (Func<bool> Read, Action<bool> Write)? trials = null,
+        (Func<ThemeAppearance> Read, Action<ThemeAppearance> Write)? appearance = null)
     {
         _report = exception => { report?.Invoke(exception); ShowDiagnostic(); };
         _lastError = lastError ?? (() => null);
@@ -109,6 +112,7 @@ public sealed class NextcloudConnectionPage : UserControl
                 Ui.Ui.Muted("Tout est enregistré d’abord sur le téléphone, puis envoyé à Nextcloud dès que le réseau le permet. Le PC crée les dossiers des nouveaux clients et projets à sa prochaine ouverture.", 13)
             }
         };
+        if (appearance is { } look) body.Children.Add(AppearanceChoice(look.Read, look.Write));
         if (version is not null) body.Children.Add(Ui.Ui.Muted(version(), 13));
         if (trials is { } choice)
         {
@@ -126,6 +130,44 @@ public sealed class NextcloudConnectionPage : UserControl
         Content = _scroll;
         ResetFromConnection();
         ShowServerStep();
+    }
+
+    private static readonly (AccentPreference Value, string Name)[] Accents =
+        [(AccentPreference.Blue, "Bleu"), (AccentPreference.Green, "Vert"), (AccentPreference.Violet, "Violet"), (AccentPreference.Red, "Rouge"), (AccentPreference.Orange, "Orange"), (AccentPreference.Yellow, "Jaune")];
+
+    /// <summary>Réglages → Apparence: light, dark or the phone's choice, and the accent colour; applied at once.</summary>
+    private Control AppearanceChoice(Func<ThemeAppearance> read, Action<ThemeAppearance> write)
+    {
+        var current = read();
+        var dots = new List<(Border Dot, (Color Dark, Color Light) Colors)>();
+        void Save(ThemeAppearance next)
+        {
+            current = next;
+            try { write(next); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { _report(exception); }
+            foreach (var (dot, colors) in dots) dot.Background = new SolidColorBrush(Pal.Dark ? colors.Dark : colors.Light); // the theme may have just changed
+        }
+        ThemePreference[] themes = [ThemePreference.Automatic, ThemePreference.Light, ThemePreference.Dark];
+        var theme = Ui.Ui.Segmented(["Automatique", "Clair", "Sombre"], i => Save(current with { Theme = themes[i] }), Math.Max(0, Array.IndexOf(themes, current.Theme)));
+        theme.View.Name = "AppearanceTheme";
+        var swatches = new WrapPanel { ItemSpacing = 2, LineSpacing = 8 };
+        var rings = new List<Border>();
+        void PaintRings() { for (var i = 0; i < rings.Count; i++) rings[i].BorderBrush = Accents[i].Value == current.Accent ? Pal.Text : Brushes.Transparent; }
+        foreach (var (value, name) in Accents)
+        {
+            var colors = Pal.AccentColors(value);
+            var dot = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = new SolidColorBrush(Pal.Dark ? colors.Dark : colors.Light) };
+            var ring = new Border { Padding = new Thickness(3), CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(2), Child = dot };
+            var button = new Button { Content = ring, Background = Brushes.Transparent, Padding = new Thickness(0), MinWidth = 44, MinHeight = 48, Name = "AppearanceAccent" + value };
+            AutomationProperties.SetName(button, "Couleur " + name);
+            button.Click += (_, _) => { Save(current with { Accent = value }); PaintRings(); };
+            dots.Add((dot, colors));
+            rings.Add(ring); swatches.Children.Add(button);
+        }
+        PaintRings();
+        var stack = new StackPanel { Spacing = 14, Children = { new TextBlock { Text = "APPARENCE", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Pal.Faint, LetterSpacing = 0.8 },
+            Ui.Ui.Field("Thème", theme.View), Ui.Ui.Field("Couleur des actions", swatches) } };
+        return Ui.Ui.Card(stack, padding: 18);
     }
 
     protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)

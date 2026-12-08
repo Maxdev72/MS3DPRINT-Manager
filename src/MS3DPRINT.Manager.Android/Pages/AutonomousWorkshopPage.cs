@@ -96,7 +96,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         _add = new Button
         {
             Width = 56, Height = 56, MinWidth = 56, MinHeight = 56, Padding = new Thickness(0), CornerRadius = new CornerRadius(28),
-            Background = Pal.Accent, Content = Glyph.Icon(Glyph.Plus, 26, Pal.Canvas),
+            Background = Pal.Accent, Content = Glyph.Icon(Glyph.Plus, 26, Pal.OnAccent),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             Margin = new Thickness(16)

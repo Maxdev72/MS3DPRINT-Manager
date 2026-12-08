@@ -29,6 +29,11 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
   </ItemGroup>
 
+  <!-- Bricolage Grotesque (SIL OFL, licence beside it), the titles' face of the Windows software. -->
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Fonts\BricolageGrotesque.ttf" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\MS3DPRINT.Manager.Core\MS3DPRINT.Manager.Core.csproj" />
   </ItemGroup>

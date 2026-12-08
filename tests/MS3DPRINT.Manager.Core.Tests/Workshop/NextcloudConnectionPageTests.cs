@@ -207,6 +207,29 @@ public sealed class NextcloudConnectionPageTests
             Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized));
     }
 
+    [Fact]
+    public async Task Apparence_saves_the_theme_and_the_accent_the_user_taps()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(EstimateTestApplication));
+        await session.Dispatch(() =>
+        {
+            var saved = new List<MS3DPRINT.Manager.Core.Storage.ThemeAppearance>();
+            var page = new NextcloudConnectionPage(() => null, () => null, _ => Task.CompletedTask, () => Task.CompletedTask, () => { }, (_, _, _) => { },
+                appearance: (() => new MS3DPRINT.Manager.Core.Storage.ThemeAppearance(), saved.Add));
+            var window = new Window { Content = page }; window.Show();
+            try
+            {
+                Click(page, "AppearanceAccentGreen");
+                var dark = page.GetVisualDescendants().OfType<Button>().Single(b => b.Content is TextBlock { Text: "Sombre" });
+                dark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(MS3DPRINT.Manager.Core.Storage.AccentPreference.Green, saved[0].Accent);
+                Assert.Equal(new MS3DPRINT.Manager.Core.Storage.ThemeAppearance(MS3DPRINT.Manager.Core.Storage.ThemePreference.Dark, MS3DPRINT.Manager.Core.Storage.AccentPreference.Green), saved[^1]);
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static bool Has(Control page, string name) => page.GetVisualDescendants().OfType<Button>().Any(b => b.Name == name);
     private static void Click(Control page, string name) =>
         page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -6,20 +6,14 @@ using Avalonia.Media;
 
 namespace MS3DPRINT.Manager.Companion.Ui;
 
-/// <summary>The visual vocabulary of the app: section cards, choice chips, stat tiles, the brand mark and the gradient hero.</summary>
+/// <summary>The visual vocabulary of the app: section cards, choice chips, stat tiles and the brand mark.</summary>
 public static class Look
 {
-    public static readonly IBrush HeroGradient = new LinearGradientBrush
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops = { new GradientStop(Color.Parse("#2459F0"), 0), new GradientStop(Color.Parse("#0C2F7C"), 1) }
-    };
-
     /// <summary>A card with a small heading, to cut a long form into steps the eye can follow.</summary>
     public static Border Section(string title, params Control[] content)
     {
         var stack = new StackPanel { Spacing = 14 };
-        stack.Children.Add(new TextBlock { Text = title.ToUpperInvariant(), FontSize = 12, FontWeight = FontWeight.Bold, Foreground = Pal.Faint, LetterSpacing = 1.2 });
+        stack.Children.Add(new TextBlock { Text = title.ToUpperInvariant(), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Pal.Faint, LetterSpacing = 0.8 });
         foreach (var control in content) stack.Children.Add(control);
         return Ui.Card(stack, padding: 18);
     }
@@ -35,9 +29,9 @@ public static class Look
             for (var i = 0; i < buttons.Count; i++)
             {
                 var on = i == selected;
-                buttons[i].Background = on ? Pal.AccentSoft : Pal.Raised;
-                buttons[i].BorderBrush = on ? Pal.Accent : Pal.Border;
-                ((TextBlock)buttons[i].Content!).Foreground = on ? Pal.Accent : Pal.Muted;
+                buttons[i].Background = on ? Pal.Text : Pal.Surface;
+                buttons[i].BorderBrush = on ? Pal.Text : Pal.Subtle;
+                ((TextBlock)buttons[i].Content!).Foreground = on ? Pal.Canvas : Pal.Muted;
             }
         }
         for (var i = 0; i < labels.Count; i++)
@@ -45,8 +39,8 @@ public static class Look
             var index = i;
             var chip = new Button
             {
-                Content = new TextBlock { Text = labels[i], FontSize = 15, FontWeight = FontWeight.SemiBold }, MinHeight = 44, CornerRadius = new CornerRadius(22), Padding = new Thickness(18, 8),
-                BorderThickness = new Thickness(1.5), VerticalContentAlignment = VerticalAlignment.Center
+                Content = new TextBlock { Text = labels[i], FontSize = 15, FontWeight = FontWeight.Medium }, MinHeight = 44, CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 8),
+                BorderThickness = new Thickness(1), VerticalContentAlignment = VerticalAlignment.Center
             };
             chip.Click += (_, _) => { selected = index; Paint(); changed(index); };
             buttons.Add(chip); panel.Children.Add(chip);
@@ -55,13 +49,14 @@ public static class Look
         return (panel, () => selected, i => { selected = Math.Clamp(i, 0, buttons.Count - 1); Paint(); });
     }
 
+    /// <summary>A large number over its label, the home screen's way to tell the state of the workshop at a glance.</summary>
     public static Border Tile(string label, string value, IBrush? valueBrush = null) => new()
     {
-        Background = Pal.Surface, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12),
-        Child = new StackPanel { Spacing = 2, Children =
+        Background = Pal.Surface, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 14, 16, 16),
+        Child = new StackPanel { Spacing = 6, Children =
         {
-            new TextBlock { Text = value, FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = valueBrush ?? Pal.Text, TextWrapping = TextWrapping.Wrap },
-            new TextBlock { Text = label, FontSize = 12, Foreground = Pal.Faint, TextWrapping = TextWrapping.Wrap }
+            new TextBlock { Text = value, FontSize = 44, FontFamily = Ui.DisplayFont, FontWeight = FontWeight.SemiBold, LetterSpacing = -1, Foreground = valueBrush ?? Pal.Text },
+            new TextBlock { Text = label, FontSize = 14, Foreground = Pal.Muted, TextWrapping = TextWrapping.Wrap }
         } }
     };
 
