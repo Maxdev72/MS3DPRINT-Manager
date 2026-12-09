@@ -28,7 +28,7 @@ public sealed partial class AutonomousWorkshopPage
 
     private void RenderCalendar(WorkshopState state)
     {
-        SetAdd(AgendaReady ? "Nouvel événement" : "Nouvelle tâche ce jour", true);
+        SetAdd(AgendaReady ? "Ajouter ce jour" : "Nouvelle tâche ce jour", true);
         var grid = MobileCalendar.MonthGrid(_month);
         IReadOnlyList<AgendaEvent> events = [];
         var problem = _agendaProblem;
@@ -72,9 +72,6 @@ public sealed partial class AutonomousWorkshopPage
             CalendarItemKind.Project => ProjectRow(item.Project!, clients.GetValueOrDefault(item.Project!.ClientId), today, () => ShowProject(item.Project!)),
             _ => TaskRow(item.Task!, projects, today, Refresh, () => ShowTask(item.Task!), undo: true)
         }));
-        if (AgendaReady)
-            _results.Children.Add(ActionButton("Nouvel événement ce jour", Glyph.Plus, "WorkshopAgendaAdd", () => EditEvent(null, NewEvent(_day), BackToBrowse)));
-        _results.Children.Add(ActionButton("Nouvelle tâche ce jour", Glyph.Check, "WorkshopCalendarAddTask", AddTaskOnDay, quiet: true));
     }
 
     private Control MonthHeader()
@@ -246,10 +243,25 @@ public sealed partial class AutonomousWorkshopPage
         Refresh();
     }
 
+    /// <summary>With Google Agenda the + asks what to add on the chosen day; without it, a task.</summary>
     private void AddOnDay()
     {
-        if (AgendaReady) EditEvent(null, NewEvent(_day), BackToBrowse);
-        else AddTaskOnDay();
+        if (!AgendaReady) { AddTaskOnDay(); return; }
+        var day = _day.ToString("dddd d MMMM", French);
+        var eventButton = ActionButton("Événement", Glyph.Calendar, "WorkshopAgendaAdd", () => { _choice.IsVisible = false; EditEvent(null, NewEvent(_day), BackToBrowse); });
+        var taskButton = ActionButton("Tâche", Glyph.Check, "WorkshopCalendarAddTask", () => { _choice.IsVisible = false; AddTaskOnDay(); });
+        var cancel = UiKit.Quiet("Annuler");
+        cancel.Click += (_, _) => _choice.IsVisible = false;
+        var sheet = new Border
+        {
+            Background = Pal.Surface, BorderBrush = Pal.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18, 18, 0, 0),
+            Padding = new Thickness(20, 22, 20, 16), VerticalAlignment = VerticalAlignment.Bottom,
+            Child = new StackPanel { Spacing = 12, Children = { UiKit.Text("Ajouter le " + day, 20, Pal.Text, bold: true), eventButton, taskButton, cancel } }
+        };
+        _choice.Child = sheet;
+        _choice.IsVisible = true;
+        Motion.Enter(_choice, 0, duration: 160);
+        Motion.Enter(sheet, 120, duration: 240);
     }
 
     private void AddTaskOnDay() =>

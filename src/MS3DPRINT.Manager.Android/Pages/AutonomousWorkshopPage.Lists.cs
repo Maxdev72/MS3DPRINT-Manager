@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MS3DPRINT.Manager.Companion.Ui;
@@ -117,14 +118,20 @@ public sealed partial class AutonomousWorkshopPage
         AddGroup(clients.Length > 0 ? $"{clients.Length} client{(clients.Length > 1 ? "s" : "")}" : null, clients.Select(client =>
         {
             var projects = state.Projects.Count(project => project.ClientId == client.Id);
+            // One short line under the name; the number of projects sits on the right.
+            var count = projects == 0 ? null : UiKit.Pill(projects.ToString(French), Pal.Neutral, Pal.Muted);
+            if (count is not null) AutomationProperties.SetName(count, projects == 1 ? "1 projet" : $"{projects} projets");
             var row = Row(WorkshopControls.ClientName(client),
-                Joined(client.Kind == ClientKind.Professional ? "Professionnel" : "Particulier", City(client.Address),
-                    projects switch { 0 => null, 1 => "1 projet", _ => $"{projects} projets" }),
-                "WorkshopClientRow-" + client.Id, () => ShowClient(client), leading: Initials(client));
+                Joined(client.Kind == ClientKind.Professional ? "Professionnel" : "Particulier", Readable(City(client.Address))),
+                "WorkshopClientRow-" + client.Id, () => ShowClient(client), trailing: count, leading: Initials(client));
             return (Control)row;
         }));
         return clients.Length;
     }
+
+    /// <summary>« LE BREIL-SUR-MERIZE » typed in capitals reads « Le Breil-Sur-Merize ».</summary>
+    private static string? Readable(string? text) =>
+        text is null || text.Any(char.IsLower) ? text : French.TextInfo.ToTitleCase(text.ToLower(French));
 
     private static Control Initials(ClientProfile client)
     {

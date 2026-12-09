@@ -390,6 +390,7 @@ public sealed class AutonomousWorkshopUiTests
         return WithPage(async (page, _, _) =>
         {
             page.SelectSection("Calendrier");
+            Click(page, "WorkshopAdd"); // the + asks « Tâche ou événement ? »
             Click(page, "WorkshopAgendaAdd");
             Find<TextBox>(page, "AgendaTitle").Text = "Livraison Euro 3";
             Click(page, "AgendaSave");

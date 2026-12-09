@@ -55,6 +55,8 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private readonly Func<Uri, Task> _openLink;
     private readonly HashSet<Guid> _toggling = [];
     private bool _showDone;
+    // The Agenda's + asks « Tâche ou événement ? » in a sheet over the list.
+    private readonly Border _choice = new() { IsVisible = false, Background = Pal.Scrim };
     private bool _settle; // the section was just opened: its first rows enter one after the other
     private string? _taskProblem;
     private Action? _detailsBack;
@@ -103,14 +105,22 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         };
         WorkshopControls.Identify(_add, "WorkshopAdd");
         _add.Click += (_, _) => AddItem();
-        _browseHost = new Grid { Children = { _browse, _undoBar, _add } };
+        // Pull the list down to fetch the latest from Nextcloud, as in any Android app.
+        var pull = new RefreshContainer { Content = _browse };
+        pull.RefreshRequested += async (_, e) =>
+        {
+            var deferral = e.GetDeferral();
+            try { await SynchronizeAsync(); }
+            finally { deferral.Complete(); }
+        };
+        _browseHost = new Grid { Children = { pull, _undoBar, _add, _choice } };
         Content = _content;
         AttachedToVisualTree += (_, _) => { _attached = true; Refresh(); };
         DetachedFromVisualTree += (_, _) => { _attached = false; ResetDocuments(); };
         ShowBrowse();
     }
 
-    public bool CanGoBack => _back is not null || _section == 3 && _documentPath.Length > 0;
+    public bool CanGoBack => _choice.IsVisible || _back is not null || _section == 3 && _documentPath.Length > 0;
     public string SelectedSection => Sections[_section];
     public event Action? SectionChanged;
     /// <summary>A detail page or form opened or closed: it carries its own big title.</summary>
@@ -121,7 +131,8 @@ public sealed partial class AutonomousWorkshopPage : UserControl
 
     public void RequestBack()
     {
-        if (_back is { } back) ConfirmLeaveEditor(back);
+        if (_choice.IsVisible) _choice.IsVisible = false;
+        else if (_back is { } back) ConfirmLeaveEditor(back);
         else if (_section == 3 && _documentPath.Length > 0) OpenFolder(ParentOf(_documentPath));
     }
 
@@ -181,6 +192,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         _detailsProject = null;
         _fileMessage = null;
         _content.Content = _browseHost;
+        _choice.IsVisible = false;
         _browse.ScrollToHome();
         _settle = true;
         Motion.Enter(_browse, 10);
@@ -724,7 +736,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             }
             var rows = entries.OrderByDescending(entry => entry.IsDirectory).ThenBy(entry => NameOf(entry.Path), StringComparer.CurrentCultureIgnoreCase)
                 .Select(entry => (Control)(entry.IsDirectory
-                    ? Row(ReadableFolder(NameOf(entry.Path)), "Dossier", "WorkshopProjectFolder-" + entry.Path, () => _ = ListAsync(entry.Path), leading: EntryIcon(Glyph.Folder))
+                    ? Row(ReadableFolder(NameOf(entry.Path)), null, "WorkshopProjectFolder-" + entry.Path, () => _ = ListAsync(entry.Path), leading: EntryIcon(Glyph.Folder))
                     : Row(NameOf(entry.Path), Size(entry.Length), "WorkshopProjectFile-" + entry.Path, () => _ = OpenAsync(entry.Path, folder),
                         leading: EntryIcon(FileGlyph(NameOf(entry.Path)))))).ToArray();
             if (rows.Length == 0) body.Children.Add(UiKit.Muted("Ce dossier est vide."));
@@ -1125,7 +1137,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         AddGroup(null, entries.Select(entry =>
         {
             var row = entry.IsDirectory
-                ? Row(ReadableFolder(NameOf(entry.Path)), "Dossier", "WorkshopDocumentFolder-" + entry.Path, () => OpenFolder(entry.Path), leading: EntryIcon(Glyph.Folder))
+                ? Row(ReadableFolder(NameOf(entry.Path)), null, "WorkshopDocumentFolder-" + entry.Path, () => OpenFolder(entry.Path), leading: EntryIcon(Glyph.Folder))
                 : Row(NameOf(entry.Path), Size(entry.Length) ?? "Document", "WorkshopDocumentFile-" + entry.Path, () => _ = OpenDocumentAsync(entry.Path),
                     leading: EntryIcon(FileGlyph(NameOf(entry.Path))));
             row.IsEnabled = entry.IsDirectory || _openingDocument is null;

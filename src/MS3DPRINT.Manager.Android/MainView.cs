@@ -28,14 +28,14 @@ public sealed class MainView : UserControl
     private readonly TextBlock _title = Ui.Ui.Display("", 30);
     private readonly TextBlock _sub = new() { FontSize = 12.5, Foreground = Pal.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Grid _overlay = new() { IsVisible = false, Background = Pal.Scrim };
-    private readonly Button _refresh;
+    private readonly Control _gearIcon = Glyph.Icon(Glyph.Gear, 22, Pal.Muted);
     private readonly Button _gear;
     private readonly Button _back;
     private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
     private readonly StackPanel _update = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 8), IsVisible = false };
     private (AppRelease Release, Button Install)? _awaitingPermission;
-    // Work kept on the phone while Nextcloud is out of reach: a dot on the refresh button, nothing more.
-    private readonly Border _waiting = new() { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Background = Pal.Warning, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 10, 10, 0), IsVisible = false };
+    // Work kept on the phone while Nextcloud is out of reach: a dot on the gear, nothing more.
+    private readonly Border _waiting = new() { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Background = Pal.Warning, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, -2, 0), IsVisible = false };
     private readonly StackPanel _subLine = new() { Orientation = Orientation.Horizontal, IsVisible = false };
     private readonly Border _status = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
 
@@ -65,18 +65,16 @@ public sealed class MainView : UserControl
         };
         _app.Changed += OnAppChanged;
 
-        _refresh = IconButton(Glyph.Refresh, "Synchroniser l’atelier");
-        _refresh.Content = new Grid { Children = { Glyph.Icon(Glyph.Refresh, 22, Pal.Muted), _waiting } };
-        _refresh.Click += async (_, _) => { _refresh.IsEnabled = false; try { await _app.RefreshWorkshopAsync(); } finally { _refresh.IsEnabled = true; } };
         _back = IconButton(Glyph.Back, "Retour");
         _back.Margin = new Thickness(-12, 0, 0, 0);
         _back.Click += (_, _) => HandleBack();
         _gear = IconButton(Glyph.Gear, "Réglages");
+        _gear.Content = new Grid { Children = { _gearIcon, _waiting } };
         _gear.Click += (_, _) => { if (_settings) Leave(); else OpenSettings(); };
         _subLine.Children.Add(_status); _subLine.Children.Add(_sub);
         // The sync stays out of sight; this line only appears when the phone's own storage fails.
         var titleBlock = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { _subLine, _title } };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _refresh, _gear } };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _gear } };
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(20, 10, 8, 6), Children = { _back, titleBlock, actions } };
         Grid.SetColumn(titleBlock, 1); Grid.SetColumn(actions, 2);
 
@@ -257,7 +255,7 @@ public sealed class MainView : UserControl
         _connection.IsVisible = _settings;
         _atelier.IsVisible = !_settings;
         Motion.Enter(_settings ? _connection : _atelier, 10);
-        _nav.IsVisible = _refresh.IsVisible = _gear.IsVisible = _app.Workshop is not null;
+        _nav.IsVisible = _gear.IsVisible = _app.Workshop is not null;
         if (_settings) _connection.Refresh(); else _atelier.Refresh();
         PaintNavigation();
         UpdateChrome();
@@ -276,7 +274,7 @@ public sealed class MainView : UserControl
             ((TextBlock)content.Children[1]).Foreground = on ? Pal.Text : Pal.Faint;
             ((TextBlock)content.Children[1]).FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
         }
-        Glyph.Paint((Control)_gear.Content!, _settings ? Pal.Accent : Pal.Muted);
+        Glyph.Paint(_gearIcon, _settings ? Pal.Accent : Pal.Muted);
         UpdateChrome();
     }
 
