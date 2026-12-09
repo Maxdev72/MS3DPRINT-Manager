@@ -2,6 +2,7 @@
 
 ## Prochaine version (non publiée)
 
+- Demandes refaites au style actuel : liste groupée (« À traiter » en tête avec les réponses à rattacher, puis par étape, clôturées repliées), bilan du mois en haut, fiche avec bandeau « Prochaine action » et boutons directs (Devis envoyé, Relance faite, Gagnée, Perdue…), échanges e-mails et notes en un seul fil avec la réponse en bas. La synchronisation se fait seule ; la connexion du site et la messagerie passent dans Paramètres › Connexions.
 - Compagnon : plus de vide au-dessus du clavier téléphone (la hauteur est remesurée quand Android change de clavier) ; le calendrier et l’horloge d’Android prennent l’accent choisi dans l’application.
 - PC plus rapide : Accueil, Projets et Clients se chargent 4 à 8 fois plus vite (contrôle de sécurité des dossiers fait une fois par chargement au lieu de remonter jusqu’à la racine du disque à chaque dossier) ; recherche globale en deux temps : clients et projets s’affichent aussitôt, les fichiers suivent (« Recherche dans les fichiers… »). Une fiche projet ouverte ne relit plus son dossier toutes les 10 secondes : elle réagit quand un fichier y arrive.
 - PC plus léger : 80 Mo de symboles de débogage de SkiaSharp ne sont plus livrés ; page d’essai de la visionneuse 3D retirée.

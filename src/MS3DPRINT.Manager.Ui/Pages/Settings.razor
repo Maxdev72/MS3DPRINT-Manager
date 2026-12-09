@@ -78,6 +78,10 @@
                     </div>
                 </section>
             }
+            @if (Show("demandes"))
+            {
+                <QuoteSiteCard />
+            }
             @if (Show("template"))
             {
                 <section class="card">
@@ -199,7 +203,7 @@
     public static readonly (string Key, string Title, string Detail, string Icon)[] Sections =
     [
         ("tarifs", "Tarifs", "Devis et cotisations", "calc"),
-        ("projets", "Projets", "Dossiers et classement", "folder"), ("connexions", "Connexions", "Dossier d’échange mobile", "refresh"),
+        ("projets", "Projets", "Dossiers et classement", "folder"), ("connexions", "Connexions", "Téléphone, site et messagerie", "refresh"),
         ("storage", "Données", "Espace et sauvegardes", "layers"), ("application", "Application", "Performances et version", "sliders")
     ];
 
@@ -219,6 +223,7 @@
     {
         ["workshop"] = ("tarifs", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
         ["mobile"] = ("connexions", "Application mobile téléphone Compagnon reprise"),
+        ["demandes"] = ("connexions", "Demandes du site jeton API messagerie IONOS e-mail mot de passe réponses"),
         ["template"] = ("projets", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
         ["workspace"] = ("storage", "Espace de travail dossier ouvrir vérifier l’arborescence changer"),
         ["backup"] = ("storage", "Sauvegarde et restauration copie ZIP documents restaurer"),
@@ -231,7 +236,7 @@
         : section switch
         {
             "projets" => ("Projets", "Choisissez les dossiers à créer et le classement des fichiers pour vos prochains projets."),
-            "connexions" => ("Connexions", "Gérez le dossier d’échange mobile de l’atelier."),
+            "connexions" => ("Connexions", "Le téléphone, le site qui reçoit les demandes et la messagerie."),
             "storage" => ("Données", "Retrouvez vos données, créez une sauvegarde ou restaurez une copie de votre espace de travail."),
             "application" => ("Application", "Adaptez les performances et consultez les informations du logiciel."),
             _ => ("Tarifs", "Définissez vos tarifs et vos hypothèses de production une fois, pour vos prochains devis.")
