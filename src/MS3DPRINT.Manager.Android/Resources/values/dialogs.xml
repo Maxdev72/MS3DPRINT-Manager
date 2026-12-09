@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calendar and clock dialogs in the accent chosen in the app (Services/NativeDialogs.cs): one per accent, dark and light. -->
+<resources>
+  <style name="DialogBlueDark" parent="@android:style/Theme.DeviceDefault.Dialog">
+    <item name="android:colorAccent">#8CA0FF</item>
+    <item name="android:colorPrimary">#8CA0FF</item>
+    <item name="android:colorControlActivated">#8CA0FF</item>
+  </style>
+  <style name="DialogBlueLight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+    <item name="android:colorAccent">#3454E6</item>
+    <item name="android:colorPrimary">#3454E6</item>
+    <item name="android:colorControlActivated">#3454E6</item>
+  </style>
+  <style name="DialogGreenDark" parent="@android:style/Theme.DeviceDefault.Dialog">
+    <item name="android:colorAccent">#5EDB9C</item>
+    <item name="android:colorPrimary">#5EDB9C</item>
+    <item name="android:colorControlActivated">#5EDB9C</item>
+  </style>
+  <style name="DialogGreenLight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+    <item name="android:colorAccent">#13804F</item>
+    <item name="android:colorPrimary">#13804F</item>
+    <item name="android:colorControlActivated">#13804F</item>
+  </style>
+  <style name="DialogVioletDark" parent="@android:style/Theme.DeviceDefault.Dialog">
+    <item name="android:colorAccent">#B79CFF</item>
+    <item name="android:colorPrimary">#B79CFF</item>
+    <item name="android:colorControlActivated">#B79CFF</item>
+  </style>
+  <style name="DialogVioletLight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+    <item name="android:colorAccent">#6D3FD9</item>
+    <item name="android:colorPrimary">#6D3FD9</item>
+    <item name="android:colorControlActivated">#6D3FD9</item>
+  </style>
+  <style name="DialogRedDark" parent="@android:style/Theme.DeviceDefault.Dialog">
+    <item name="android:colorAccent">#FF8A8A</item>
+    <item name="android:colorPrimary">#FF8A8A</item>
+    <item name="android:colorControlActivated">#FF8A8A</item>
+  </style>
+  <style name="DialogRedLight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+    <item name="android:colorAccent">#C42B2B</item>
+    <item name="android:colorPrimary">#C42B2B</item>
+    <item name="android:colorControlActivated">#C42B2B</item>
+  </style>
+  <style name="DialogOrangeDark" parent="@android:style/Theme.DeviceDefault.Dialog">
+    <item name="android:colorAccent">#FFAE6B</item>
+    <item name="android:colorPrimary">#FFAE6B</item>
+    <item name="android:colorControlActivated">#FFAE6B</item>
+  </style>
+  <style name="DialogOrangeLight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+    <item name="android:colorAccent">#B5560B</item>
+    <item name="android:colorPrimary">#B5560B</item>
+    <item name="android:colorControlActivated">#B5560B</item>
+  </style>
+  <style name="DialogYellowDark" parent="@android:style/Theme.DeviceDefault.Dialog">
+    <item name="android:colorAccent">#F5D06B</item>
+    <item name="android:colorPrimary">#F5D06B</item>
+    <item name="android:colorControlActivated">#F5D06B</item>
+  </style>
+  <style name="DialogYellowLight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+    <item name="android:colorAccent">#8A6A00</item>
+    <item name="android:colorPrimary">#8A6A00</item>
+    <item name="android:colorControlActivated">#8A6A00</item>
+  </style>
+</resources>

@@ -38,6 +38,7 @@ public static class Pal
     public static IImmutableSolidColorBrush Scrim { get; private set; } = null!;
 
     public static bool Dark { get; private set; }
+    public static AccentPreference AccentChoice { get; private set; }
 
     /// <summary>Accent per choice: the lighter tone reads on the dark ground, the deeper one on the light ground.</summary>
     public static (Color Dark, Color Light) AccentColors(AccentPreference accent) => accent switch
@@ -54,7 +55,7 @@ public static class Pal
 
     public static void Apply(bool dark, AccentPreference accent)
     {
-        Dark = dark;
+        Dark = dark; AccentChoice = accent;
         static IImmutableSolidColorBrush B(Color color) => new ImmutableSolidColorBrush(color);
         static IImmutableSolidColorBrush H(string hex) => B(Color.Parse(hex));
         static Color A(Color color, double alpha) => Color.FromArgb((byte)Math.Round(alpha * 255), color.R, color.G, color.B);

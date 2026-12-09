@@ -59,6 +59,8 @@ public sealed class MainView : UserControl
             PaintSystemBar();
             if (TopLevel.GetTopLevel(this)?.InputPane is { } pane) pane.StateChanged += KeyboardChanged;
         };
+        // Moving to another field may change the keypad (text, e-mail, digits) and its height.
+        AddHandler(GotFocusEvent, async (_, _) => await Remeasure(), handledEventsToo: true);
         DetachedFromVisualTree += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this)?.InputPane is { } pane) pane.StateChanged -= KeyboardChanged;
@@ -131,16 +133,36 @@ public sealed class MainView : UserControl
     /// hide the bottom bar while typing, and bring the field being typed in back into view.</summary>
     private async void KeyboardChanged(object? sender, Avalonia.Controls.Platform.InputPaneStateEventArgs e)
     {
-        var top = TopLevel.GetTopLevel(this);
-        var open = e.NewState == Avalonia.Controls.Platform.InputPaneState.Open && top is not null;
-        var covered = 0.0;
-        if (open && _root.TranslatePoint(new Point(0, _root.Bounds.Height), top!) is { } bottom)
-            covered = Math.Max(0, bottom.Y + _root.Margin.Bottom - e.EndRect.Top);
-        _root.Margin = new Thickness(0, 0, 0, covered);
-        _nav.IsVisible = !open && _app.Workshop is not null;
+        var open = e.NewState == Avalonia.Controls.Platform.InputPaneState.Open;
+        Lift(open ? e.EndRect : null);
         if (!open) return;
         await Task.Delay(120); // the frame takes its new height first
-        if (top!.FocusManager?.GetFocusedElement() is Control focused) focused.BringIntoView(new Rect(0, -24, focused.Bounds.Width, focused.Bounds.Height + 48));
+        ShowFocused();
+        await Remeasure();
+    }
+
+    /// <summary>Android may swap to a shorter keypad (phone digits) or back without a new notice: measure again once it settled.</summary>
+    private async Task Remeasure()
+    {
+        await Task.Delay(350);
+        if (TopLevel.GetTopLevel(this)?.InputPane is { State: Avalonia.Controls.Platform.InputPaneState.Open } pane) { Lift(pane.OccludedRect); ShowFocused(); }
+    }
+
+    /// <summary>Lifts the frame above the keyboard (null: keyboard closed) and hides the tabs while typing.</summary>
+    private void Lift(Rect? keyboard)
+    {
+        var top = TopLevel.GetTopLevel(this);
+        var covered = 0.0;
+        if (keyboard is { } rect && top is not null && _root.TranslatePoint(new Point(0, _root.Bounds.Height), top) is { } bottom)
+            covered = Math.Max(0, bottom.Y + _root.Margin.Bottom - rect.Top);
+        _root.Margin = new Thickness(0, 0, 0, covered);
+        _nav.IsVisible = keyboard is null && _app.Workshop is not null;
+    }
+
+    private void ShowFocused()
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused)
+            focused.BringIntoView(new Rect(0, -24, focused.Bounds.Width, focused.Bounds.Height + 48));
     }
 
     private static Button IconButton(string glyph, string name)
