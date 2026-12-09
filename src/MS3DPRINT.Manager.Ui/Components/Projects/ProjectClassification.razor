@@ -8,7 +8,8 @@
 
 @*
     Files that a slicer saved inside the project and that can be filed in the right folder, with the user's confirmation
-    (MainWindow.Projects.Classification.cs): looked for every 10 seconds while the sheet is open.
+    (MainWindow.Projects.Classification.cs): looked for when the sheet opens, then when its folder changes (once a minute at most
+    without change, in case a change notice is lost).
 *@
 @if (proposals.Count > 0)
 {
@@ -31,16 +32,36 @@
 }
 
 @code {
-    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(1.5), Fallback = TimeSpan.FromMinutes(1);
 
     [Parameter, EditorRequired] public string Root { get; set; } = "";
     [Parameter, EditorRequired] public ProjectSummary Project { get; set; } = default!;
 
     private IReadOnlyList<ClassificationProposal> proposals = [];
     private Timer? timer;
+    private FileSystemWatcher? watcher;
+    private string? watched;
     private int scanning;
 
-    protected override void OnInitialized() => timer = new Timer(_ => InvokeAsync(RefreshAsync), null, TimeSpan.Zero, Interval);
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(watched, Project.ProjectPath, StringComparison.OrdinalIgnoreCase)) return;
+        watched = Project.ProjectPath;
+        watcher?.Dispose(); watcher = null;
+        timer ??= new Timer(_ => InvokeAsync(RefreshAsync));
+        try
+        {
+            // A slicer writes a file in several steps: the scan waits for the folder to settle.
+            watcher = new FileSystemWatcher(watched) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
+            FileSystemEventHandler changed = (_, _) => timer?.Change(Settle, Fallback);
+            watcher.Created += changed; watcher.Changed += changed; watcher.Deleted += changed;
+            watcher.Renamed += (_, _) => timer?.Change(Settle, Fallback);
+            watcher.Error += (_, _) => timer?.Change(Settle, Fallback);
+            watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException) { watcher?.Dispose(); watcher = null; }
+        timer.Change(TimeSpan.Zero, Fallback);
+    }
 
     private async Task RefreshAsync()
     {
@@ -82,5 +103,5 @@
         await RefreshAsync();
     }
 
-    public void Dispose() => timer?.Dispose();
+    public void Dispose() { watcher?.Dispose(); timer?.Dispose(); }
 }

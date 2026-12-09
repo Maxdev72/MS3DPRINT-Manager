@@ -27,7 +27,7 @@ public sealed class GlobalSearchService
         _projects = projects ?? throw new ArgumentNullException(nameof(projects));
     }
 
-    public GlobalSearchResponse Search(string workspaceRoot, string query, int maxResults = 200, CancellationToken cancellationToken = default)
+    public GlobalSearchResponse Search(string workspaceRoot, string query, int maxResults = 200, CancellationToken cancellationToken = default, bool includeFiles = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
@@ -63,7 +63,7 @@ public sealed class GlobalSearchService
                 return new GlobalSearchResponse(results, true);
         }
 
-        if (!Directory.Exists(root)) return new GlobalSearchResponse(results, false);
+        if (!includeFiles || !Directory.Exists(root)) return new GlobalSearchResponse(results, false);
         // One native directory walk: names are filtered before any string is built, hidden folders, links and the metadata are skipped.
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
         var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), options)

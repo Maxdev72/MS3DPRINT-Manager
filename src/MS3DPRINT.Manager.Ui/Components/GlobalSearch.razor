@@ -33,12 +33,14 @@
                     <span class="badge">@r.Kind</span>
                 </button>
             }
-            @if (more) { <p class="faint">D’autres résultats existent : précisez la recherche.</p> }
+            @if (busy && results.Count > 0) { <p class="faint">Recherche dans les fichiers…</p> }
+            else if (more) { <p class="faint">D’autres résultats existent : précisez la recherche.</p> }
         </div>
     }
 </div>
 
 @code {
+    private const int Shown = 40;
     private sealed record Result(string Kind, string Icon, string Title, string Detail, string? Route, string? File);
 
     private string query = "";
@@ -65,10 +67,15 @@
         {
             await Task.Delay(200, cancel.Token);
             var root = new WorkspaceLocation().Resolve();
-            var found = await Task.Run(() => new WorkspaceSearchReader().Search(root, text, cancel.Token), cancel.Token);
+            // Clients and projects show at once; the walk through the files follows and stops at the first 41 hits.
+            var quick = await Task.Run(() => new WorkspaceSearchReader().Search(root, text, cancel.Token, Shown + 1, includeFiles: false), cancel.Token);
             if (cancel.IsCancellationRequested) return;
-            more = found.Count > 40;
-            results = [.. pages, .. found.Take(40).Select(ToResult)];
+            results = [.. pages, .. quick.Take(Shown).Select(ToResult)];
+            StateHasChanged();
+            var found = await Task.Run(() => new WorkspaceSearchReader().Search(root, text, cancel.Token, Shown + 1), cancel.Token);
+            if (cancel.IsCancellationRequested) return;
+            more = found.Count > Shown;
+            results = [.. pages, .. found.Take(Shown).Select(ToResult)];
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { more = false; }

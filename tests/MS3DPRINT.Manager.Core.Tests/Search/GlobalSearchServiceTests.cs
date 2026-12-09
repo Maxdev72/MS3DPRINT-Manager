@@ -27,6 +27,10 @@ public sealed class GlobalSearchServiceTests : IDisposable
         Assert.Contains(result.Results, item => item.Kind == GlobalSearchResultKind.Project && item.Title.Contains("OUTILLAGE"));
         Assert.Contains(result.Results, item => item.Kind == GlobalSearchResultKind.File && item.Title == "outillage.step");
         Assert.DoesNotContain(result.Results, item => item.Path.Contains(".ms3dprint-manager", StringComparison.OrdinalIgnoreCase));
+
+        var quick = CreateService(paths).Search(_root, "outillage", includeFiles: false);
+        Assert.Contains(quick.Results, item => item.Kind == GlobalSearchResultKind.Project);
+        Assert.DoesNotContain(quick.Results, item => item.Kind == GlobalSearchResultKind.File);
     }
 
     [Fact]
