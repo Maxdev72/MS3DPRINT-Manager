@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.2 — 9 décembre 2026
+
 - Compagnon, saisie confortable : le clavier ne cache plus les champs ni « Enregistrer » (l’écran remonte au-dessus, la barre d’onglets se retire pendant la saisie) ; la flèche retour est dans l’en-tête.
 - Compagnon, mouvement : pages et sections qui arrivent en fondu, lignes en cascade, coche qui se remplit avec une petite vibration, onglet actif qui glisse, feuilles qui montent du bas. Rien ne bouge si Android a « Supprimer les animations ».
 - Compagnon, simplicité : tirer la liste vers le bas actualise l’atelier (le bouton actualiser disparaît, le point orange passe sur la roue) ; un seul + dans l’Agenda qui demande « Événement ou Tâche » ; lignes allégées (plus de « Dossier », nombre de projets en pastille, villes en casse normale).
