@@ -41,6 +41,7 @@ window.ms3d.popover = (el, anchorId) => {
 window.ms3d.hidePopover = el => { if (el?.matches(":popover-open")) el.hidePopover(); };
 window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: "center", behavior: "smooth" });
 window.ms3d.focus = selector => document.querySelector(selector)?.focus();
+window.ms3d.scrollEnd = selector => { const el = document.querySelector(selector); if (el) el.scrollTop = el.scrollHeight; };
 window.ms3d.select = el => { el?.focus(); el?.select?.(); };
 
 // Page shortcuts, outside text fields: N → [data-key="n"], Ctrl+F → [data-key="ctrl+f"], Échap → [data-key="escape"].

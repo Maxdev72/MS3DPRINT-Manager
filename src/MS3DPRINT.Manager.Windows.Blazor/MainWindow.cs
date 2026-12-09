@@ -153,6 +153,9 @@ internal sealed class MainWindow : Window
                 MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect,
                 MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect, root);
         });
+        // Mailboxes stay on this PC (never in the synced workshop): copy and passwords encrypted for the Windows user.
+        services.AddSingleton(_ => new MS3DPRINT.Manager.Services.MailCenter(Path.Combine(MS3DPRINT.Manager.Core.Storage.ApplicationPaths.DataDirectory, "messagerie"),
+            MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect, MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect));
         services.AddSingleton<UiPreferences>();
         services.AddSingleton<Notifications>();
         services.AddSingleton(provider => new MobilePublisher(provider.GetRequiredService<Notifications>()));
@@ -166,7 +169,13 @@ internal sealed class MainWindow : Window
         var provider = services.BuildServiceProvider();
         ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
         provider.GetRequiredService<MS3DPRINT.Manager.Desktop.Agenda.GoogleAgenda>().StartAutoSync(() => new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve());
-        _ = provider.GetRequiredService<MS3DPRINT.Manager.Services.QuoteInbox>().RunAsync();
+        var quotes = provider.GetRequiredService<MS3DPRINT.Manager.Services.QuoteInbox>();
+        _ = quotes.RunAsync();
+        var mail = provider.GetRequiredService<MS3DPRINT.Manager.Services.MailCenter>();
+        // The IONOS box already set up for the requests becomes the first one of Discussions.
+        try { if (quotes.ReadMailSettings() is { } ionos) mail.Adopt("ionos", ionos.Address, ionos.Password); }
+        catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException) { ErrorLog.Write(exception); }
+        _ = Task.Run(mail.RunAsync);
         return provider;
     }
 

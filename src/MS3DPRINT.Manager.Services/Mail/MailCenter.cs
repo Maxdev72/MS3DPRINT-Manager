@@ -1,0 +1,486 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using MailKit;
+using MailKit.Net.Imap;
+using MailKit.Net.Smtp;
+using MailKit.Search;
+using MailKit.Security;
+using MimeKit;
+
+namespace MS3DPRINT.Manager.Services;
+
+/// <summary>
+/// The workshop's mailboxes (IONOS, Gmail) read and answered from Manager, shown as conversations with each correspondent.
+/// The servers stay the reference: what is read, archived or deleted here is done there too. The copy kept on the PC
+/// (headers, text, names of attachments) is encrypted for the Windows user and never goes into the workshop folder.
+/// </summary>
+public sealed partial class MailCenter(string directory, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect) : IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private const int FirstDays = 90, BatchSize = 200, TextLimit = 20_000;
+    private readonly SemaphoreSlim gate = new(1);
+    private readonly CancellationTokenSource stop = new();
+    private List<Account> accounts = [];
+    private readonly Dictionary<string, Box> boxes = [];
+    private bool loaded;
+
+    public sealed record Account(string Id, string Kind, string Address, string Password);
+    public sealed record Attachment(string Name, long Size);
+    public sealed record Message(string Key, string AccountId, string Folder, uint Uid, string MessageId, string FromAddress, string FromName,
+        string[] To, string Subject, string Text, DateTimeOffset At, bool Seen, Attachment[] Attachments, string[] References);
+    public sealed class Box
+    {
+        public uint InboxValidity { get; set; }
+        public uint InboxLast { get; set; }
+        public uint SentValidity { get; set; }
+        public uint SentLast { get; set; }
+        public List<Message> Messages { get; set; } = [];
+        /// <summary>Conversation (correspondent's address) → archived or deleted at: older messages no longer show it in the list.</summary>
+        public Dictionary<string, DateTimeOffset> Closed { get; set; } = [];
+    }
+    public sealed record Conversation(string Address, string Name, IReadOnlyList<Message> Messages)
+    {
+        public Message Last => Messages[^1];
+        public int Unread => Messages.Count(m => m.Folder == "inbox" && !m.Seen);
+    }
+    private sealed record Server(string Imap, string Smtp, bool KeepsSentCopy, string Label);
+
+    public static readonly IReadOnlyDictionary<string, string> Kinds = new Dictionary<string, string> { ["ionos"] = "IONOS", ["gmail"] = "Gmail" };
+    private static Server ServerOf(string kind) => kind switch
+    {
+        "ionos" => new("imap.ionos.fr", "smtp.ionos.fr", false, "IONOS"),
+        "gmail" => new("imap.gmail.com", "smtp.gmail.com", true, "Gmail"),
+        _ => throw new ArgumentException("Type de boîte inconnu.")
+    };
+
+    public string? Error { get; private set; }
+    public DateTimeOffset? LastSync { get; private set; }
+    public event Action? Changed;
+    public IReadOnlyList<Account> Accounts { get { EnsureLoaded(); return accounts; } }
+    private string AccountsPath => Path.Combine(directory, "comptes");
+    private string BoxPath(string id) => Path.Combine(directory, id + ".boite");
+
+    private void EnsureLoaded()
+    {
+        if (loaded) return;
+        loaded = true;
+        try
+        {
+            if (File.Exists(AccountsPath)) accounts = JsonSerializer.Deserialize<List<Account>>(unprotect(File.ReadAllBytes(AccountsPath)), Json) ?? [];
+            foreach (var account in accounts)
+                boxes[account.Id] = File.Exists(BoxPath(account.Id))
+                    ? JsonSerializer.Deserialize<Box>(unprotect(File.ReadAllBytes(BoxPath(account.Id))), Json) ?? new() : new();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or CryptographicException or UnauthorizedAccessException)
+        {
+            Error = "La copie locale de la messagerie est illisible : synchronisez de nouveau.";
+        }
+    }
+
+    /// <summary>The IONOS box set up for the requests comes along the first time, so nothing has to be typed again.</summary>
+    public void Adopt(string kind, string address, string password)
+    {
+        EnsureLoaded();
+        if (File.Exists(AccountsPath) || accounts.Any(a => a.Address.Equals(address, StringComparison.OrdinalIgnoreCase))) return;
+        accounts.Add(new(Guid.NewGuid().ToString("N"), kind, address, password));
+        boxes[accounts[^1].Id] = new();
+        SaveAccounts();
+    }
+
+    /// <summary>Checks the address and password on both servers before keeping them; a known address gets its new password.</summary>
+    public async Task<Account> AddAccountAsync(string kind, string address, string password)
+    {
+        var server = ServerOf(kind);
+        address = MailboxAddress.Parse(address.Trim()).Address;
+        password = kind == "gmail" ? password.Replace(" ", "") : password; // Google shows app passwords in groups of four
+        if (password.Length == 0) throw new ArgumentException("Indiquez le mot de passe.");
+        using var timeout = Deadline();
+        using (var imap = new ImapClient()) await Connect(imap, server, address, password, timeout.Token);
+        using (var smtp = new SmtpClient()) await Connect(smtp, server, address, password, timeout.Token);
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            EnsureLoaded();
+            var known = accounts.FindIndex(a => a.Address.Equals(address, StringComparison.OrdinalIgnoreCase));
+            var account = new Account(known >= 0 ? accounts[known].Id : Guid.NewGuid().ToString("N"), kind, address, password);
+            if (known >= 0) accounts[known] = account;
+            else { accounts.Add(account); boxes[account.Id] = new(); }
+            SaveAccounts();
+            Error = null;
+            return account;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>Forgets the box on this PC only (password and copy); nothing changes on the server.</summary>
+    public async Task RemoveAccountAsync(string id)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            EnsureLoaded();
+            accounts.RemoveAll(a => a.Id == id);
+            boxes.Remove(id);
+            SaveAccounts();
+            if (File.Exists(BoxPath(id))) File.Delete(BoxPath(id));
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    public IReadOnlyList<Conversation> Conversations()
+    {
+        EnsureLoaded();
+        var own = accounts.Select(a => a.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var closed = boxes.Values.SelectMany(b => b.Closed).GroupBy(c => c.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Max(c => c.Value), StringComparer.OrdinalIgnoreCase);
+        return Group(boxes.Values.SelectMany(b => b.Messages), own)
+            .Where(c => !closed.TryGetValue(c.Address, out var at) || c.Last.At > at)
+            .OrderByDescending(c => c.Last.At).ToArray();
+    }
+
+    /// <summary>One conversation per correspondent: who wrote to us, or whom we wrote to. A message is shown once even if both boxes have it.</summary>
+    public static IReadOnlyList<Conversation> Group(IEnumerable<Message> messages, IReadOnlySet<string> own)
+    {
+        string? Other(Message m) => m.Folder == "inbox" && !own.Contains(m.FromAddress) ? m.FromAddress
+            : m.To.FirstOrDefault(t => !own.Contains(t));
+        return messages
+            .Where(m => Other(m) is { Length: > 0 })
+            .GroupBy(m => Other(m)!.ToLowerInvariant())
+            .Select(g =>
+            {
+                var list = g.GroupBy(m => m.MessageId.Length > 0 ? m.MessageId : m.Key).Select(d => d.OrderBy(m => m.Uid == 0).First())
+                    .OrderBy(m => m.At).ToArray();
+                var name = list.LastOrDefault(m => m.Folder == "inbox" && m.FromName.Length > 0)?.FromName ?? g.Key;
+                return new Conversation(g.Key, name, list);
+            }).ToArray();
+    }
+
+    public async Task RunAsync()
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await SyncAsync();
+                await Task.Delay(TimeSpan.FromMinutes(Error is null ? 3 : 10), stop.Token);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+        }
+    }
+
+    public async Task SyncAsync()
+    {
+        await gate.WaitAsync(stop.Token);
+        var problems = new List<string>();
+        try
+        {
+            EnsureLoaded();
+            foreach (var account in accounts.ToArray())
+            {
+                try
+                {
+                    using var timeout = Deadline(TimeSpan.FromMinutes(3));
+                    using var imap = new ImapClient();
+                    await Connect(imap, ServerOf(account.Kind), account.Address, account.Password, timeout.Token);
+                    var box = boxes[account.Id];
+                    await SyncFolder(account, box, imap.Inbox, "inbox", timeout.Token);
+                    await SyncFolder(account, box, SentFolder(imap), "sent", timeout.Token);
+                    SaveBox(account.Id);
+                }
+                catch (Exception ex) when (IsMailFailure(ex))
+                {
+                    problems.Add($"{ServerOf(account.Kind).Label} ({account.Address}) : {Describe(ex)}");
+                }
+            }
+            Error = problems.Count == 0 ? null : string.Join(" · ", problems);
+            LastSync = DateTimeOffset.Now;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    private async Task SyncFolder(Account account, Box box, IMailFolder folder, string name, CancellationToken token)
+    {
+        await folder.OpenAsync(FolderAccess.ReadOnly, token);
+        var inbox = name == "inbox";
+        if ((inbox ? box.InboxValidity : box.SentValidity) != folder.UidValidity)
+        {
+            box.Messages.RemoveAll(m => m.Folder == name && m.Uid != 0);
+            if (inbox) { box.InboxValidity = folder.UidValidity; box.InboxLast = 0; }
+            else { box.SentValidity = folder.UidValidity; box.SentLast = 0; }
+        }
+        var last = inbox ? box.InboxLast : box.SentLast;
+
+        // What is still on the server, and whether it was read: messages archived or deleted elsewhere leave the copy.
+        var known = box.Messages.Where(m => m.Folder == name && m.Uid != 0).ToList();
+        if (known.Count > 0)
+        {
+            var present = (await folder.FetchAsync(new UniqueIdRange(new UniqueId(known.Min(m => m.Uid)), new UniqueId(last)),
+                MessageSummaryItems.UniqueId | MessageSummaryItems.Flags, token)).ToDictionary(s => s.UniqueId.Id);
+            box.Messages.RemoveAll(m => m.Folder == name && m.Uid != 0 && !present.ContainsKey(m.Uid));
+            for (var i = 0; i < box.Messages.Count; i++)
+                if (box.Messages[i] is { Uid: not 0 } m && m.Folder == name && present.TryGetValue(m.Uid, out var s))
+                    box.Messages[i] = m with { Seen = s.Flags?.HasFlag(MessageFlags.Seen) ?? m.Seen };
+        }
+
+        SearchQuery scope = SearchQuery.Uids(new UniqueIdRange(new UniqueId(last + 1), UniqueId.MaxValue));
+        if (last == 0) scope = scope.And(SearchQuery.DeliveredAfter(DateTime.UtcNow.AddDays(-FirstDays)));
+        var pending = (await folder.SearchAsync(scope, token)).Where(u => u.Id > last).OrderBy(u => u.Id).ToList();
+        // Oldest first, a few batches a pass: a large first backlog comes over the next passes without a gap.
+        for (var start = 0; start < pending.Count && start < BatchSize * 5; start += BatchSize)
+        {
+            var uids = pending.Skip(start).Take(BatchSize).ToList();
+            await FetchBatch(account, box, folder, name, uids, token);
+            if (inbox) box.InboxLast = uids[^1].Id; else box.SentLast = uids[^1].Id;
+        }
+    }
+
+    private async Task FetchBatch(Account account, Box box, IMailFolder folder, string name, IList<UniqueId> uids, CancellationToken token)
+    {
+        var inbox = name == "inbox";
+        var summaries = await folder.FetchAsync(uids, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags
+            | MessageSummaryItems.References | MessageSummaryItems.BodyStructure, token);
+        foreach (var summary in summaries.OrderBy(s => s.UniqueId.Id))
+        {
+            var envelope = summary.Envelope ?? new Envelope();
+            var from = envelope.From.Mailboxes.FirstOrDefault();
+            var text = "";
+            // Only the text part is downloaded, never the attachments.
+            if ((summary.TextBody ?? summary.HtmlBody) is { Octets: < 1_000_000 } body
+                && await folder.GetBodyPartAsync(summary.UniqueId, body, token) is TextPart content)
+                text = content.IsHtml ? PlainText(content.Text) : content.Text ?? "";
+            var message = new Message($"{account.Id}:{name}:{folder.UidValidity}:{summary.UniqueId.Id}", account.Id, name, summary.UniqueId.Id,
+                envelope.MessageId ?? "", from?.Address ?? "", from?.Name ?? "", [.. envelope.To.Mailboxes.Select(t => t.Address)],
+                envelope.Subject ?? "", Trim(text), envelope.Date ?? DateTimeOffset.UtcNow, !inbox || (summary.Flags?.HasFlag(MessageFlags.Seen) ?? false),
+                [.. summary.Attachments.Select(a => new Attachment(a.FileName ?? "pièce jointe", a.Octets))],
+                [.. (summary.References ?? new MessageIdList()).Append(envelope.InReplyTo ?? "").Where(r => r.Length > 0)]);
+            // A message sent from here was kept until the Sent folder has it.
+            if (!inbox && message.MessageId.Length > 0) box.Messages.RemoveAll(m => m.Uid == 0 && m.MessageId == message.MessageId);
+            box.Messages.Add(message);
+        }
+    }
+
+    private static string Trim(string text)
+    {
+        text = text.Replace("\r\n", "\n").Trim();
+        return text.Length > TextLimit ? text[..TextLimit] + "…" : text;
+    }
+
+    [GeneratedRegex(@"<(script|style)[\s\S]*?</\1>|<br\s*/?>|</p>|</div>|<[^>]+>", RegexOptions.IgnoreCase)]
+    private static partial Regex Tags();
+    [GeneratedRegex(@"\n{3,}")]
+    private static partial Regex Blank();
+
+    /// <summary>The text of an HTML-only message: line breaks kept, markup and scripts dropped.</summary>
+    public static string PlainText(string? html) => Blank().Replace(WebUtility.HtmlDecode(Tags().Replace(html ?? "",
+        m => m.Value.StartsWith("<br", StringComparison.OrdinalIgnoreCase) || m.Value.StartsWith("</p", StringComparison.OrdinalIgnoreCase)
+            || m.Value.StartsWith("</div", StringComparison.OrdinalIgnoreCase) ? "\n" : "")), "\n\n").Trim();
+
+    private static IMailFolder SentFolder(ImapClient imap)
+    {
+        if (imap.Capabilities.HasFlag(ImapCapabilities.SpecialUse) && imap.GetFolder(SpecialFolder.Sent) is { } sent) return sent;
+        var personal = imap.GetFolder(imap.PersonalNamespaces[0]);
+        return personal.GetSubfolders().FirstOrDefault(f => f.Name is "Sent" or "Envoyés" or "Sent Items" or "Éléments envoyés")
+            ?? throw new InvalidOperationException("Le dossier Envoyés est introuvable.");
+    }
+
+    /// <summary>Marks the received messages of a conversation read or unread, here and on the server.</summary>
+    public Task MarkAsync(Conversation conversation, bool seen) => OnServer(conversation.Messages.Where(m => m.Folder == "inbox" && m.Uid != 0 && m.Seen != seen),
+        async (folder, uids, token) =>
+        {
+            if (seen) await folder.AddFlagsAsync(uids, MessageFlags.Seen, true, token);
+            else await folder.RemoveFlagsAsync(uids, MessageFlags.Seen, true, token);
+        },
+        (box, message) => { var i = box.Messages.IndexOf(message); if (i >= 0) box.Messages[i] = message with { Seen = seen }; });
+
+    /// <summary>Archive: the received messages leave the inbox (Gmail: « Tous les messages », IONOS: Archives). Delete: they go to the bin, recoverable there.</summary>
+    public Task CloseAsync(Conversation conversation, bool delete) => OnServer(conversation.Messages.Where(m => m.Folder == "inbox" && m.Uid != 0),
+        (_, _, _) => Task.CompletedTask, (box, message) => box.Messages.Remove(message), closing: (conversation.Address, delete));
+
+    private async Task OnServer(IEnumerable<Message> messages, Func<IMailFolder, IList<UniqueId>, CancellationToken, Task> act, Action<Box, Message> local,
+        (string Address, bool Delete)? closing = null)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            EnsureLoaded();
+            foreach (var group in messages.ToArray().GroupBy(m => m.AccountId))
+            {
+                var account = accounts.FirstOrDefault(a => a.Id == group.Key) ?? throw new InvalidOperationException("Cette boîte n’est plus configurée.");
+                using var timeout = Deadline();
+                using var imap = new ImapClient();
+                await Connect(imap, ServerOf(account.Kind), account.Address, account.Password, timeout.Token);
+                await imap.Inbox.OpenAsync(FolderAccess.ReadWrite, timeout.Token);
+                var box = boxes[account.Id];
+                // Only what this copy knows of the current inbox: a UID from an older numbering would hit another message.
+                var mine = group.Where(m => m.Key.Split(':')[2] == imap.Inbox.UidValidity.ToString()).ToArray();
+                var uids = mine.Select(m => new UniqueId(m.Uid)).ToList();
+                if (uids.Count > 0)
+                {
+                    if (closing is { } close)
+                    {
+                        var target = Destination(imap, account.Kind, close.Delete);
+                        await imap.Inbox.MoveToAsync(uids, target, timeout.Token);
+                    }
+                    else await act(imap.Inbox, uids, timeout.Token);
+                }
+                foreach (var message in mine) local(box, message);
+                SaveBox(account.Id);
+            }
+            if (closing is { } done)
+                foreach (var (id, box) in boxes)
+                {
+                    box.Closed[done.Address] = DateTimeOffset.Now;
+                    SaveBox(id);
+                }
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    private static IMailFolder Destination(ImapClient imap, string kind, bool delete)
+    {
+        var special = delete ? SpecialFolder.Trash : kind == "gmail" ? SpecialFolder.All : SpecialFolder.Archive;
+        if (imap.Capabilities.HasFlag(ImapCapabilities.SpecialUse) && imap.GetFolder(special) is { } folder) return folder;
+        var personal = imap.GetFolder(imap.PersonalNamespaces[0]);
+        var names = delete ? new[] { "Trash", "Corbeille", "Deleted Items", "Éléments supprimés" } : ["Archives", "Archive"];
+        return personal.GetSubfolders().FirstOrDefault(f => names.Contains(f.Name))
+            ?? (delete ? throw new InvalidOperationException("La corbeille de la boîte est introuvable.") : personal.Create("Archives", true)
+                ?? throw new InvalidOperationException("Le dossier Archives n’a pas pu être créé."));
+    }
+
+    /// <summary>Sends from one of the boxes; in reply to a message it stays in the same thread. Attachments: 20 Mo at most.</summary>
+    public async Task SendAsync(string accountId, string to, string subject, string body, Message? replyTo, IReadOnlyList<string> files)
+    {
+        if (string.IsNullOrWhiteSpace(subject) || subject.IndexOfAny(['\r', '\n']) >= 0 || string.IsNullOrWhiteSpace(body))
+            throw new ArgumentException("Indiquez un objet et un texte.");
+        if (!MailboxAddress.TryParse(to.Trim(), out var recipient) || recipient.Address.IndexOf('@') <= 0)
+            throw new ArgumentException("L’adresse du destinataire n’est pas valide.");
+        if (files.Sum(f => new FileInfo(f).Length) > 20 * 1024 * 1024) throw new ArgumentException("Les pièces jointes dépassent 20 Mo.");
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            EnsureLoaded();
+            var account = accounts.FirstOrDefault(a => a.Id == accountId) ?? throw new InvalidOperationException("Choisissez la boîte d’envoi.");
+            var box = boxes[account.Id];
+            if (box.Messages.Count(m => m.Uid == 0 && m.At > DateTimeOffset.Now.AddHours(-1)) >= 30)
+                throw new InvalidOperationException("Trente messages envoyés depuis une heure : attendez un peu avant le suivant.");
+            var server = ServerOf(account.Kind);
+            var message = new MimeMessage();
+            message.From.Add(MailboxAddress.Parse(account.Address));
+            message.To.Add(recipient);
+            message.Subject = subject.Trim();
+            message.Date = DateTimeOffset.Now;
+            message.MessageId = MimeKit.Utils.MimeUtils.GenerateMessageId(account.Address.Split('@')[1]);
+            if (replyTo is not null && replyTo.MessageId.Length > 0)
+            {
+                message.InReplyTo = replyTo.MessageId;
+                foreach (var parent in replyTo.References.Append(replyTo.MessageId).Distinct().TakeLast(20)) message.References.Add(parent);
+            }
+            var builder = new BodyBuilder { TextBody = body.Trim() };
+            foreach (var file in files) await builder.Attachments.AddAsync(file, stop.Token);
+            message.Body = builder.ToMessageBody();
+            using var timeout = Deadline(TimeSpan.FromMinutes(3));
+            using (var smtp = new SmtpClient())
+            {
+                await Connect(smtp, server, account.Address, account.Password, timeout.Token);
+                await smtp.SendAsync(message, timeout.Token);
+            }
+            // Gmail files the copy itself; IONOS does not.
+            if (!server.KeepsSentCopy)
+                try
+                {
+                    using var imap = new ImapClient();
+                    await Connect(imap, server, account.Address, account.Password, timeout.Token);
+                    var sent = SentFolder(imap);
+                    await sent.OpenAsync(FolderAccess.ReadWrite, timeout.Token);
+                    await sent.AppendAsync(message, MessageFlags.Seen, timeout.Token);
+                }
+                catch (Exception ex) when (IsMailFailure(ex)) { Error = "Message envoyé, mais sa copie n’a pas pu être rangée dans Envoyés : " + Describe(ex); }
+            box.Messages.Add(new($"{account.Id}:sent:0:{message.MessageId}", account.Id, "sent", 0, message.MessageId, account.Address, "",
+                [recipient.Address], message.Subject, Trim(body), message.Date, true, [.. files.Select(f => new Attachment(Path.GetFileName(f), new FileInfo(f).Length))],
+                [.. message.References]));
+            SaveBox(account.Id);
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>Downloads one attachment into a private temporary folder and returns its path, to open it like any file.</summary>
+    public async Task<string> SaveAttachmentAsync(Message message, int index)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            EnsureLoaded();
+            var account = accounts.FirstOrDefault(a => a.Id == message.AccountId) ?? throw new InvalidOperationException("Cette boîte n’est plus configurée.");
+            if (message.Uid == 0) throw new InvalidOperationException("Ce message vient de partir : sa pièce jointe sera disponible après la prochaine synchronisation.");
+            using var timeout = Deadline(TimeSpan.FromMinutes(3));
+            using var imap = new ImapClient();
+            await Connect(imap, ServerOf(account.Kind), account.Address, account.Password, timeout.Token);
+            var folder = message.Folder == "inbox" ? imap.Inbox : SentFolder(imap);
+            await folder.OpenAsync(FolderAccess.ReadOnly, timeout.Token);
+            if (folder.UidValidity.ToString() != message.Key.Split(':')[2]) throw new InvalidOperationException("Ce message a changé sur le serveur : synchronisez puis réessayez.");
+            var mime = await folder.GetMessageAsync(new UniqueId(message.Uid), timeout.Token);
+            var part = mime.Attachments.OfType<MimePart>().ElementAtOrDefault(index) ?? throw new InvalidOperationException("La pièce jointe est introuvable.");
+            var name = string.Concat((part.FileName ?? "piece-jointe").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            var folderPath = Path.Combine(Path.GetTempPath(), "MS3DPRINT Manager", "pieces-jointes", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(message.Key)))[..12]);
+            Directory.CreateDirectory(folderPath);
+            var path = Path.Combine(folderPath, name);
+            if (part.Content is null) throw new InvalidOperationException("La pièce jointe est vide.");
+            await using (var stream = File.Create(path)) await part.Content.DecodeToAsync(stream, timeout.Token);
+            return path;
+        }
+        finally { gate.Release(); }
+    }
+
+    private void SaveAccounts()
+    {
+        Directory.CreateDirectory(directory);
+        Write(AccountsPath, protect(JsonSerializer.SerializeToUtf8Bytes(accounts, Json)));
+    }
+
+    private void SaveBox(string id)
+    {
+        Directory.CreateDirectory(directory);
+        Write(BoxPath(id), protect(JsonSerializer.SerializeToUtf8Bytes(boxes[id], Json)));
+    }
+
+    private static void Write(string path, byte[] bytes)
+    {
+        File.WriteAllBytes(path + ".tmp", bytes);
+        File.Move(path + ".tmp", path, true);
+    }
+
+    private CancellationTokenSource Deadline(TimeSpan? limit = null)
+    {
+        var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        timeout.CancelAfter(limit ?? TimeSpan.FromSeconds(60));
+        return timeout;
+    }
+
+    private static async Task Connect(ImapClient client, Server server, string address, string password, CancellationToken token)
+    {
+        await client.ConnectAsync(server.Imap, 993, SecureSocketOptions.SslOnConnect, token);
+        await client.AuthenticateAsync(address, password, token);
+    }
+
+    private static async Task Connect(SmtpClient client, Server server, string address, string password, CancellationToken token)
+    {
+        await client.ConnectAsync(server.Smtp, 465, SecureSocketOptions.SslOnConnect, token);
+        await client.AuthenticateAsync(address, password, token);
+    }
+
+    private static bool IsMailFailure(Exception ex) => ex is IOException or ProtocolException or CommandException or AuthenticationException
+        or OperationCanceledException or InvalidOperationException or NotSupportedException or System.Net.Sockets.SocketException or SslHandshakeException;
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        AuthenticationException => "adresse ou mot de passe refusé (pour Gmail, il faut un mot de passe d’application)",
+        OperationCanceledException => "le serveur n’a pas répondu à temps",
+        System.Net.Sockets.SocketException or SslHandshakeException => "serveur injoignable (réseau ?)",
+        _ => ex.Message
+    };
+
+    public void Dispose() => stop.Cancel();
+}

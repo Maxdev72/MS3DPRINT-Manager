@@ -9,6 +9,7 @@
 @inject IJSRuntime JS
 @inject Dialogs Dialogs
 @inject Notifications Notifications
+@inject NavigationManager Nav
 @implements IDisposable
 
 @* Quote requests from the site: the list groups them by what is to do, the sheet reads like a conversation (request, e-mails, notes) with the follow-up beside it.
@@ -604,6 +605,18 @@
         // The background loop syncs every five minutes; opening the page brings a stale list up to date at once.
         if (configured && (inbox.Current.LastSync is not { } last || last < DateTimeOffset.Now.AddMinutes(-2)))
             _ = Task.Run(async () => { await inbox.SyncAsync(); await inbox.SyncMailAsync(); });
+        // Coming from Discussions: open a request, or start one filled from the conversation.
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        if (query["ref"] is { } reference && inbox.Current.Items.TryGetValue(reference, out var asked)) Select(asked);
+        else if (query["nouvelle"] == "mail")
+        {
+            StartRequest(null);
+            draftSource = "mail";
+            draftEmail = query["email"] ?? "";
+            draftName = query["nom"] is { Length: > 0 } name ? name : NameFromAddress(draftEmail);
+            draftType = query["type"] ?? "";
+            draftDetails = query["texte"] ?? "";
+        }
     }
 
     private void Changed() => _ = InvokeAsync(() =>

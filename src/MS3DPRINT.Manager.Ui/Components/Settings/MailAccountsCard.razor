@@ -1,0 +1,90 @@
+@using Microsoft.Extensions.DependencyInjection
+@using MS3DPRINT.Manager.Services
+@inject IServiceProvider Services
+@inject IDesktop Desktop
+@inject Dialogs Dialogs
+@inject Notifications Notifications
+@implements IDisposable
+
+@* Settings › Connexions: the boxes read in Discussions (MailCenter). Passwords stay encrypted on this PC. *@
+@if (mail is not null)
+{
+    <section class="card" id="boites-mail">
+        <div class="card-head"><Icon Name="mail" Size="19" /><h2>Boîtes mail</h2></div>
+        <p class="muted">Lues et répondues dans Discussions, toutes les trois minutes. Ce que vous lisez, archivez ou supprimez dans le logiciel l’est aussi dans la boîte.</p>
+        @if (mail.Accounts.Count > 0)
+        {
+            <ul class="demandes-files">
+                @foreach (var account in mail.Accounts)
+                {
+                    <li>
+                        <span><strong>@MailCenter.Kinds.GetValueOrDefault(account.Kind, account.Kind)</strong> · @account.Address</span>
+                        <button type="button" class="btn small" disabled="@busy" @onclick="() => Remove(account)">Retirer</button>
+                    </li>
+                }
+            </ul>
+        }
+        @if (mail.Error is { } error) { <p class="warn" role="status">@error</p> }
+        <h3 class="settings-group">Ajouter ou mettre à jour une boîte</h3>
+        <fieldset class="settings-fields" disabled="@busy">
+            <div class="form-row">
+                <label class="field">Fournisseur
+                    <select @bind="kind">@foreach (var (key, label) in MailCenter.Kinds) { <option value="@key">@label</option> }</select>
+                </label>
+                <label class="field">Adresse <input type="email" @bind="address" @bind:event="oninput" autocomplete="off" /></label>
+                <label class="field">@(kind == "gmail" ? "Mot de passe d’application" : "Mot de passe") <input type="password" @bind="password" @bind:event="oninput" autocomplete="off" /></label>
+            </div>
+            @if (kind == "gmail")
+            {
+                <p class="faint">Gmail refuse le mot de passe habituel : créez un mot de passe d’application (validation en deux étapes requise) puis collez-le ici.
+                    <button type="button" class="lnk-btn" @onclick='() => Desktop.OpenBrowser("https://myaccount.google.com/apppasswords")'>Créer un mot de passe d’application</button></p>
+            }
+            <div class="row-actions"><button type="button" class="btn primary" disabled="@(address.Length == 0 || password.Length == 0)" @onclick="Add">Tester et ajouter</button></div>
+        </fieldset>
+    </section>
+}
+
+@code {
+    private MailCenter? mail;
+    private string kind = "gmail", address = "", password = "";
+    private bool busy;
+
+    protected override void OnInitialized()
+    {
+        mail = Services.GetService<MailCenter>();
+        if (mail is not null) mail.Changed += Changed;
+    }
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() { if (mail is not null) mail.Changed -= Changed; }
+
+    private async Task Add()
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var account = await mail!.AddAccountAsync(kind, address, password);
+            Notifications.Notify($"Boîte {account.Address} reliée : ses messages arrivent dans Discussions.");
+            address = password = "";
+            _ = Task.Run(mail.SyncAsync);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or MimeKit.ParseException or IOException or OperationCanceledException
+            or InvalidOperationException or MailKit.ProtocolException or MailKit.CommandException or System.Net.Sockets.SocketException or MailKit.Security.SslHandshakeException)
+        {
+            Notifications.Notify("La boîte n’a pas pu être reliée.", error: true, detail: ex.Message);
+        }
+        catch (MailKit.Security.AuthenticationException)
+        {
+            Notifications.Notify("La boîte n’a pas pu être reliée.", error: true,
+                detail: kind == "gmail" ? "Gmail a refusé : utilisez un mot de passe d’application, pas le mot de passe du compte." : "Adresse ou mot de passe refusé.");
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Remove(MailCenter.Account account)
+    {
+        if (!await Dialogs.Ask(new($"Retirer {account.Address} ?", "Le logiciel oublie cette boîte et sa copie sur ce PC. Rien n’est supprimé dans la boîte elle-même.", "Retirer", Destructive: true))) return;
+        await mail!.RemoveAccountAsync(account.Id);
+    }
+}

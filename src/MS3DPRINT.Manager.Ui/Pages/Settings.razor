@@ -82,6 +82,10 @@
             {
                 <QuoteSiteCard />
             }
+            @if (Show("mail"))
+            {
+                <MailAccountsCard />
+            }
             @if (Show("template"))
             {
                 <section class="card">
@@ -224,6 +228,7 @@
         ["workshop"] = ("tarifs", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
         ["mobile"] = ("connexions", "Application mobile téléphone Compagnon reprise"),
         ["demandes"] = ("connexions", "Demandes du site jeton API messagerie IONOS e-mail mot de passe réponses"),
+        ["mail"] = ("connexions", "Boîtes mail Discussions Gmail IONOS mot de passe d’application messagerie"),
         ["template"] = ("projets", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
         ["workspace"] = ("storage", "Espace de travail dossier ouvrir vérifier l’arborescence changer"),
         ["backup"] = ("storage", "Sauvegarde et restauration copie ZIP documents restaurer"),
