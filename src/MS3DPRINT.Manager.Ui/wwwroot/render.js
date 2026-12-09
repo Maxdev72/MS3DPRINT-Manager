@@ -10,6 +10,8 @@ export function attach(stage, page) {
     };
     const down = e => {
         if (e.button !== 0 && e.button !== 2) return;
+        // The buttons and links shown over the image (empty stage, Blender missing) keep their own clicks: the capture would take them.
+        if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea, label, .render-empty')) return;
         drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, startX: e.clientX, startY: e.clientY, alt: e.altKey, ctrl: e.ctrlKey };
         try { stage.setPointerCapture(e.pointerId); } catch { }
         stage.classList.add('dragging');
