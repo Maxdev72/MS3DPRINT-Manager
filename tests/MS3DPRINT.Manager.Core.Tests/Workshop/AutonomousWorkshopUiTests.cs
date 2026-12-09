@@ -25,8 +25,9 @@ public sealed class AutonomousWorkshopUiTests
         session.PendingCount = 2;
         page.Refresh();
         Assert.True(HasText(page, session.Client.CompanyName!));
-        Assert.True(HasText(page, "Atelier indisponible"));
-        Assert.True(HasText(page, "2 modifications"));
+        // The sync stays out of sight: no banner nor waiting count once the workshop is loaded.
+        Assert.False(HasText(page, "Atelier indisponible"));
+        Assert.False(HasText(page, "2 modifications"));
         Find<TextBox>(page, "WorkshopSearch").Text = "introuvable";
         await WaitFor(() => !HasText(page, session.Client.CompanyName!));
         page.SelectSection("Projets");
@@ -182,8 +183,9 @@ public sealed class AutonomousWorkshopUiTests
         Click(page, "WorkshopProjectFiles");
         await WaitFor(() => HasText(page, "devis.pdf"));
         Assert.Equal("02_FICHIERS_CLIENT", session.Added!.Value.Folder);
+        Assert.False(HasText(page, "enregistré sur le téléphone"));
         page.GoBack();
-        Assert.True(HasText(page, "2 fichiers en attente"));
+        Assert.False(HasText(page, "en attente"));
     });
 
     [Fact]

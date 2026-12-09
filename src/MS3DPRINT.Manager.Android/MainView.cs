@@ -32,6 +32,9 @@ public sealed class MainView : UserControl
     private readonly Button _gear;
     private readonly StackPanel _update = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 8), IsVisible = false };
     private (AppRelease Release, Button Install)? _awaitingPermission;
+    // Work kept on the phone while Nextcloud is out of reach: a dot on the refresh button, nothing more.
+    private readonly Border _waiting = new() { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Background = Pal.Warning, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 10, 10, 0), IsVisible = false };
+    private readonly StackPanel _subLine = new() { Orientation = Orientation.Horizontal, IsVisible = false };
     private readonly Border _status = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
 
     /// <param name="restart">Rebuilt after a change of appearance: the services are already running.</param>
@@ -52,12 +55,13 @@ public sealed class MainView : UserControl
         _app.Changed += OnAppChanged;
 
         _refresh = IconButton(Glyph.Refresh, "Synchroniser l’atelier");
+        _refresh.Content = new Grid { Children = { Glyph.Icon(Glyph.Refresh, 22, Pal.Muted), _waiting } };
         _refresh.Click += async (_, _) => { _refresh.IsEnabled = false; try { await _app.RefreshWorkshopAsync(); } finally { _refresh.IsEnabled = true; } };
         _gear = IconButton(Glyph.Gear, "Réglages");
         _gear.Click += (_, _) => { if (_settings) Leave(); else OpenSettings(); };
-        var subLine = new StackPanel { Orientation = Orientation.Horizontal, Children = { _status, _sub } };
-        // Mockup C: the sync line above the screen's big title, the actions on the right.
-        var titleBlock = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { subLine, _title } };
+        _subLine.Children.Add(_status); _subLine.Children.Add(_sub);
+        // The sync stays out of sight; this line only appears when the phone's own storage fails.
+        var titleBlock = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { _subLine, _title } };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _refresh, _gear } };
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(20, 10, 8, 6), Children = { titleBlock, actions } };
         Grid.SetColumn(actions, 1);
@@ -255,10 +259,11 @@ public sealed class MainView : UserControl
     {
         _title.Text = _settings ? "Réglages" : _atelier.SelectedSection switch { "Journée" => "Bonjour", "Calendrier" => "Agenda", var name => name };
         var workshop = _app.Workshop;
-        _sub.Text = _app.StorageProblem ?? Describe();
-        var trouble = _app.StorageProblem is not null || workshop?.Problem is not null || _app.WorkshopConnectionProblem is not null;
-        _sub.Foreground = _app.StorageProblem is not null ? Pal.Danger : trouble ? Pal.Warning : Pal.Muted;
-        _status.Background = _app.StorageProblem is not null ? Pal.Danger : workshop?.State is null ? Pal.Faint : trouble ? Pal.Warning : Pal.Success;
+        _subLine.IsVisible = _app.StorageProblem is not null;
+        _sub.Text = _app.StorageProblem ?? "";
+        _sub.Foreground = _status.Background = Pal.Danger;
+        var unreachable = workshop?.Problem is not null || _app.WorkshopConnectionProblem is not null;
+        _waiting.IsVisible = unreachable && workshop is not null && (workshop.PendingCount > 0 || workshop.Uploads.Count > 0);
     }
 
     private static string Ago(DateTimeOffset when)

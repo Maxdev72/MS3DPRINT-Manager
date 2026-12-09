@@ -2,6 +2,7 @@
 
 ## Prochaine version (non publiée)
 
+- Compagnon : synchronisation invisible. Plus de ligne « Synchronisé… / Hors ligne » en haut, plus de « Enregistré sur le téléphone » ni de « en attente d’envoi » : le travail part tout seul. Un petit point orange sur le bouton de synchronisation signale seulement du travail pas encore envoyé faute de réseau ; le détail reste dans Réglages → Atelier.
 - Compagnon : les champs de date et d’heure vides affichent « jour / mois / année » et « heure / minute » en français, et le menu du texte Copier / Couper / Coller.
 
 ## Version 1.8.1 — 9 décembre 2026

@@ -40,7 +40,6 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private Action? _back;
     private Func<bool>? _hasDraft;
     private Func<bool>? _saving;
-    private string? _localMessage;
     private string? _refreshError;
     private bool _refreshing;
     private bool _attached;
@@ -160,7 +159,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         {
             _observedSession = session;
             _observedWorkspace = workspace;
-            _localMessage = _refreshError = null;
+            _refreshError = null;
             ResetDocuments();
             if (_back is not null && _hasDraft is null) ShowBrowse(loadDocuments: false);
         }
@@ -219,19 +218,14 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             return;
         }
 
-        if (_localMessage is not null) _status.Children.Add(UiKit.Banner(_localMessage, BannerKind.Success));
         if (_taskProblem is not null) _status.Children.Add(UiKit.Banner(_taskProblem, BannerKind.Error));
-        // The last synchronisation is in the app's title bar; only what waits is repeated here.
-        if (session.PendingCount is var pending and > 0)
-            _status.Children.Add(UiKit.Muted(pending == 1 ? "1 modification en attente d’envoi" : $"{pending} modifications en attente d’envoi"));
-        if (session.Uploads.Count is var files and > 0)
-            _status.Children.Add(UiKit.Muted(files == 1 ? "1 fichier en attente d’envoi" : $"{files} fichiers en attente d’envoi"));
-        if ((_refreshError ?? session.Problem) is { } problem)
+        // The sync runs out of sight: what waits leaves on its own. A problem only shows while nothing could be loaded yet.
+        if (session.State is null && (_refreshError ?? session.Problem) is { } problem)
             _status.Children.Add(UiKit.Banner(problem, BannerKind.Warning));
         if (session.State?.Issues.Count is int count && count > 0)
             _status.Children.Add(ActionButton(count == 1 ? "1 conflit à revoir" : $"{count} conflits à revoir", Glyph.Alert, "WorkshopIssues", ShowIssues));
-        if (session.IsBusy || _refreshing)
-            _status.Children.Add(UiKit.Muted("Synchronisation en cours…"));
+        if (session.State is null && (session.IsBusy || _refreshing))
+            _status.Children.Add(UiKit.Muted("Chargement de l’atelier…"));
         _status.IsVisible = _status.Children.Count > 0;
     }
 
@@ -658,7 +652,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         details.Children.Add(UiKit.Muted("Les photos vont dans « " + ReadableFolder(ProjectLocator.PhotosFolderName) + " », les autres fichiers dans « "
             + ReadableFolder(ClientFilesFolder) + " »."));
         foreach (var upload in (_session()?.Uploads ?? []).Where(upload => upload.ProjectId == project.Id))
-            details.Children.Add(UiKit.Muted(upload.FileName + " · " + (upload.Problem ?? "en attente de synchronisation")));
+            details.Children.Add(UiKit.Muted(upload.Problem is null ? upload.FileName : upload.FileName + " · " + upload.Problem));
         return details;
     }
 
@@ -760,7 +754,6 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             if (files.Count == 0) return;
             foreach (var (name, content) in files)
                 await session.AddProjectFileAsync(project.Id, IsImage(name) ? ProjectLocator.PhotosFolderName : ClientFilesFolder, name, content);
-            _fileMessage = (project.Id, files.Count == 1 ? "Fichier enregistré sur le téléphone." : $"{files.Count} fichiers enregistrés sur le téléphone.", BannerKind.Success);
         }
         catch (Exception exception) when (WorkshopControls.IsExpectedFailure(exception))
         {
@@ -970,7 +963,6 @@ public sealed partial class AutonomousWorkshopPage : UserControl
 
     private void Saved()
     {
-        _localMessage = "Enregistré sur le téléphone.";
         ShowBrowse();
     }
 
