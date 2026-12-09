@@ -297,6 +297,29 @@ public sealed class DemandesTests : BunitContext, IDisposable
         Assert.Contains("Client rappelé", feed[1].TextContent);
     }
 
+    [Fact]
+    public async Task WaitingMailBecomesARequestFromTheList()
+    {
+        var workshop = Path.Combine(root, "atelier");
+        using var local = new QuoteInbox(Path.Combine(workshop, "data", "quote-inbox"), bytes => bytes, bytes => bytes, workshop);
+        Services.AddSingleton(local);
+        Directory.CreateDirectory(Path.Combine(workshop, "data", "quote-inbox"));
+        var state = new QuoteInbox.State();
+        state.Mail.Add(new("m1", null, "jean.martin@example.invalid", "Pièce cassée", "Bonjour, pouvez-vous refaire ce support ?", DateTimeOffset.Now, "received"));
+        File.WriteAllBytes(Path.Combine(workshop, "data", "quote-inbox", "demandes.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(state,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower }));
+        await local.SyncAsync();
+        var page = Render<Demandes>();
+        await page.FindAll("button").Single(x => x.TextContent.Contains("Créer une demande")).ClickAsync(new());
+        Assert.Equal("Jean Martin", page.Find("#draft-name").GetAttribute("value"));
+        await page.FindAll("button").Single(x => x.TextContent.Contains("Créer la demande")).ClickAsync(new());
+        var created = Assert.Single(local.Current.Items.Values);
+        Assert.Equal("mail", created.Data.Source);
+        Assert.Equal(created.Data.Ref, local.Current.Mail.Single().Ref);
+        Assert.Equal("Jean Martin", page.Find("h1").TextContent);
+        Assert.Contains("E-mail", page.Find(".sheet-meta").TextContent);
+    }
+
     private void PersistState()
     {
         Directory.CreateDirectory(root);

@@ -54,4 +54,7 @@ Retrouver simplement ses données sur PC et sur mobile, avec une copie locale su
   - Appel, salon, bouche-à-oreille : bouton « Nouvelle demande » sur le PC et le téléphone.
   - Les demandes hors site sont rangées dans le dossier de l'atelier (Nextcloud), visibles sur PC et téléphone ; celles du site restent synchronisées avec le site.
   - L'onglet Demandes du téléphone fait partie de cette refonte.
-- Existant : les demandes viennent du formulaire de ms3dprint.fr (API du site, jeton) ; le PC lit déjà la boîte mail pour rattacher les réponses ; il n'existe pas de demande saisie à la main.
+- Existant : les demandes viennent du formulaire de ms3dprint.fr (API du site, jeton) ; le PC lit déjà la boîte mail pour rattacher les réponses.
+- **Fait le 9 décembre 2026 (lot 1, PC)** : page Demandes refaite (liste « À traiter » puis par étape, fiche avec prochaine action et fil des échanges, réglages dans Paramètres › Connexions) ; « Nouvelle demande » avec source, et « Créer une demande » depuis un e-mail à trier. Stockage : `.ms3dprint-manager/demandes/D-AAMM-NNN.json` dans l'atelier ; les demandes du site restent dans l'état privé chiffré du PC.
+- **Reste (lot 2, Compagnon)** : onglet Demandes sur le téléphone, « Nouvelle demande » sur place, partage Android d'un message WhatsApp/SMS. À trancher : recopier les demandes du site dans l'atelier pour que le téléphone les voie. Numérotation : aujourd'hui seul le PC crée des demandes ; si le téléphone en crée aussi, réserver une plage ou un suffixe par appareil pour éviter deux `D-…-NNN` identiques.
+- **Ensuite** : mail complet (Gmail en plus d'IONOS, page « Discussions »).

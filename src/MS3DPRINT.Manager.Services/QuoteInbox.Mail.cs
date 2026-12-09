@@ -229,7 +229,7 @@ public sealed partial class QuoteInbox
             var link = state.Mail.FirstOrDefault(x => x.Id == id)?.Ref;
             if (link is not null && state.Items.ContainsKey(link)) return link;
         }
-        foreach (Match match in Regex.Matches(subject, @"\[(MS3-[A-Z0-9-]+)\]", RegexOptions.IgnoreCase))
+        foreach (Match match in Regex.Matches(subject, @"\[((?:MS3|D)-[A-Z0-9-]+)\]", RegexOptions.IgnoreCase))
         {
             var key = match.Groups[1].Value.ToUpperInvariant();
             if (state.Items.ContainsKey(key)) return key;

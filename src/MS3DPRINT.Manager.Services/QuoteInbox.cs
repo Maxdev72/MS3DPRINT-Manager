@@ -22,7 +22,19 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
     public sealed record QuoteFile(string Id, string Name, long Size, string Sha256, string Field);
     public sealed record Stage(string Status, string NextAction, long NextActionAt, string LostReason, int StageVersion);
     public sealed record Quote(string Ref, long CreatedAt, string ProjectType, string FullName, string Email, string Phone,
-        string Details, string Suspect, string Status, string NextAction, long NextActionAt, string LostReason, int StageVersion, QuoteFile[] Files, long OfferAcceptedAt = 0);
+        string Details, string Suspect, string Status, string NextAction, long NextActionAt, string LostReason, int StageVersion, QuoteFile[] Files, long OfferAcceptedAt = 0,
+        string Source = "")
+    {
+        /// <summary>Entered in Manager (phone call, e-mail, show…) rather than received from the site: kept in the workshop, never sent to the site.</summary>
+        public bool Manual => Source.Length > 0;
+    }
+
+    /// <summary>Where a request entered by hand came from; the site's own requests have no source.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Sources = new Dictionary<string, string>
+    {
+        ["telephone"] = "Téléphone", ["mail"] = "E-mail", ["whatsapp"] = "WhatsApp", ["sms"] = "SMS", ["salon"] = "Salon", ["autre"] = "Autre"
+    };
+    public static string SourceLabel(Quote quote) => quote.Manual ? Sources.GetValueOrDefault(quote.Source, "Autre") : "Site";
     public sealed record StageUpdate(string Status, string NextAction, long NextActionAt, string LostReason, int ExpectedVersion);
     public sealed record Pending(string Key, StageUpdate Update);
     public sealed record Entry(DateTimeOffset At, string Text);
@@ -91,7 +103,12 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             var state = Load();
             Current = Load();
             var settings = ReadSettings();
-            if (settings is null) return;
+            if (settings is null)
+            {
+                await ConvertWon(state, null);
+                Current = state;
+                return;
+            }
             if (state.Source != settings.Url || state.LastSync is null)
                 await Refresh(state, settings);
             foreach (var item in state.Items.Values.Where(x => x.Pending is not null).ToArray())
@@ -141,21 +158,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             }
             state.LastSync = DateTimeOffset.Now;
             Save(state);
-            if (workspace is not null)
-            {
-                foreach (var pending in state.Items.Values.Where(item => item.ToConvert is not null && item.Data.Status == "gagne"
-                    && item.Pending is null && item.Conflict is null && item.ProjectPath is null).ToArray())
-                {
-                    var quote = pending.Data;
-                    var conversion = pending.ToConvert!;
-                    var folder = quote.Files.Length == 0 ? Folder(quote.Ref) : await Download(pending, settings);
-                    var project = new Desktop.Dashboard.QuoteProjectConversion().CreateProject(workspace, quote, conversion.ProjectName, conversion.ClientPath);
-                    Desktop.Dashboard.QuoteProjectConversion.MoveFiles(folder, project, quote.Ref);
-                    pending.Journal.Add(new(DateTimeOffset.Now, $"Projet créé : {conversion.ProjectName}"));
-                    state.Items[quote.Ref] = pending with { ProjectPath = project, ToConvert = null };
-                    Save(state);
-                }
-            }
+            await ConvertWon(state, settings);
             Save(state);
             Current = state;
             Error = null;
@@ -168,13 +171,67 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         finally { gate.Release(); Changed?.Invoke(); }
     }
 
+    /// <summary>Creates the client and project of each request won since the last pass (site files downloaded first).</summary>
+    private async Task ConvertWon(State state, Settings? settings)
+    {
+        if (workspace is null) return;
+        foreach (var pending in state.Items.Values.Where(item => item.ToConvert is not null && item.Data.Status == "gagne"
+            && item.Pending is null && item.Conflict is null && item.ProjectPath is null).ToArray())
+        {
+            var quote = pending.Data;
+            if (quote.Files.Length > 0 && settings is null) continue;
+            var conversion = pending.ToConvert!;
+            var folder = quote.Files.Length == 0 ? Folder(quote.Ref) : await Download(pending, settings!);
+            var project = new Desktop.Dashboard.QuoteProjectConversion().CreateProject(workspace, quote, conversion.ProjectName, conversion.ClientPath);
+            Desktop.Dashboard.QuoteProjectConversion.MoveFiles(folder, project, quote.Ref);
+            pending.Journal.Add(new(DateTimeOffset.Now, $"Projet créé : {conversion.ProjectName}"));
+            state.Items[quote.Ref] = pending with { ProjectPath = project, ToConvert = null };
+            Save(state);
+        }
+    }
+
+    /// <summary>Records a request that did not come through the site; an e-mail waiting in « À traiter » can come with it.</summary>
+    public async Task<string> CreateAsync(string source, string fullName, string email, string phone, string projectType, string details, string? mailId = null)
+    {
+        if (workspace is null) throw new InvalidOperationException("Ouvrez un atelier pour enregistrer une demande.");
+        if (!Sources.ContainsKey(source)) throw new ArgumentException("Choisissez d’où vient la demande.");
+        if (string.IsNullOrWhiteSpace(fullName)) throw new ArgumentException("Indiquez le nom du demandeur.");
+        email = email.Trim();
+        if (email.Length > 0 && (email.IndexOf('@') is <= 0 || email.IndexOfAny([' ', '\r', '\n', ',', ';']) >= 0))
+            throw new ArgumentException("L’adresse e-mail n’est pas valide.");
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            // shortcut: numbers are taken from the requests already in the workshop; two devices creating in the same minute could collide (only the PC creates today).
+            var prefix = $"D-{DateTime.Now:yyMM}-";
+            var next = state.Items.Keys.Where(x => x.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(x => int.TryParse(x[prefix.Length..], out var number) ? number : 0).DefaultIfEmpty(0).Max() + 1;
+            var reference = prefix + next.ToString("D3");
+            var quote = new Quote(reference, DateTimeOffset.Now.ToUnixTimeSeconds(), projectType.Trim(), fullName.Trim(), email, phone.Trim(), details.Trim(), "",
+                "nouveau", "", 0, "", 1, [], Source: source);
+            var item = new LocalQuote(quote, [new(DateTimeOffset.Now, $"Demande saisie · {Sources[source]}")]);
+            state.Items[reference] = item;
+            var index = mailId is null ? -1 : state.Mail.FindIndex(x => x.Id == mailId && x.State == "received" && x.Ref is null);
+            if (index >= 0)
+            {
+                state.Mail[index] = state.Mail[index] with { Ref = reference };
+                item.Journal.Add(new(DateTimeOffset.Now, $"E-mail rattaché : {state.Mail[index].Subject}"));
+            }
+            Save(state);
+            Current = state;
+            return reference;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
     private async Task Refresh(State state, Settings settings)
     {
         using var response = await Send(settings, HttpMethod.Get, "submissions");
         response.EnsureSuccessStatusCode();
         var snapshot = await Read<Snapshot>(response);
         var refs = snapshot.Submissions.Select(x => x.Ref).ToHashSet();
-        foreach (var reference in state.Items.Keys.Where(x => !refs.Contains(x) || state.Source != settings.Url).ToArray())
+        foreach (var reference in state.Items.Where(x => !x.Value.Data.Manual && (!refs.Contains(x.Key) || state.Source != settings.Url)).Select(x => x.Key).ToArray())
             Erase(state, reference);
         foreach (var item in snapshot.Submissions) Merge(state, item);
         state.Cursor = snapshot.Next;
@@ -224,7 +281,15 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             if (update is not null && item.Data.StageVersion != update.ExpectedVersion)
                 throw new InvalidOperationException("La fiche a changé. Rouvrez-la avant de modifier l’étape.");
             if (!string.IsNullOrWhiteSpace(note)) item.Journal.Add(new(DateTimeOffset.Now, note.Trim()));
-            if (update is not null) item.Journal.Add(new(DateTimeOffset.Now, $"Étape demandée : {update.Status}"));
+            if (update is not null && item.Data.Manual)
+            {
+                // No site to ask: the stage applies at once.
+                item.Journal.Add(new(DateTimeOffset.Now, $"Étape : {StageLabel(update.Status)}"));
+                item = item with { Data = item.Data with { Status = update.Status, NextAction = update.NextAction, NextActionAt = update.NextActionAt,
+                    LostReason = update.LostReason, StageVersion = item.Data.StageVersion + 1 } };
+                update = null;
+            }
+            else if (update is not null) item.Journal.Add(new(DateTimeOffset.Now, $"Étape demandée : {update.Status}"));
             state.Items[reference] = item with { Pending = update is null ? item.Pending : new(Guid.NewGuid().ToString(), update),
                 Conflict = update is null ? item.Conflict : null, Expires = expires, Deposit = deposit, ProjectPath = projectPath, ToConvert = conversion };
             Save(state);
@@ -321,11 +386,47 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         state.Mail.RemoveAll(mail => mail.Ref == reference || mail.SuggestedRef == reference);
     }
 
-    private State Load() => File.Exists(StatePath)
-        ? JsonSerializer.Deserialize<State>(unprotect(File.ReadAllBytes(StatePath)), Json) ?? new()
-        : new();
+    private static string StageLabel(string status) => status switch
+    {
+        "nouveau" => "Nouvelle", "infos_demandees" => "Infos demandées", "a_chiffrer" => "À chiffrer", "devis_envoye" => "Devis envoyé",
+        "gagne" => "Gagnée", "perdu" => "Perdue", "spam" => "Spam", _ => status
+    };
 
-    private void Save(State state) => Write(StatePath, protect(JsonSerializer.SerializeToUtf8Bytes(state, Json)));
+    /// <summary>Requests entered by hand live in the workshop (one file each, so Nextcloud and the phone see them); the site's stay in the PC's private state.</summary>
+    private string? ManualFolder => workspace is null ? null : Path.Combine(workspace, ".ms3dprint-manager", "demandes");
+
+    private State Load()
+    {
+        var state = File.Exists(StatePath)
+            ? JsonSerializer.Deserialize<State>(unprotect(File.ReadAllBytes(StatePath)), Json) ?? new()
+            : new();
+        if (ManualFolder is { } folder && Directory.Exists(folder))
+            foreach (var path in Directory.EnumerateFiles(folder, "D-*.json"))
+            {
+                LocalQuote? item;
+                // An unreadable file (half-synced, edited by hand) is left untouched on disk rather than blocking every request.
+                try { item = JsonSerializer.Deserialize<LocalQuote>(File.ReadAllBytes(path), Json); }
+                catch (JsonException) { continue; }
+                if (item?.Data is { Manual: true } data && Path.GetFileNameWithoutExtension(path) == data.Ref && !state.Items.ContainsKey(data.Ref))
+                    state.Items[data.Ref] = item with { Journal = item.Journal ?? [] };
+            }
+        return state;
+    }
+
+    private void Save(State state)
+    {
+        var own = state with { Items = state.Items.Where(x => !x.Value.Data.Manual).ToDictionary() };
+        Write(StatePath, protect(JsonSerializer.SerializeToUtf8Bytes(own, Json)));
+        if (ManualFolder is not { } folder) return;
+        foreach (var item in state.Items.Values.Where(x => x.Data.Manual))
+        {
+            _ = Folder(item.Data.Ref); // validates the reference before it becomes a file name
+            var path = Path.Combine(folder, item.Data.Ref + ".json");
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(item with { Pending = null, Conflict = null }, Json);
+            // Unchanged requests are not rewritten, so Nextcloud only uploads what moved.
+            if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) Write(path, bytes);
+        }
+    }
 
     private static void Write(string path, byte[] bytes)
     {

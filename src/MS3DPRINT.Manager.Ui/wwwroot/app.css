@@ -868,6 +868,7 @@ a.cal-row-title:hover { text-decoration: underline; }
 .demandes-attach > svg { flex: none; color: var(--accent); }
 .demandes-attach .li-text { flex: 1 1 260px; }
 .demandes-attach .select { max-width: 260px; }
+.demandes-sources { flex-wrap: wrap; align-self: flex-start; }
 .demandes-excerpt { margin: 2px 0 0; font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .demandes-back { align-self: flex-start; min-height: 28px; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
 .demandes-back:disabled { cursor: default; opacity: .6; }

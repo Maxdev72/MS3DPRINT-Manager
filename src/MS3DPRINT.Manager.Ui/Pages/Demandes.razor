@@ -35,6 +35,34 @@
     }
 </div>
 
+<Drawer Open="creating" OnClose="() => creating = false" Title="Nouvelle demande" EnterConfirms="true"
+        Description="Un appel, un e-mail, un message ou une rencontre : la demande suit ensuite le même parcours que celles du site.">
+    <ChildContent>
+        <fieldset class="demandes-fields" disabled="@busy">
+            <div class="field"><span>Reçue par</span>
+                <div class="segmented demandes-sources" role="group" aria-label="Reçue par">
+                    @foreach (var (key, label) in QuoteInbox.Sources)
+                    {
+                        <button type="button" aria-pressed="@((draftSource == key).ToString().ToLowerInvariant())" class="@(draftSource == key ? "on" : "")" @onclick="() => draftSource = key">@label</button>
+                    }
+                </div>
+            </div>
+            <label class="field">Nom ou société <input id="draft-name" required @bind="draftName" @bind:event="oninput" maxlength="150" /></label>
+            <div class="form-row">
+                <label class="field">E-mail <input type="email" @bind="draftEmail" @bind:event="oninput" maxlength="200" /></label>
+                <label class="field">Téléphone <input type="tel" @bind="draftPhone" @bind:event="oninput" maxlength="40" /></label>
+            </div>
+            <label class="field">Type de projet <input placeholder="Pièce de rechange, prototype, série…" @bind="draftType" @bind:event="oninput" maxlength="100" /></label>
+            <label class="field">La demande <textarea rows="6" placeholder="Ce que le client souhaite : pièce, quantité, matière, délai…" @bind="draftDetails" @bind:event="oninput"></textarea></label>
+            @if (draftError is not null) { <p class="demandes-feedback danger" role="alert">@draftError</p> }
+        </fieldset>
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn" @onclick="() => creating = false">Annuler</button>
+        <button type="button" class="btn primary" data-primary disabled="@(busy || string.IsNullOrWhiteSpace(draftName))" @onclick="CreateRequest">Créer la demande</button>
+    </Footer>
+</Drawer>
+
 @code {
     // ───── List ─────
 
@@ -55,11 +83,12 @@
             </div>
             <div class="proj-tools">
                 <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, référence, e-mail…" data-key="ctrl+f" aria-label="Rechercher une demande" @bind="search" @bind:event="oninput" /></label>
+                <button type="button" class="btn primary" data-key="n" disabled="@busy" @onclick="() => StartRequest(null)"><Icon Name="plus" Size="15" />Nouvelle demande</button>
             </div>
         </header>
         @if (!configured)
         {
-            <div class="state compact"><strong>Site non relié</strong><p class="muted">Reliez le site dans Paramètres › Connexions pour recevoir les demandes déposées en ligne.</p><a class="btn primary" href="parametres?section=connexions">Relier le site</a></div>
+            <p class="demandes-notice" role="status"><Icon Name="alert" Size="15" /><span>Site non relié : les demandes déposées en ligne n’arrivent pas encore ici.</span><a class="btn small" href="parametres?section=connexions">Relier le site</a></p>
         }
         else if (inbox!.Error is { } syncError)
         {
@@ -81,9 +110,9 @@
                 else { @Rows("search", found) }
             </section>
         }
-        else if (!Items.Any())
+        else if (!Items.Any() && !inbox.Current.Mail.Any(x => x.State == "received" && x.Ref is null))
         {
-            <div class="state"><strong>Aucune demande pour l’instant</strong><p class="muted">@(configured ? "Les demandes déposées sur le site apparaîtront ici dès leur arrivée." : "Elles apparaîtront ici une fois le site relié.")</p></div>
+            <div class="state"><strong>Aucune demande pour l’instant</strong><p class="muted">@(configured ? "Les demandes déposées sur le site apparaîtront ici dès leur arrivée." : "Celles du site apparaîtront ici une fois le site relié.") Un appel ou un message ? Notez-le avec « Nouvelle demande ».</p></div>
         }
         else
         {
@@ -97,10 +126,11 @@
                 {
                     <div class="demandes-attach" @key="mail.Id">
                         <Icon Name="mail" Size="16" />
-                        <div class="li-text"><span class="li-title">Réponse à rattacher · @mail.Subject</span><span class="li-sub">@mail.Sender · @When(mail.At)</span>
+                        <div class="li-text"><span class="li-title">E-mail à trier · @mail.Subject</span><span class="li-sub">@mail.Sender · @When(mail.At)</span>
                             <p class="demandes-excerpt">@MailText(mail)</p></div>
                         <select class="select" aria-label="Demande à rattacher" value="@AttachmentChoice(mail)" disabled="@busy" @onchange="args => attachments[mail.Id] = (string?)args.Value ?? string.Empty"><option value="">Choisir une demande</option>@foreach (var candidate in Items.Where(x => x.Data.Status != "spam")) { <option value="@candidate.Data.Ref">@candidate.Data.Ref · @candidate.Data.FullName</option> }</select>
                         <button type="button" class="btn small" data-attach-mail disabled="@(busy || AttachmentChoice(mail).Length == 0)" @onclick="() => AttachReply(mail.Id, AttachmentChoice(mail))">Rattacher</button>
+                        <button type="button" class="btn small" disabled="@busy" @onclick="() => StartRequest(mail)"><Icon Name="plus" Size="14" />Créer une demande</button>
                     </div>
                 }
             </section>
@@ -139,7 +169,7 @@
                 <span class="demandes-avatar" aria-hidden="true">@Initials(entry.Data.FullName)</span>
                 <span class="li-text">
                     <span class="li-title">@entry.Data.FullName</span>
-                    <span class="li-sub"><span class="num">@entry.Data.Ref</span> · @(string.IsNullOrWhiteSpace(entry.Data.ProjectType) ? "Demande" : entry.Data.ProjectType) · reçue @When(entry.Data.CreatedAt)</span>
+                    <span class="li-sub"><span class="num">@entry.Data.Ref</span> · @QuoteInbox.SourceLabel(entry.Data) · @(string.IsNullOrWhiteSpace(entry.Data.ProjectType) ? "Demande" : entry.Data.ProjectType) · reçue @When(entry.Data.CreatedAt)</span>
                 </span>
                 <span class="demandes-next">
                     @if (entry.Conflict is not null) { <span class="badge warn">À vérifier</span> }
@@ -193,6 +223,7 @@
                     <h1 id="demande-heading" tabindex="-1">@data.FullName</h1>
                     <div class="sheet-meta">
                         <span class="muted"><span class="num">@data.Ref</span> · @(string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType) · reçue @When(data.CreatedAt)</span>
+                        <span class="badge">@QuoteInbox.SourceLabel(data)</span>
                         <span class="badge @StageClass(stage)">@Stages.GetValueOrDefault(stage, stage)</span>
                         @if (item.Pending is not null) { <span class="badge">En attente d’envoi</span> }
                     </div>
@@ -389,7 +420,7 @@
         {
             <p class="ok">Accord reçu @When(data.OfferAcceptedAt) à @DateTimeOffset.FromUnixTimeSeconds(data.OfferAcceptedAt).LocalDateTime.ToString("HH:mm")</p>
         }
-        else if (data.Status == "devis_envoye")
+        else if (data.Status == "devis_envoye" && !data.Manual)
         {
             <details class="section-fold"><summary>Lien d’accord en ligne <span class="faint">Facultatif</span></summary>
                 <fieldset class="demandes-fields" disabled="@busy">
@@ -413,6 +444,42 @@
         inbox!.Current.Mail.Where(x => x.Ref == item.Data.Ref).Select(mail => new ThreadLine(mail.At, mail.Subject, mail))
             .Concat(item.Journal.Select(entry => new ThreadLine(entry.At, entry.Text, null)))
             .OrderBy(x => x.At);
+
+    // ───── New request ─────
+
+    private bool creating;
+    private string draftSource = "telephone", draftName = "", draftEmail = "", draftPhone = "", draftType = "", draftDetails = "";
+    private string? draftMail, draftError;
+
+    /// <summary>Opens the form, filled from an e-mail waiting in « À traiter » when there is one.</summary>
+    private void StartRequest(QuoteInbox.QuoteMail? mail)
+    {
+        draftError = null;
+        draftMail = mail?.Id;
+        draftSource = mail is null ? "telephone" : "mail";
+        draftEmail = mail?.Sender ?? "";
+        draftName = mail is null ? "" : NameFromAddress(mail.Sender);
+        draftPhone = "";
+        draftType = "";
+        draftDetails = mail is null ? "" : MailText(mail);
+        creating = true;
+        focusAfterRender = "#draft-name";
+    }
+
+    private static string NameFromAddress(string address) => address.Split('@')[0].Replace('.', ' ').Replace('_', ' ').Replace('-', ' ') is var words
+        ? string.Join(' ', words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpper(word[0], French) + word[1..])) : "";
+
+    private Task CreateRequest() => Run(async () =>
+    {
+        draftError = null;
+        string reference;
+        try { reference = await inbox!.CreateAsync(draftSource, draftName, draftEmail, draftPhone, draftType, draftDetails, draftMail); }
+        catch (ArgumentException ex) { draftError = ex.Message; return; }
+        creating = false;
+        attachments.Remove(draftMail ?? "");
+        Notifications.Notify($"Demande {reference} créée.");
+        if (inbox.Current.Items.TryGetValue(reference, out var item)) Select(item);
+    });
 
     // ───── State ─────
 
