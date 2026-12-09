@@ -55,6 +55,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private readonly Func<Uri, Task> _openLink;
     private readonly HashSet<Guid> _toggling = [];
     private bool _showDone;
+    private bool _settle; // the section was just opened: its first rows enter one after the other
     private string? _taskProblem;
     private Action? _detailsBack;
     private IDisposable? _undoTimer;
@@ -181,6 +182,8 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         _fileMessage = null;
         _content.Content = _browseHost;
         _browse.ScrollToHome();
+        _settle = true;
+        Motion.Enter(_browse, 10);
         PageChanged?.Invoke();
         if (loadDocuments) Refresh();
     }
@@ -193,6 +196,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         _detailsProject = null;
         HideUndo();
         _content.Content = page;
+        Motion.Enter(page, 18);
         PageChanged?.Invoke();
     }
 
@@ -253,6 +257,14 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     }
 
     private void RenderResults()
+    {
+        var settle = _settle && _session()?.State is not null;
+        if (settle) _settle = false;
+        RenderSection();
+        if (settle) Motion.Stagger(_results.Children.Take(6).Cast<Control>());
+    }
+
+    private void RenderSection()
     {
         var session = _session();
         _search.IsVisible = session?.State is not null && _section is not (4 or 5);
@@ -442,7 +454,15 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         button.Click += (_, _) =>
         {
             button.IsEnabled = false;
-            click();
+            if (done || !Motion.Enabled) { click(); return; }
+            // The tick fills and bounces, then the row leaves the list.
+            mark.Background = mark.BorderBrush = Pal.Success;
+            var tick = Glyph.Icon(Glyph.Check, 18, Pal.Canvas);
+            tick.HorizontalAlignment = HorizontalAlignment.Center; tick.VerticalAlignment = VerticalAlignment.Center;
+            mark.Child = tick;
+            Motion.Pop(mark);
+            Motion.Haptic?.Invoke();
+            Avalonia.Threading.DispatcherTimer.RunOnce(click, TimeSpan.FromMilliseconds(320));
         };
         return button;
     }
@@ -487,6 +507,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         Grid.SetColumn(cancel, 1);
         _undoBar.Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { label, cancel } };
         _undoBar.IsVisible = true;
+        Motion.Enter(_undoBar, 24);
         _undoTimer = DispatcherTimer.RunOnce(HideUndo, TimeSpan.FromSeconds(6));
     }
 

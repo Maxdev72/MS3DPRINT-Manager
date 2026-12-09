@@ -91,6 +91,7 @@ public sealed class MainView : UserControl
             var section = Sections[i];
             var icon = Glyph.Icon(icons[i], 22, Pal.Faint); icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Center;
             var pill = new Border { Width = 56, Height = 30, CornerRadius = new CornerRadius(15), HorizontalAlignment = HorizontalAlignment.Center, Child = icon };
+            Motion.Glide(pill);
             _pills.Add(pill);
             var content = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Children = { pill, new TextBlock { Text = Labels[i], FontSize = 11.5, Foreground = Pal.Faint, HorizontalAlignment = HorizontalAlignment.Center } } };
             var tab = new Button { Content = content, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, MinHeight = 66, Padding = new Thickness(0, 8, 0, 10), CornerRadius = new CornerRadius(0) };
@@ -255,6 +256,7 @@ public sealed class MainView : UserControl
         _settings = settings || _app.Workshop is null;
         _connection.IsVisible = _settings;
         _atelier.IsVisible = !_settings;
+        Motion.Enter(_settings ? _connection : _atelier, 10);
         _nav.IsVisible = _refresh.IsVisible = _gear.IsVisible = _app.Workshop is not null;
         if (_settings) _connection.Refresh(); else _atelier.Refresh();
         PaintNavigation();
@@ -323,6 +325,8 @@ public sealed class MainView : UserControl
         };
         _overlay.Children.Add(sheet);
         _overlay.IsVisible = true;
+        Motion.Enter(_overlay, 0, duration: 160);
+        Motion.Enter(sheet, 120, duration: 240);
         Avalonia.Threading.Dispatcher.UIThread.Post(() => cancel.Focus());
     }
 }

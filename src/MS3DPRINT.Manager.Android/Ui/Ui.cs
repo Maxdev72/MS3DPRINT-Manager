@@ -279,3 +279,63 @@ public static class Ui
 }
 
 public enum BannerKind { Info, Success, Warning, Error }
+
+/// <summary>
+/// Short, quiet motion: a page settles in, a tick pops, a sheet rises. Off unless the app turns it on
+/// (never in tests, never when Android's « Supprimer les animations » is set).
+/// </summary>
+public static class Motion
+{
+    public static bool Enabled { get; set; }
+    /// <summary>A light confirmation buzz, wired by the Android app.</summary>
+    public static Action? Haptic { get; set; }
+
+    private static readonly Avalonia.Animation.Easings.Easing Out = new Avalonia.Animation.Easings.CubicEaseOut();
+
+    /// <summary>Fades and lifts a control into place, after an optional delay (staggered lists).</summary>
+    public static void Enter(Control control, double rise = 14, int delay = 0, int duration = 220)
+    {
+        if (!Enabled) return;
+        control.Transitions = null;
+        control.Opacity = 0;
+        control.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse($"translateY({rise}px)");
+        void Play()
+        {
+            control.Transitions =
+            [
+                new Avalonia.Animation.DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(duration), Easing = Out },
+                new Avalonia.Animation.TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(duration + 40), Easing = Out }
+            ];
+            control.Opacity = 1;
+            control.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Identity;
+        }
+        if (delay > 0) Avalonia.Threading.DispatcherTimer.RunOnce(Play, TimeSpan.FromMilliseconds(delay));
+        else Avalonia.Threading.Dispatcher.UIThread.Post(Play, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Each child enters a little after the previous one.</summary>
+    public static void Stagger(IEnumerable<Control> controls, int step = 45)
+    {
+        var index = 0;
+        foreach (var control in controls) Enter(control, 12, index++ * step);
+    }
+
+    /// <summary>A small bounce: the tick of a finished task.</summary>
+    public static void Pop(Control control)
+    {
+        if (!Enabled) return;
+        control.Transitions = null;
+        control.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(0.6)");
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            control.Transitions = [new Avalonia.Animation.TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(260), Easing = new Avalonia.Animation.Easings.BackEaseOut() }];
+            control.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Identity;
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Background colour changes glide instead of jumping (tab pills, segmented choices).</summary>
+    public static void Glide(Border border)
+    {
+        if (Enabled) border.Transitions = [new Avalonia.Animation.BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(180) }];
+    }
+}
