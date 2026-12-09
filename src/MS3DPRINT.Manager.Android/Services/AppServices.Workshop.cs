@@ -12,6 +12,8 @@ public sealed partial class AppServices
     private NextcloudConnectionStore ConnectionStore => new(Path.Combine(Store.WorkshopDirectory, "connection.dat"),
         AndroidKeystoreProtection.Seal, AndroidKeystoreProtection.Open);
     public IWorkshopSession? Workshop { get; private set; }
+    /// <summary>The workshop's requests, read from the same Nextcloud folder; changes made here wait on the phone until sent.</summary>
+    public RequestBoard? Requests { get; private set; }
     public NextcloudConnection? WorkshopConnection { get; private set; }
     public string? WorkshopConnectionProblem { get; private set; }
 
@@ -41,6 +43,9 @@ public sealed partial class AppServices
         _workshopLifetime?.Cancel(); _workshopLifetime?.Dispose(); _workshopRemote?.Dispose();
         _workshopLifetime = new CancellationTokenSource();
         _workshopRemote = remote; Workshop = session; WorkshopConnection = connection; WorkshopConnectionProblem = null;
+        var identity = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(remote.Identity)));
+        var requests = Requests = new RequestBoard(Path.Combine(Store.WorkshopDirectory, identity, "demandes"), remote);
+        requests.Changed += () => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(Requests, requests)) RaiseChanged(); });
         var previousPending = session.PendingCount;
         var refreshQueued = false;
         session.Changed += () =>
@@ -83,7 +88,7 @@ public sealed partial class AppServices
         ConnectionStore.Forget();
         _workshopLifetime?.Cancel(); _workshopLifetime?.Dispose(); _workshopLifetime = null;
         _workshopRemote?.Dispose(); _workshopRemote = null;
-        Workshop = null; WorkshopConnection = null; WorkshopConnectionProblem = null;
+        Workshop = null; Requests = null; WorkshopConnection = null; WorkshopConnectionProblem = null;
         RaiseChanged();
         return Task.CompletedTask;
     }
@@ -99,6 +104,8 @@ public sealed partial class AppServices
             timeout.CancelAfter(TimeSpan.FromMinutes(15));
             await session.RefreshAsync(timeout.Token);
             if (ReferenceEquals(session, Workshop)) WorkshopConnectionProblem = null;
+            // Its own problems (offline, a file half-synced) stay on the Demandes tab.
+            if (ReferenceEquals(session, Workshop) && Requests is { } requests) await requests.RefreshAsync(timeout.Token);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or HttpRequestException or JsonException
             or InvalidOperationException or OperationCanceledException or ArgumentException)

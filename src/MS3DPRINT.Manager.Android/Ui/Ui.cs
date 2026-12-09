@@ -113,6 +113,7 @@ public static class Glyph
     public const string Down = "M5 9l7 7 7-7";
     public const string Phone = "M5 4h3.5l2 5-2.5 1.6a11 11 0 0 0 5.4 5.4L15 13.5l5 2V19a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2Z";
     public const string Message = "M4 5h16v11H9.5L4 20Z";
+    public const string Inbox = "M3 13.5 6 5h12l3 8.5V19H3Z M3 13.5h5l1.5 2.5h5l1.5-2.5h5";
     public const string Mail = "M3 6h18v12H3Z M3.5 7l8.5 6 8.5-6";
     public const string Pin = "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z M12 7.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z";
 

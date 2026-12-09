@@ -11,6 +11,7 @@ namespace MS3DPRINT.Manager.Companion;
 
 [Activity(Label = "MS3DPRINT Compagnon", Icon = "@mipmap/ic_launcher", RoundIcon = "@mipmap/ic_launcher_round", Theme = "@style/MyTheme.NoActionBar", MainLauncher = true, LaunchMode = LaunchMode.SingleTask, WindowSoftInputMode = SoftInput.AdjustResize,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
+[IntentFilter([Intent.ActionSend], Categories = [Intent.CategoryDefault], DataMimeType = "text/plain", Label = "Nouvelle demande")]
 public class MainActivity : AvaloniaMainActivity
 {
     public static MainActivity? Instance { get; private set; }
@@ -24,6 +25,27 @@ public class MainActivity : AvaloniaMainActivity
         Services.NativeDialogs.Install();
         base.OnCreate(savedInstanceState);
         OnBackPressedDispatcher.AddCallback(this, new BackCallback(this));
+        Receive(Intent);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        Receive(intent);
+    }
+
+    /// <summary>Text shared from WhatsApp, Messages or a mail app opens a new request; the app it came from picks the source.</summary>
+    private void Receive(Intent? intent)
+    {
+        if (intent?.Action != Intent.ActionSend || intent.GetStringExtra(Intent.ExtraText) is not { Length: > 0 } text) return;
+        intent.SetAction(null); // handled once, not again after a rotation or a return to the app
+        if (intent.GetStringExtra(Intent.ExtraSubject) is { Length: > 0 } subject && !text.StartsWith(subject, StringComparison.Ordinal)) text = subject + Environment.NewLine + Environment.NewLine + text;
+        var from = Referrer?.Host ?? "";
+        var source = from.Contains("whatsapp") ? "whatsapp"
+            : from.Contains("messaging") || from.Contains("mms") || from.Contains("sms") ? "sms"
+            : from.Contains("mail") || from.Contains("gm") || from.Contains("outlook") ? "mail" : "autre";
+        // The frame may still be starting: hand the text over once it is on screen.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => App.Main?.Shared(text.Length > 10000 ? text[..10000] : text, source), Avalonia.Threading.DispatcherPriority.Background);
     }
 
     protected override void OnResume()

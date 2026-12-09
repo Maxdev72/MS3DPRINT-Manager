@@ -19,9 +19,10 @@ namespace MS3DPRINT.Manager.Companion.Pages;
 
 public sealed partial class AutonomousWorkshopPage : UserControl
 {
-    private static readonly string[] Sections = ["Clients", "Projets", "Tâches", "Documents", "Calendrier", "Journée"];
-    private static readonly string[] SectionIds = ["Clients", "Projects", "Tasks", "Documents", "Calendar", "Today"];
+    private static readonly string[] Sections = ["Clients", "Projets", "Tâches", "Documents", "Calendrier", "Journée", "Demandes"];
+    private static readonly string[] SectionIds = ["Clients", "Projects", "Tasks", "Documents", "Calendar", "Today", "Requests"];
     private readonly Func<IWorkshopSession?> _session;
+    private readonly Func<RequestBoard?> _requests;
     private readonly Action _openSettings;
     private readonly Action<string, string, Action> _confirm;
     private readonly Func<string, byte[], Task> _openDocument;
@@ -70,8 +71,9 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     /// <param name="pickFiles">true: one photo from the camera; false: files chosen by the user.</param>
     public AutonomousWorkshopPage(Func<IWorkshopSession?> session, Action openSettings, Action<string, string, Action> confirm,
         Func<string, byte[], Task> openDocument, Func<bool, Task<IReadOnlyList<(string Name, byte[] Content)>>> pickFiles,
-        Func<Uri, Task>? openLink = null, IPhoneAgenda? agenda = null)
+        Func<Uri, Task>? openLink = null, IPhoneAgenda? agenda = null, Func<RequestBoard?>? requests = null)
     {
+        _requests = requests ?? (() => null);
         _agenda = agenda;
         _month = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
         _day = DateOnly.FromDateTime(DateTime.Today);
@@ -304,6 +306,11 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             RenderJournee(state);
             return;
         }
+        if (_section == RequestsSection)
+        {
+            RenderRequests();
+            return;
+        }
 
         var query = _search.Text?.Trim() ?? "";
         var rows = _section switch
@@ -330,6 +337,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             case 1: EditProject(null, null, BackToBrowse); break;
             case 2 or 5: EditTask(null, null, BackToBrowse); break;
             case 4: AddOnDay(); break;
+            case RequestsSection: StartRequest(); break;
         }
     }
 

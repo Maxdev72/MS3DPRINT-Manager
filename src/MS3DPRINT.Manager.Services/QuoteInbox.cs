@@ -101,7 +101,8 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         try
         {
             var state = Load();
-            Current = Load();
+            ApplyPhoneChanges(state);
+            Current = state;
             var settings = ReadSettings();
             if (settings is null)
             {
@@ -281,21 +282,62 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             if (update is not null && item.Data.StageVersion != update.ExpectedVersion)
                 throw new InvalidOperationException("La fiche a changé. Rouvrez-la avant de modifier l’étape.");
             if (!string.IsNullOrWhiteSpace(note)) item.Journal.Add(new(DateTimeOffset.Now, note.Trim()));
-            if (update is not null && item.Data.Manual)
-            {
-                // No site to ask: the stage applies at once.
-                item.Journal.Add(new(DateTimeOffset.Now, $"Étape : {StageLabel(update.Status)}"));
-                item = item with { Data = item.Data with { Status = update.Status, NextAction = update.NextAction, NextActionAt = update.NextActionAt,
-                    LostReason = update.LostReason, StageVersion = item.Data.StageVersion + 1 } };
-                update = null;
-            }
-            else if (update is not null) item.Journal.Add(new(DateTimeOffset.Now, $"Étape demandée : {update.Status}"));
-            state.Items[reference] = item with { Pending = update is null ? item.Pending : new(Guid.NewGuid().ToString(), update),
-                Conflict = update is null ? item.Conflict : null, Expires = expires, Deposit = deposit, ProjectPath = projectPath, ToConvert = conversion };
+            if (update is not null) item = WithStage(item, update);
+            state.Items[reference] = item with { Expires = expires, Deposit = deposit, ProjectPath = projectPath, ToConvert = conversion };
             Save(state);
             Current = state;
         }
         finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>A request entered by hand takes its new stage at once (no site to ask); a site request waits for the site to accept it.</summary>
+    private static LocalQuote WithStage(LocalQuote item, StageUpdate update)
+    {
+        if (item.Data.Manual)
+        {
+            item.Journal.Add(new(DateTimeOffset.Now, $"Étape : {StageLabel(update.Status)}"));
+            return item with { Data = item.Data with { Status = update.Status, NextAction = update.NextAction, NextActionAt = update.NextActionAt,
+                LostReason = update.LostReason, StageVersion = item.Data.StageVersion + 1 } };
+        }
+        item.Journal.Add(new(DateTimeOffset.Now, $"Étape demandée : {update.Status}"));
+        return item with { Pending = new(Guid.NewGuid().ToString(), update), Conflict = null };
+    }
+
+    /// <summary>
+    /// Takes in the stage changes and notes the phone left in the workshop, oldest first, then deletes them. A change made on a
+    /// request that moved since is not applied: it is written in the journal so nothing proposed is lost.
+    /// </summary>
+    private void ApplyPhoneChanges(State state)
+    {
+        if (ManualFolder is not { } folder || !Directory.Exists(Path.Combine(folder, "intentions"))) return;
+        var changes = new List<(string Path, Core.Workshop.RequestChange Change)>();
+        foreach (var path in Directory.EnumerateFiles(Path.Combine(folder, "intentions"), "*.json"))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<Core.Workshop.RequestChange>(File.ReadAllBytes(path), Core.Workshop.Requests.Json) is { Ref: not null, Note: not null } change)
+                    changes.Add((path, change));
+            }
+            catch (JsonException) { } // half-synced: read at the next pass
+        }
+        var applied = false;
+        foreach (var (path, change) in changes.OrderBy(x => x.Change.At))
+        {
+            // The request itself may not have arrived from the phone yet: the change waits for it.
+            if (!state.Items.TryGetValue(change.Ref, out var item)) continue;
+            if (change.Note.Length > 0) item.Journal.Add(new(change.At, $"{change.Note.Trim()} (téléphone)"));
+            if (change.Status is { } status && Core.Workshop.Requests.Stages.ContainsKey(status))
+            {
+                if (change.ExpectedVersion == item.Data.StageVersion && item.Pending is null)
+                    item = WithStage(item, new(status, change.NextAction ?? "", change.NextActionAt, change.LostReason ?? "", change.ExpectedVersion));
+                else
+                    item.Journal.Add(new(change.At, $"Étape « {StageLabel(status)} » proposée depuis le téléphone, non appliquée : la demande avait changé entre-temps."));
+            }
+            state.Items[change.Ref] = item;
+            File.Delete(path);
+            applied = true;
+        }
+        if (applied) Save(state);
     }
 
     public string Folder(string reference)
@@ -392,7 +434,10 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         "gagne" => "Gagnée", "perdu" => "Perdue", "spam" => "Spam", _ => status
     };
 
-    /// <summary>Requests entered by hand live in the workshop (one file each, so Nextcloud and the phone see them); the site's stay in the PC's private state.</summary>
+    /// <summary>
+    /// Every request has a copy in the workshop (one file each) so Nextcloud brings it to the phone. Those entered by hand live
+    /// there; the site's are only mirrored, their reference staying the PC's private state.
+    /// </summary>
     private string? ManualFolder => workspace is null ? null : Path.Combine(workspace, ".ms3dprint-manager", "demandes");
 
     private State Load()
@@ -418,9 +463,15 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         var own = state with { Items = state.Items.Where(x => !x.Value.Data.Manual).ToDictionary() };
         Write(StatePath, protect(JsonSerializer.SerializeToUtf8Bytes(own, Json)));
         if (ManualFolder is not { } folder) return;
-        foreach (var item in state.Items.Values.Where(x => x.Data.Manual))
+        // Copies of site requests erased since (the site deleted them) go too; requests entered by hand are never deleted here.
+        if (Directory.Exists(folder))
+            foreach (var path in Directory.EnumerateFiles(folder, "*.json"))
+                if (!Path.GetFileName(path).StartsWith("D-", StringComparison.Ordinal) && !state.Items.ContainsKey(Path.GetFileNameWithoutExtension(path)))
+                    File.Delete(path);
+        foreach (var item in state.Items.Values)
         {
-            _ = Folder(item.Data.Ref); // validates the reference before it becomes a file name
+            // The reference becomes a file name: a strange one from the site is not mirrored rather than blocking the save.
+            if (!Core.Workshop.Requests.ValidReference(item.Data.Ref)) { if (item.Data.Manual) throw new InvalidDataException("Référence invalide."); continue; }
             var path = Path.Combine(folder, item.Data.Ref + ".json");
             var bytes = JsonSerializer.SerializeToUtf8Bytes(item with { Pending = null, Conflict = null }, Json);
             // Unchanged requests are not rewritten, so Nextcloud only uploads what moved.

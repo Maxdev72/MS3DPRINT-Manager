@@ -51,6 +51,13 @@ public sealed partial class AutonomousWorkshopPage
         var projects = state.Projects.ToDictionary(project => project.Id, project => project.ProjectName);
         var rows = events.Select(EventRow)
             .Concat(next.Select(task => TaskRow(task, projects, today, Refresh, () => ShowTask(task), undo: true))).ToArray();
+        if (RequestsDue() is > 0 and var requests)
+        {
+            var inbox = ActionButton(requests == 1 ? "1 demande à traiter" : $"{requests} demandes à traiter", Glyph.Inbox, "WorkshopTodayRequests",
+                () => SelectSection("Demandes"));
+            inbox.HorizontalAlignment = HorizontalAlignment.Left;
+            _results.Children.Add(inbox);
+        }
         _results.Children.Add(UiKit.Overline("Prochaines actions"));
         if (rows.Length == 0) _results.Children.Add(AllDone());
         else _results.Children.Add(Group(null, rows));

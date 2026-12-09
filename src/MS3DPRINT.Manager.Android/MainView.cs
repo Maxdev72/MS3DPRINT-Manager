@@ -16,8 +16,8 @@ namespace MS3DPRINT.Manager.Companion;
 /// </summary>
 public sealed class MainView : UserControl
 {
-    private static readonly string[] Sections = ["Journée", "Projets", "Calendrier", "Clients", "Documents"];
-    private static readonly string[] Labels = ["Journée", "Projets", "Agenda", "Clients", "Documents"];
+    private static readonly string[] Sections = ["Journée", "Demandes", "Projets", "Calendrier", "Clients", "Documents"];
+    private static readonly string[] Labels = ["Journée", "Demandes", "Projets", "Agenda", "Clients", "Documents"];
     private readonly AppServices _app = AppServices.Current;
     private readonly AutonomousWorkshopPage _atelier;
     private readonly NextcloudConnectionPage _connection;
@@ -45,7 +45,7 @@ public sealed class MainView : UserControl
     {
         Background = Pal.Canvas;
         _atelier = new AutonomousWorkshopPage(() => _app.Workshop, OpenSettings, Confirm, WorkshopDocumentOpener.OpenAsync, WorkshopFilePicker.PickAsync,
-            address => OpenAsync(address, "Aucune application du téléphone ne peut ouvrir ce lien."), new PhoneAgenda());
+            address => OpenAsync(address, "Aucune application du téléphone ne peut ouvrir ce lien."), new PhoneAgenda(), () => _app.Requests);
         _connection = new NextcloudConnectionPage(() => _app.WorkshopConnection,
             () => _app.StorageProblem ?? _app.WorkshopConnectionProblem ?? _app.Workshop?.Problem,
             _app.ConnectWorkshopAsync, _app.DisconnectWorkshopAsync, () => Show(settings: false), Confirm, () => _app.Workshop?.PendingCount ?? 0,
@@ -80,7 +80,7 @@ public sealed class MainView : UserControl
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(20, 10, 8, 6), Children = { _back, titleBlock, actions } };
         Grid.SetColumn(titleBlock, 1); Grid.SetColumn(actions, 2);
 
-        string[] icons = [Glyph.Check, Glyph.Projects, Glyph.Calendar, Glyph.Users, Glyph.File];
+        string[] icons = [Glyph.Check, Glyph.Inbox, Glyph.Projects, Glyph.Calendar, Glyph.Users, Glyph.File];
         _nav.RowDefinitions = new RowDefinitions("Auto,Auto");
         var line = new Border { Height = 1, Background = Pal.Subtle };
         Grid.SetColumnSpan(line, Sections.Length);
@@ -260,6 +260,18 @@ public sealed class MainView : UserControl
     }
 
     public void Suspended() { }
+
+    /// <summary>Text shared from another app (WhatsApp, SMS, e-mail): it opens a new request, already filled in.</summary>
+    public void Shared(string text, string source)
+    {
+        if (_app.Requests is null) return;
+        _atelier.RequestLeave(() =>
+        {
+            Show(settings: false);
+            _atelier.SelectSection("Demandes");
+            _atelier.StartRequest(text, source);
+        });
+    }
 
     private void OpenSettings() => _atelier.RequestLeave(() => Show(settings: true));
 
