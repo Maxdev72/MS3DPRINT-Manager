@@ -826,10 +826,20 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             _ = SaveTaskAsync(task.Id, current => Completed(current, done), Again);
         };
         var parts = new List<Control>();
-        if (task.IsCompleted) parts.Add(UiKit.Pill("Terminée", Pal.SuccessSoft, Pal.Success));
+        // Where the task stands, at a glance: state, due day, priority.
+        var tags = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
+        var today = Today();
+        if (task.IsCompleted) tags.Children.Add(UiKit.Pill("Terminée", Pal.SuccessSoft, Pal.Success));
+        if (DueLabel(task.DueDate, today) is { } due)
+            tags.Children.Add(task.IsCompleted ? UiKit.Pill("Échéance " + due, Pal.Neutral, Pal.Muted)
+                : task.DueDate < today ? UiKit.Pill("En retard · " + due, Pal.DangerSoft, Pal.Danger)
+                : task.DueDate == today ? UiKit.Pill("Pour aujourd’hui", Pal.WarningSoft, Pal.Warning)
+                : UiKit.Pill("Échéance " + due, Pal.AccentSoft, Pal.Accent));
+        if (task.Priority != ProjectPriority.None)
+            tags.Children.Add(UiKit.Pill("Priorité " + WorkshopProjectEditor.PriorityLabel(task.Priority).ToLower(French), task.Priority == ProjectPriority.High ? Pal.DangerSoft : Pal.Neutral,
+                task.Priority == ProjectPriority.High ? Pal.Danger : Pal.Muted));
+        if (tags.Children.Count > 0) parts.Add(tags);
         if (_taskProblem is not null) parts.Add(UiKit.Banner(_taskProblem, BannerKind.Error));
-        if (DueLabel(task.DueDate, Today()) is { } due)
-            parts.Add(UiKit.Text("Échéance · " + due, 14, !task.IsCompleted && task.DueDate < Today() ? Pal.Danger : Pal.Muted));
         parts.Add(toggle);
         var actions = new List<Button> { ActionTile("Modifier", Glyph.Edit, "WorkshopEditTask", () => EditTask(task, null, Return)) };
         if (AgendaButton(task.Title, task.DueDate, ProjectName(task.ProjectId), Return, tile: true) is { } agenda) actions.Add(agenda);
@@ -871,7 +881,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         if (links.Count > 0 && back is not null) body.Children.Add(Group(null, links));
         body.Children.Add(Details(
             ("Échéance", again is null ? DateLabel(task.DueDate) : null),
-            ("Priorité", task.Priority == ProjectPriority.None ? null : WorkshopProjectEditor.PriorityLabel(task.Priority)),
+            ("Priorité", task.Priority == ProjectPriority.None || again is not null ? null : WorkshopProjectEditor.PriorityLabel(task.Priority)),
             ("Liste", task.List),
             ("Notes", task.Notes)));
         if (task.Steps is { Count: > 0 } readOnly && again is null)

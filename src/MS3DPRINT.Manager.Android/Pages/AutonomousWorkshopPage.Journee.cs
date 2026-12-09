@@ -52,7 +52,7 @@ public sealed partial class AutonomousWorkshopPage
         var rows = events.Select(EventRow)
             .Concat(next.Select(task => TaskRow(task, projects, today, Refresh, () => ShowTask(task), undo: true))).ToArray();
         _results.Children.Add(UiKit.Overline("Prochaines actions"));
-        if (rows.Length == 0) _results.Children.Add(UiKit.Muted("Rien à faire pour le moment."));
+        if (rows.Length == 0) _results.Children.Add(AllDone());
         else _results.Children.Add(Group(null, rows));
         var all = ActionButton(open.Length > next.Length ? $"Toutes les tâches · {open.Length}" : "Toutes les tâches", Glyph.Check, "WorkshopTodayAllTasks",
             () => SelectSection("Tâches"), quiet: true);
@@ -77,19 +77,31 @@ public sealed partial class AutonomousWorkshopPage
         SelectSection("Calendrier");
     }
 
+    /// <summary>No task waiting: a calm card instead of an empty list.</summary>
+    private static Control AllDone()
+    {
+        var mark = new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(22), Background = Pal.SuccessSoft, VerticalAlignment = VerticalAlignment.Center, Child = Glyph.Icon(Glyph.Check, 24, Pal.Success) };
+        ((Control)mark.Child).HorizontalAlignment = HorizontalAlignment.Center; ((Control)mark.Child).VerticalAlignment = VerticalAlignment.Center;
+        var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { UiKit.Text("Tout est à jour", 16, bold: true), UiKit.Muted("Aucune action en attente pour le moment.") } };
+        Grid.SetColumn(text, 1);
+        var card = UiKit.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, Children = { mark, text } });
+        Motion.Pop(mark);
+        return card;
+    }
+
     private static Button Tile(int value, string label, IBrush brush, string id, Action open)
     {
         var tile = WorkshopControls.Identify(new Button
         {
             Background = Pal.Surface, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18),
-            Padding = new Thickness(16, 14, 16, 16), Margin = new Thickness(5), HorizontalAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(16, 14, 16, 16), Margin = new Thickness(5), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Top,
             Content = new StackPanel
             {
                 Spacing = 6,
                 Children =
                 {
-                    UiKit.Display(value.ToString(French), 44, brush),
+                    UiKit.Display(value.ToString(French), 44, value == 0 ? Pal.Faint : brush), // nothing to see: the zero steps back
                     UiKit.Text(label, 14, Pal.Muted)
                 }
             }

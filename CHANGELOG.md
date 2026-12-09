@@ -2,8 +2,14 @@
 
 ## Prochaine version (non publiée)
 
+- Compagnon, saisie confortable : le clavier ne cache plus les champs ni « Enregistrer » (l’écran remonte au-dessus, la barre d’onglets se retire pendant la saisie) ; la flèche retour est dans l’en-tête.
+- Compagnon, mouvement : pages et sections qui arrivent en fondu, lignes en cascade, coche qui se remplit avec une petite vibration, onglet actif qui glisse, feuilles qui montent du bas. Rien ne bouge si Android a « Supprimer les animations ».
+- Compagnon, simplicité : tirer la liste vers le bas actualise l’atelier (le bouton actualiser disparaît, le point orange passe sur la roue) ; un seul + dans l’Agenda qui demande « Événement ou Tâche » ; lignes allégées (plus de « Dossier », nombre de projets en pastille, villes en casse normale).
+- Compagnon, formulaires : calendrier et horloge d’Android en français, raccourcis Aujourd’hui / Demain / Dans une semaine, croix pour retirer une échéance ; formulaires en cartes, notes sur plusieurs lignes, boutons Professionnel / Particulier, clavier e-mail et clavier téléphone.
+- Compagnon : la taille de texte d’Android agrandit toute l’application (jusqu’à 135 %).
+- Compagnon, finitions : chiffres à zéro estompés sur la Journée, carte « Tout est à jour » quand rien n’attend, fiche tâche avec pastilles d’état, d’échéance et de priorité.
 - Compagnon : la barre d’état d’Android prend la couleur de l’application en thème clair ; sur une fiche ou un formulaire, seul le grand titre de la page reste ; Réglages indique « Hors ligne » avec un point orange au lieu de « Connecté » quand Nextcloud ne répond pas.
-- Compagnon : synchronisation invisible. Plus de ligne « Synchronisé… / Hors ligne » en haut, plus de « Enregistré sur le téléphone » ni de « en attente d’envoi » : le travail part tout seul. Un petit point orange sur le bouton de synchronisation signale seulement du travail pas encore envoyé faute de réseau ; le détail reste dans Réglages → Atelier.
+- Compagnon : synchronisation invisible. Plus de ligne « Synchronisé… / Hors ligne » en haut, plus de « Enregistré sur le téléphone » ni de « en attente d’envoi » : le travail part tout seul. Un petit point orange sur la roue des réglages signale seulement du travail pas encore envoyé faute de réseau ; le détail reste dans Réglages → Atelier.
 - Compagnon : les champs de date et d’heure vides affichent « jour / mois / année » et « heure / minute » en français, et le menu du texte Copier / Couper / Coller.
 
 ## Version 1.8.1 — 9 décembre 2026
