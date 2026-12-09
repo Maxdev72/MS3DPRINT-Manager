@@ -17,10 +17,20 @@ public sealed class App : Application
         System.Globalization.CultureInfo.DefaultThreadCurrentCulture = french; System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = french;
         System.Globalization.CultureInfo.CurrentCulture = french; System.Globalization.CultureInfo.CurrentUICulture = french;
         Styles.Add(new FluentTheme());
+        // Fluent's built-in English words (empty date and time fields, text menu).
+        foreach (var (key, text) in French)
+            Resources[key] = text;
         Ui.Ui.DisplayFont = new Avalonia.Media.FontFamily("avares://MS3DPRINT.Manager.Android/Assets/Fonts#Bricolage Grotesque");
         ApplyAppearance(Services.Appearance.Read());
         ActualThemeVariantChanged += (_, _) => { if (_appearance.Theme == ThemePreference.Automatic) { Paint(); Rebuild(inSettings: false); } };
     }
+
+    private static readonly (string Key, string Text)[] French =
+    [
+        ("StringDatePickerDayText", "jour"), ("StringDatePickerMonthText", "mois"), ("StringDatePickerYearText", "année"),
+        ("StringTimePickerHourText", "heure"), ("StringTimePickerMinuteText", "minute"), ("StringTimePickerSecondText", "seconde"),
+        ("StringTextFlyoutCopyText", "Copier"), ("StringTextFlyoutCutText", "Couper"), ("StringTextFlyoutPasteText", "Coller"),
+    ];
 
     private ThemeAppearance _appearance = new();
     private readonly List<Style> _fieldStyles = [];

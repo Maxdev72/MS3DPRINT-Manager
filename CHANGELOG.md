@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+- Compagnon : les champs de date et d’heure vides affichent « jour / mois / année » et « heure / minute » en français, et le menu du texte Copier / Couper / Coller.
+
 ## Version 1.8.1 — 9 décembre 2026
 
 - Compagnon : nouveau look terminé. Projets filtrés par statut (En cours, Devis, Terminés) en cartes avec avancement et prochaine tâche à cocher ; clients avec initiales, type, ville et nombre de projets ; dossiers aux noms lisibles (« Photos et rendus ») avec icônes et taille des fichiers.
