@@ -119,14 +119,12 @@ public sealed class RemoteWorkspaceConnectionTests : IDisposable
         using (var offline = New())
         {
             Assert.Null(offline.Copy);
-            Assert.Equal("connexion requise", MS3DPRINT.Manager.Desktop.MainWindow.StartupLabel(offline));
         }
 
         _handler.Respond = new Handler().Respond;
         using (var again = New()) await again.LoginAsync(Server, "owner", "password", false);
         using var reopened = New();
         Assert.NotNull(reopened.Copy);
-        Assert.Equal("hors connexion · consultation seule", MS3DPRINT.Manager.Desktop.MainWindow.StartupLabel(reopened));
     }
 
     [Fact]
@@ -145,7 +143,6 @@ public sealed class RemoteWorkspaceConnectionTests : IDisposable
 
         Assert.Equal(id, connection.Workspace!.WorkspaceId);
         Assert.True(connection.Revision!.Verified);
-        Assert.Equal("connecté · données à jour", MS3DPRINT.Manager.Desktop.MainWindow.StartupLabel(connection));
     }
 
     [Fact]
@@ -162,7 +159,6 @@ public sealed class RemoteWorkspaceConnectionTests : IDisposable
 
         Assert.True(connection.CanWrite);
         Assert.Null(connection.Workspace);
-        Assert.Contains("atelier non identifié", MS3DPRINT.Manager.Desktop.MainWindow.StartupLabel(connection));
     }
 
     [Theory]

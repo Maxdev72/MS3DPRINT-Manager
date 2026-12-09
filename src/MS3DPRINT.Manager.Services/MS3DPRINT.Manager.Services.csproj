@@ -13,7 +13,6 @@
 
   <ItemGroup>
     <!-- These types were internal to the Desktop assembly before the move. -->
-    <InternalsVisibleTo Include="MS3DPRINT.Manager.Desktop" />
     <InternalsVisibleTo Include="MS3DPRINT.Manager.Core.Tests" />
     <InternalsVisibleTo Include="MS3DPRINT.Manager.Ui.Tests" />
   </ItemGroup>

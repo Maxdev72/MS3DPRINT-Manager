@@ -105,17 +105,6 @@ public sealed class ProductRendererTests : IDisposable
         Assert.Equal(@"C:\a b\model.stl", json.RootElement.GetProperty("model").GetString());
     }
 
-    [Theory]
-    [InlineData("PLA Silk Or", "silk")]
-    [InlineData("PLA Soie cuivre", "silk")]
-    [InlineData("PETG HF Bleu", "glossy")]
-    [InlineData("PLA Basic", "matte")]
-    [InlineData("PETG-CF Noir", "carbon")]
-    [InlineData("PA6 GF Gris", "glassfiber")]
-    [InlineData("PLA Chargé fibre de verre", "glassfiber")]
-    public void Finish_follows_the_filament_name(string text, string finish)
-        => Assert.Equal(finish, MainWindow.RenderFinish(text));
-
     [Fact]
     public void Preferences_keep_custom_colours_and_survive_a_damaged_file()
     {
@@ -173,19 +162,6 @@ public sealed class ProductRendererTests : IDisposable
         Assert.Equal(0, decodedPng.GetPixel(2, 2).Alpha); // PNG keeps the transparency
         using var sheet = RenderOutput.ContactSheet([(png, "Rouge mat"), (png, "Noir mat"), (png, "Blanc mat")], 200);
         Assert.Equal(2 * 224 + 24, sheet.Width);
-    }
-
-    [Fact]
-    public void Selection_glow_follows_the_contour_of_the_part_not_its_inner_edges()
-    {
-        System.Numerics.Vector3 V(float x, float y, float z) => new(x, y, z);
-        var cube = new MS3DPRINT.Manager.Desktop.Viewer.MeshModel(
-            [V(0, 0, 0), V(10, 0, 0), V(10, 10, 0), V(0, 10, 0), V(0, 0, 10), V(10, 0, 10), V(10, 10, 10), V(0, 10, 10)],
-            [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
-        var (triangles, edges) = MS3DPRINT.Manager.Desktop.Rendering.SelectionHighlight.Outline(cube, cube, new MS3DPRINT.Manager.Desktop.Viewer.ViewCamera(), 400, 400);
-
-        Assert.Equal(36, triangles.Length); // every face, wound the same way so they merge into one silhouette
-        Assert.Equal(6, edges.Length / 2);  // a cube seen from three-quarters: its six outer edges, none of the inner ones
     }
 
     [Fact]

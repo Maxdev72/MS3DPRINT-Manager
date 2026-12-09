@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 namespace MS3DPRINT.Manager.Windows.Blazor;
 
 /// <summary>
-/// shortcut: copy of Windows.App/OpenWithDialog.cs, which goes with the Avalonia app.
 /// The Windows "Open with" window (SHOpenWithDialog). Unlike starting the file with the <c>openas</c> verb, it also works for a file
 /// type that has no application yet: the user picks one, and may tick "always use this app".
 /// </summary>

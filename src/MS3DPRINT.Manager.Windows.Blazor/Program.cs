@@ -8,7 +8,7 @@ using MS3DPRINT.Manager.Ui.Platform;
 
 namespace MS3DPRINT.Manager.Windows.Blazor;
 
-/// <summary>Start-up of the Blazor version; mirrors MS3DPRINT.Manager.Windows.App/Program.cs step by step.</summary>
+/// <summary>Start-up of the Windows app (Blazor Hybrid).</summary>
 internal static class Program
 {
     /// <summary>The link once used by Windows notifications; a notification left in the Windows centre still opens Surveillance.</summary>

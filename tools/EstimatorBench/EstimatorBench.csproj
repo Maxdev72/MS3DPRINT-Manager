@@ -10,7 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MS3DPRINT.Estimator\MS3DPRINT.Estimator.csproj" />
     <ProjectReference Include="..\..\src\MS3DPRINT.Manager.Core\MS3DPRINT.Manager.Core.csproj" />
-    <ProjectReference Include="..\..\src\MS3DPRINT.Manager.Desktop\MS3DPRINT.Manager.Desktop.csproj" />
+    <ProjectReference Include="..\..\src\MS3DPRINT.Manager.Services\MS3DPRINT.Manager.Services.csproj" />
   </ItemGroup>
 
 </Project>
