@@ -5,8 +5,6 @@
 @using MS3DPRINT.Manager.Core.Tasks
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Tasks
-@inject ServerWorkspace Server
-@implements IDisposable
 @inject IJSRuntime JS
 @inject Dialogs Dialogs
 @inject Notifications Notifications
@@ -169,7 +167,6 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Server.DataChanged += OnServerData;
         filter = newProject = ProjectQuery;
         highlight = TaskQuery;
         await LoadAsync();
@@ -433,7 +430,5 @@
     };
 
     /// <summary>The sync with the online workshop brought or sent sheets: the list reloads.</summary>
-    private void OnServerData() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
 
-    public void Dispose() => Server.DataChanged -= OnServerData;
 }

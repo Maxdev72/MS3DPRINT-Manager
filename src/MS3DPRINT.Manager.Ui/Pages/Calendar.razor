@@ -12,7 +12,6 @@
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
 @inject Notifications Notifications
-@inject ServerWorkspace Server
 
 <div class="page">
     <header class="cal-head">
@@ -187,7 +186,6 @@
         month = new DateOnly(today.Year, today.Month, 1);
         selected = today;
         Google.Changed += OnGoogle;
-        Server.DataChanged += OnServerData;
         await LoadAsync();
         if (Google.IsConnected) _ = InvokeAsync(SyncQuietly);
     }
@@ -325,12 +323,10 @@
     }
 
     private void OnGoogle() => _ = InvokeAsync(StateHasChanged);
-    private void OnServerData() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
 
     public void Dispose()
     {
         Google.Changed -= OnGoogle;
-        Server.DataChanged -= OnServerData;
         connecting?.Cancel();
     }
 }

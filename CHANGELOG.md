@@ -5,7 +5,7 @@
 - PC plus rapide : Accueil, Projets et Clients se chargent 4 à 8 fois plus vite (contrôle de sécurité des dossiers fait une fois par chargement au lieu de remonter jusqu’à la racine du disque à chaque dossier) ; recherche globale 3 fois plus rapide sur un atelier de 60 000 fichiers.
 - PC plus léger : 80 Mo de symboles de débogage de SkiaSharp ne sont plus livrés ; page d’essai de la visionneuse 3D retirée.
 - PC : le logiciel n’écrit plus la copie de l’atelier destinée à l’ancien Compagnon ; il reprend toujours seul le travail fait sur le téléphone. Paramètres → Application mobile affiche la dernière reprise et un bouton « Reprendre maintenant ».
-- Ménage : anciennes applications Avalonia du PC (Desktop, Windows.App, Linux) et outils de l’ancien échange par copie retirés ; documents périmés rangés dans `docs/archives/`.
+- Ménage : mode serveur (atelier en ligne, déjà désactivé) et projet Server retirés ; anciennes applications Avalonia du PC (Desktop, Windows.App, Linux) et outils de l’ancien échange par copie retirés ; documents périmés rangés dans `docs/archives/`.
 
 ## Version 1.8.2 — 9 décembre 2026
 

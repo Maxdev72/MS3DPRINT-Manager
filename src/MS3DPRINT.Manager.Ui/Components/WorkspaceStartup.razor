@@ -1,7 +1,6 @@
 @using MS3DPRINT.Manager.Core.Storage
 @inject IDesktop Desktop
 @inject NavigationManager Nav
-@inject ServerWorkspace Server
 
 @*
     Start-up (WorkspaceSetupWindow, WorkspaceUnavailableWindow): the first launch asks where to keep clients and projects, offering
@@ -61,7 +60,7 @@ else if (unavailable)
                 new Choice("Dossier local", local, local), new Choice("Un autre dossier…", "Vous choisirez l’emplacement.", null)];
             setup = true;
         }
-        else unavailable = !Directory.Exists(root) && !Server.IsServer;
+        else unavailable = !Directory.Exists(root);
     }
 
     /// <summary>The folder becomes the workspace: created with the base folders, remembered, and every page reads it.</summary>

@@ -1,6 +1,5 @@
 using MS3DPRINT.Manager.Core.Clients;
 using MS3DPRINT.Manager.Core.Files;
-using MS3DPRINT.Manager.Core.Migration;
 using MS3DPRINT.Manager.Core.Mobile;
 using MS3DPRINT.Manager.Core.Projects;
 using MS3DPRINT.Manager.Core.Search;
@@ -91,42 +90,6 @@ public sealed class AccountingDataPreservedTests : IDisposable
         Assert.Single(files.ListTrash());
         files.Restore(trashed.Id);
 
-        // Migration inventory and audit: the exchange folder is outside the backup scope, so the export stops and leaves it in place.
-        var export = new WorkspaceMigrationService().Export(Root, Path.Combine(_base, "export"));
-        Assert.Contains(export.Issues, i => i.Code == "ExcludedEntry" && i.Path == MobileExchange.FolderName);
-
-        AssertUnchanged(before);
-    }
-
-    [Fact]
-    public void Moving_the_workshop_copies_former_accounting_files_unchanged()
-    {
-        var before = Seed(withExchange: false);
-        var archive = Path.Combine(_base, "source.zip");
-        var hash = new WorkspaceBackupService().Create(Root, archive, true).ArchiveSha256;
-
-        var report = new PortableWorkspaceMigrationService().Prepare(archive, Path.Combine(_base, "portable"), hash);
-
-        Assert.True(report.Succeeded, string.Join(" | ", report.Issues.Select(i => i.Code + " " + i.Path + " " + i.Message)));
-        AssertUnchanged(before);
-        AssertUnchanged(before, Path.Combine(_base, "portable", "workspace"));
-    }
-
-    [Fact]
-    public void An_unreadable_former_register_still_blocks_the_move_without_being_modified()
-    {
-        var before = Seed(withExchange: false);
-        var broken = ".ms3dprint-manager/revenues/2025.jsonl";
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Root, broken))!);
-        File.WriteAllText(Path.Combine(Root, broken), RevenueLine + "\n{ illisible\n");
-        before[broken] = File.ReadAllBytes(Path.Combine(Root, broken));
-        var archive = Path.Combine(_base, "source.zip");
-        var hash = new WorkspaceBackupService().Create(Root, archive, true).ArchiveSha256;
-
-        var report = new PortableWorkspaceMigrationService().Prepare(archive, Path.Combine(_base, "portable"), hash);
-
-        Assert.False(report.Succeeded);
-        Assert.Contains(report.Issues, i => i.Code == "PortablePreparationFailed" && i.Path == broken);
         AssertUnchanged(before);
     }
 

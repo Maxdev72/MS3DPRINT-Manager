@@ -16,14 +16,11 @@ public sealed class MobilePublisher(Notifications notifications, Func<string, Wo
 
     public DateTimeOffset PublishedAt { get; private set; } = DateTimeOffset.MinValue;
     public string? Error { get; private set; }
-    /// <summary>False while the application works on the online workshop: the phone reads the local one only.</summary>
-    public Func<bool> Enabled { get; set; } = () => true;
 
     public void Start() => _timer ??= new Timer(_ => Request(force: true), null, TimeSpan.FromSeconds(6), Interval);
 
     public void Request(bool force = false)
     {
-        if (!Enabled()) return;
         var root = new WorkspaceLocation().Resolve();
         _ = Task.Run(() => PublishAsync(root, force));
     }
@@ -37,7 +34,6 @@ public sealed class MobilePublisher(Notifications notifications, Func<string, Wo
 
     private void TakeIn(string root, bool force)
     {
-        if (!Enabled()) return;
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return;
         if (!force && DateTimeOffset.Now - PublishedAt < MinimumGap) return;
         if (Interlocked.Exchange(ref _publishing, 1) == 1) return;

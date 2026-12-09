@@ -8,7 +8,6 @@
 @using MS3DPRINT.Manager.Desktop.Tasks
 @using MS3DPRINT.Manager.Core.Files
 @using MS3DPRINT.Manager.Ui.Components.Projects
-@inject ServerWorkspace Server
 @inject FileOpener Opener
 @inject IDesktop Desktop
 @inject Notifications Notifications
@@ -180,13 +179,10 @@
     protected override async Task OnInitializedAsync()
     {
         root = new WorkspaceLocation().Resolve();
-        Server.DataChanged -= OnServerData;
-        Server.DataChanged += OnServerData;
         Monitor.Changed += OnMonitor;
         await LoadDashboard();
     }
 
-    private void OnServerData() => _ = InvokeAsync(async () => { await LoadDashboard(); StateHasChanged(); });
     private void OnMonitor(WatchedPrinter? printer) => _ = InvokeAsync(StateHasChanged);
 
     private async Task LoadDashboard()
@@ -269,7 +265,6 @@
     public void Dispose()
     {
         Opener.RecentChanged -= OnRecentChanged;
-        Server.DataChanged -= OnServerData;
         Monitor.Changed -= OnMonitor;
     }
 

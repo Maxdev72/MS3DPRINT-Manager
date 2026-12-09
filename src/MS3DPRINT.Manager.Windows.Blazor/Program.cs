@@ -66,14 +66,8 @@ internal static class Program
         });
         _ = monitor.RefreshAsync(new WorkspaceLocation().Resolve());
         app.Exit += (_, _) => monitor.Dispose();
-        // The online workshop: sessions protected by the Windows account, sheets and tasks aligned every 10 s.
-        ServerWorkspace.SessionStoreFactory = () => new Remote.WindowsRemoteSessionStore();
-        var server = services.GetRequiredService<ServerWorkspace>();
-        server.Start();
-        app.Exit += (_, _) => server.Dispose();
         // Takes in the work done on the phone (Compagnon) on the local workshop.
         var mobile = services.GetRequiredService<MobilePublisher>();
-        mobile.Enabled = () => !server.IsServer;
         mobile.Start();
         new Thread(() => { while (wake.WaitOne()) desktop.ShowPage("surveillance"); }) { IsBackground = true, Name = "Surveillance link" }.Start();
         app.Run(new MainWindow(services, showSurveillance ? "/surveillance" : "/"));

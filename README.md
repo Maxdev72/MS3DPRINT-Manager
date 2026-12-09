@@ -15,7 +15,6 @@ avec `MS3DPRINTManager-win-Setup.exe` et se met à jour seule, après accord, à
 | `src/MS3DPRINT.Manager.Services` | Services sans interface : lecture et écriture de l'atelier, imprimantes, rendu, Google Agenda, `ErrorLog` |
 | `src/MS3DPRINT.Manager.Core`, `src/MS3DPRINT.Estimator` | Règles métier et calcul des estimations |
 | `src/MS3DPRINT.Manager.Windows` | OCR, PDF, protection DPAPI |
-| `src/MS3DPRINT.Manager.Server` | Atelier distant (API) |
 | `src/MS3DPRINT.Manager.Android` | Compagnon Android (Avalonia), publié en APK signé avec chaque release |
 
 ## Prérequis
@@ -36,7 +35,7 @@ les réglages ni le journal réels. Les tests redirigent eux-mêmes le journal d
 
 ## Livraison
 
-Pousser un tag `vX.Y.Z` lance `.github/workflows/release-windows.yml` : les tests (Core, Ui, Server, Estimator)
+Pousser un tag `vX.Y.Z` lance `.github/workflows/release-windows.yml` : les tests (Core, Ui, Estimator)
 doivent réussir, puis l'installateur et les paquets de mise à jour sont publiés dans la release GitHub. Les
 applications installées proposent la nouvelle version. `scripts/publish-windows-installer.ps1 -Version X.Y.Z`
 produit les mêmes fichiers en local dans `outputs/velopack`. Incrémenter `<Version>` dans

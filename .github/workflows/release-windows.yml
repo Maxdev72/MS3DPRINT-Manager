@@ -27,7 +27,7 @@ jobs:
       # No release when a test fails: the installed apps would otherwise receive the regression as an update.
       - name: Tests
         run: |
-          foreach ($p in 'MS3DPRINT.Manager.Core.Tests', 'MS3DPRINT.Manager.Ui.Tests', 'MS3DPRINT.Manager.Server.Tests', 'MS3DPRINT.Estimator.Tests') {
+          foreach ($p in 'MS3DPRINT.Manager.Core.Tests', 'MS3DPRINT.Manager.Ui.Tests', 'MS3DPRINT.Estimator.Tests') {
             dotnet test "tests/$p" -c Release
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
