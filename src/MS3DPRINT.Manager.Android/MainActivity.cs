@@ -21,6 +21,7 @@ public class MainActivity : AvaloniaMainActivity
         // Android's « Supprimer les animations » sets the animator scale to 0: the app then stays still too.
         Ui.Motion.Enabled = Android.Provider.Settings.Global.GetFloat(ContentResolver, Android.Provider.Settings.Global.AnimatorDurationScale, 1f) > 0;
         Ui.Motion.Haptic = () => Window?.DecorView.PerformHapticFeedback(OperatingSystem.IsAndroidVersionAtLeast(30) ? FeedbackConstants.Confirm : FeedbackConstants.VirtualKey);
+        Services.NativeDialogs.Install();
         base.OnCreate(savedInstanceState);
         OnBackPressedDispatcher.AddCallback(this, new BackCallback(this));
     }

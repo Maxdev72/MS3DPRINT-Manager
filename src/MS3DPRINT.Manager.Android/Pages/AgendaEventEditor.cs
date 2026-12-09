@@ -36,6 +36,7 @@ public sealed class AgendaEventEditor : UserControl
     private readonly ScrollViewer _scroll;
     private readonly string _baseline;
     private bool _busy;
+    private Control _startTimeField = null!, _endTimeField = null!;
 
     public AgendaEventEditor(AgendaEvent? original, AgendaEvent draft, IReadOnlyList<AgendaCalendar> calendars, Func<AgendaEvent, Task> save,
         Func<Task>? delete, Action close, Action<string, string, Action> confirm)
@@ -64,14 +65,17 @@ public sealed class AgendaEventEditor : UserControl
         };
         _saveButton.Click += async (_, _) => await SaveAsync();
 
+        _startTimeField = UiKit.TimeField(_startTime);
+        _endTimeField = UiKit.TimeField(_endTime);
         var body = new StackPanel
         {
-            Spacing = 12, Margin = new Thickness(16, 12, 16, 24), Children =
+            Spacing = 16, Margin = new Thickness(16, 12, 16, 24), Children =
             {
                 UiKit.Title(original is null ? "Nouvel événement" : "Modifier l’événement"),
-                _error, UiKit.Field("Titre", _title), UiKit.Field("Agenda", _calendar), _allDay,
-                UiKit.Field("Début", _startDate), _startTime, UiKit.Field("Fin", _endDate), _endTime,
-                UiKit.Field("Lieu", _location), UiKit.Field("Notes", _notes)
+                _error, UiKit.FormCard(null, UiKit.Field("Titre", _title), UiKit.Field("Agenda", _calendar)),
+                UiKit.FormCard("Quand", _allDay, UiKit.DateField("Début", _startDate, optional: false), _startTimeField,
+                    UiKit.DateField("Fin", _endDate, optional: false, shortcuts: false), _endTimeField),
+                UiKit.FormCard("Détails", UiKit.Field("Lieu", _location), UiKit.Field("Notes", _notes))
             }
         };
         if (choices.Length == 0)
@@ -115,7 +119,7 @@ public sealed class AgendaEventEditor : UserControl
         else _close();
     }
 
-    private void ShowTimes() => _startTime.IsVisible = _endTime.IsVisible = _allDay.IsChecked != true;
+    private void ShowTimes() => _startTimeField.IsVisible = _endTimeField.IsVisible = _allDay.IsChecked != true;
 
     private string Fingerprint() => JsonSerializer.Serialize(new
     {

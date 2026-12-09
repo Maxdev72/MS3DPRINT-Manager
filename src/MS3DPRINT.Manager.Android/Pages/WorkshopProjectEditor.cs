@@ -42,21 +42,11 @@ internal sealed class WorkshopProjectEditor : WorkshopProfileEditor
         _client.SelectedItem = choices.FirstOrDefault(choice => choice.Id == clientId);
         _client.IsEnabled = original is null;
 
-        var clearDue = WorkshopControls.Identify(UiKit.Quiet("Retirer l’échéance"), "WorkshopProjectClearDueDate");
-        clearDue.IsEnabled = _due.SelectedDate is not null;
-        _due.SelectedDateChanged += (_, _) => clearDue.IsEnabled = _due.SelectedDate is not null;
-        clearDue.Click += (_, _) => confirm("Retirer l’échéance ?", "Le projet n’aura plus d’échéance après enregistrement.",
-            () => _due.SelectedDate = null);
-
         Build(original is null && proposal is null ? "Nouveau projet" : "Modifier le projet", "WorkshopSaveProject", back, saved, SaveAsync,
             [
-                UiKit.Field("Client", _client),
-                UiKit.Field("Titre", _title),
-                UiKit.Field("Statut", _status),
-                UiKit.Field("Priorité", _priority),
-                UiKit.Field("Échéance", _due), clearDue,
-                UiKit.Field("Description", _description),
-                UiKit.Field("Notes", _notes)
+                UiKit.FormCard(null, UiKit.Field("Client", _client), UiKit.Field("Titre", _title)),
+                UiKit.FormCard("Suivi", UiKit.Field("Statut", _status), UiKit.Field("Priorité", _priority), UiKit.DateField("Échéance", _due, optional: true)),
+                UiKit.FormCard("Détails", UiKit.Field("Description", _description), UiKit.Field("Notes", _notes))
             ],
             [_client, _title, _status, _priority, _due, _description, _notes]);
 

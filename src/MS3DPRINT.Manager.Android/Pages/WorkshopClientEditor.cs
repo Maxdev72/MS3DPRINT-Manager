@@ -69,6 +69,15 @@ internal sealed class WorkshopClientEditor : WorkshopProfileEditor
         }
 
         _kind.SelectionChanged += (_, _) => ChangeKind();
+        // Two big buttons instead of a list: the combo box stays as the value the form saves.
+        var kind = UiKit.Segmented(["Professionnel", "Particulier"], index => _kind.SelectedIndex = index, _kind.SelectedIndex);
+        kind.View.IsEnabled = original is null;
+        _kind.IsVisible = false;
+        foreach (var box in new[] { _firstName, _lastName, _contactFirst, _contactLast, _company })
+            Avalonia.Input.TextInput.TextInputOptions.SetContentType(box, Avalonia.Input.TextInput.TextInputContentType.Name);
+        Avalonia.Input.TextInput.TextInputOptions.SetContentType(_email, Avalonia.Input.TextInput.TextInputContentType.Email);
+        foreach (var box in new[] { _phone, _mobile })
+            Avalonia.Input.TextInput.TextInputOptions.SetContentType(box, Avalonia.Input.TextInput.TextInputContentType.Digits);
         _company.TextChanged += (_, _) => Suggest();
         _firstName.TextChanged += (_, _) => Suggest();
         _lastName.TextChanged += (_, _) => Suggest();
@@ -76,10 +85,10 @@ internal sealed class WorkshopClientEditor : WorkshopProfileEditor
 
         Build(original is null && proposal is null ? "Nouveau client" : "Modifier le client", "WorkshopSaveClient", back, saved, SaveAsync,
             [
-                UiKit.Field("Type de client", _kind), companyField, firstField, lastField,
-                UiKit.Field("Code client", _code), UiKit.Field("Adresse", _address), UiKit.Field("Notes", _notes),
-                UiKit.Section("Contact principal"), UiKit.Field("Prénom", _contactFirst), UiKit.Field("Nom", _contactLast),
-                UiKit.Field("Fonction", _role), UiKit.Field("E-mail", _email), UiKit.Field("Téléphone", _phone), UiKit.Field("Mobile", _mobile)
+                UiKit.FormCard(null, kind.View, _kind, companyField, firstField, lastField, UiKit.Field("Code client", _code)),
+                UiKit.FormCard("Contact principal", UiKit.Field("Prénom", _contactFirst), UiKit.Field("Nom", _contactLast), UiKit.Field("Fonction", _role),
+                    UiKit.Field("E-mail", _email), UiKit.Field("Téléphone", _phone), UiKit.Field("Mobile", _mobile)),
+                UiKit.FormCard("Adresse et notes", UiKit.Field("Adresse", _address), UiKit.Field("Notes", _notes))
             ],
             [_kind, _company, _firstName, _lastName, _code, _address, _notes, _contactFirst, _contactLast, _role, _email, _phone, _mobile]);
 
@@ -136,7 +145,7 @@ internal abstract class WorkshopProfileEditor : UserControl
         var error = new ContentControl();
         var body = new StackPanel
         {
-            Spacing = 12,
+            Spacing = 16,
             Margin = new Thickness(16, 12, 16, 24),
             Children = { UiKit.Title(title), error }
         };

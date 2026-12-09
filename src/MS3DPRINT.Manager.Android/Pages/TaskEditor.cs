@@ -64,23 +64,17 @@ public sealed class TaskEditor : UserControl
         _project.ItemsSource = choices;
         _project.SelectedItem = choices.First(p => p.Id == selectedProject);
 
-        var clearDate = Ui.Ui.Quiet("Retirer l’échéance"); clearDate.HorizontalAlignment = HorizontalAlignment.Left;
-        Identify(clearDate, "MobileTaskClearDueDate");
-        clearDate.Click += (_, _) =>
-        {
-            _due.SelectedDate = null;
-        };
         var add = Ui.Ui.Secondary("Ajouter la sous-tâche", Glyph.Plus);
         Identify(add, "MobileTaskAddStep");
         add.Click += (_, _) => AddStep();
         var body = new StackPanel
         {
-            Spacing = 12, Margin = new Thickness(16, 12, 16, 24), Children =
+            Spacing = 16, Margin = new Thickness(16, 12, 16, 24), Children =
             {
                 Ui.Ui.Title(original is null ? "Nouvelle tâche" : "Modifier la tâche"),
-                _error, Ui.Ui.Field("Titre", _title), Ui.Ui.Field("Notes", _notes), Ui.Ui.Field("Échéance", _due), clearDate,
-                Ui.Ui.Field("Priorité", _priority), Ui.Ui.Field("Projet", _project), _completed,
-                Ui.Ui.Section("Sous-tâches"), _stepList, _stepTitle, add
+                _error, Ui.Ui.FormCard(null, Ui.Ui.Field("Titre", _title), Ui.Ui.Field("Notes", _notes)),
+                Ui.Ui.FormCard("Planification", Ui.Ui.DateField("Échéance", _due, optional: true), Ui.Ui.Field("Priorité", _priority), Ui.Ui.Field("Projet", _project), _completed),
+                Ui.Ui.FormCard("Sous-tâches", _stepList, _stepTitle, add)
             }
         };
         if (proposal is not null && original is not null)

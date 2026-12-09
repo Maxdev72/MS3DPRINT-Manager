@@ -171,8 +171,107 @@ public static class Ui
             templated.CornerRadius = new CornerRadius(12); templated.FontSize = 16; templated.Foreground = Pal.Text; control.MinHeight = 48;
             templated.Padding = new Thickness(14, 12);
         }
+        // Notes and addresses: a real writing area, lines wrap and the box grows.
+        if (control is TextBox { AcceptsReturn: true } area)
+        {
+            area.TextWrapping = TextWrapping.Wrap; area.MinHeight = 104; area.MaxHeight = 260;
+            area.VerticalContentAlignment = VerticalAlignment.Top;
+        }
         return control;
     }
+
+    /// <summary>A group of form fields in a card, under a small heading.</summary>
+    public static StackPanel FormCard(string? heading, params Control[] fields)
+    {
+        var stack = new StackPanel { Spacing = 8 };
+        if (heading is not null) stack.Children.Add(Overline(heading));
+        var inner = new StackPanel { Spacing = 16 };
+        foreach (var field in fields) inner.Children.Add(field);
+        stack.Children.Add(Card(inner));
+        return stack;
+    }
+
+    private static readonly System.Globalization.CultureInfo French = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+
+    /// <summary>
+    /// A date as a phone shows it: one tap opens Android's calendar, chips set the usual days at once.
+    /// The <paramref name="picker"/> keeps the value; it shows itself only where no native calendar exists (tests).
+    /// </summary>
+    public static Control DateField(string label, DatePicker picker, bool optional, bool shortcuts = true)
+    {
+        var stack = new StackPanel { Spacing = 8 };
+        var field = Field(label, picker);
+        stack.Children.Add(field);
+        if (NativePickers.Date is { } pick)
+        {
+            var text = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            var icon = Glyph.Icon(Glyph.Calendar, 20, Pal.Muted); icon.VerticalAlignment = VerticalAlignment.Center;
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { text, icon } };
+            Grid.SetColumn(icon, 1);
+            var open = Input(new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center });
+            Avalonia.Automation.AutomationProperties.SetName(open, label);
+            // An optional date is cleared by the cross at the end of the field.
+            var clear = new Button { Content = Glyph.Icon(Glyph.Close, 18, Pal.Muted), Background = Brushes.Transparent, MinWidth = 48, MinHeight = 48, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 40, 0), IsVisible = false };
+            Avalonia.Automation.AutomationProperties.SetName(clear, "Retirer : " + label);
+            clear.Click += (_, _) => picker.SelectedDate = null;
+            void Show()
+            {
+                text.Text = picker.SelectedDate is { } date ? Capital(date.ToString("dddd d MMMM yyyy", French)) : optional ? "Aucune date" : "Choisir une date";
+                text.Foreground = picker.SelectedDate is null ? Pal.Faint : Pal.Text;
+                clear.IsVisible = optional && picker.SelectedDate is not null;
+            }
+            open.Click += async (_, _) =>
+            {
+                if (await pick(picker.SelectedDate?.Date ?? DateTime.Today) is { } chosen) picker.SelectedDate = new DateTimeOffset(chosen.Date);
+            };
+            picker.SelectedDateChanged += (_, _) => Show();
+            Show();
+            picker.IsVisible = false;
+            field.Children.Insert(2, new Panel { Children = { open, clear } });
+        }
+        if (!shortcuts) return stack;
+        var chips = new WrapPanel { Orientation = Orientation.Horizontal };
+        void Chip(string text, DateTime? day)
+        {
+            var chip = new Button
+            {
+                Content = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Pal.Muted },
+                Background = Pal.Neutral, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 7), MinHeight = 40, Margin = new Thickness(0, 0, 8, 8)
+            };
+            Avalonia.Automation.AutomationProperties.SetName(chip, label + " : " + text);
+            chip.Click += (_, _) => picker.SelectedDate = day is { } value ? new DateTimeOffset(value) : null;
+            chips.Children.Add(chip);
+        }
+        Chip("Aujourd’hui", DateTime.Today);
+        Chip("Demain", DateTime.Today.AddDays(1));
+        Chip("Dans une semaine", DateTime.Today.AddDays(7));
+        if (optional && NativePickers.Date is null) Chip("Aucune", null);
+        stack.Children.Add(chips);
+        return stack;
+    }
+
+    /// <summary>An hour as a phone shows it: one tap opens Android's clock.</summary>
+    public static Control TimeField(TimePicker picker)
+    {
+        if (NativePickers.Time is not { } pick) return picker;
+        var text = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
+        var icon = Glyph.Icon(Glyph.Clock, 20, Pal.Muted); icon.VerticalAlignment = VerticalAlignment.Center;
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { text, icon } };
+        Grid.SetColumn(icon, 1);
+        var open = Input(new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center });
+        Avalonia.Automation.AutomationProperties.SetName(open, Avalonia.Automation.AutomationProperties.GetName(picker));
+        void Show() => text.Text = picker.SelectedTime is { } time ? time.ToString(@"hh\:mm") : "Choisir l’heure";
+        open.Click += async (_, _) =>
+        {
+            if (await pick(picker.SelectedTime ?? TimeSpan.FromHours(9)) is { } chosen) picker.SelectedTime = chosen;
+        };
+        picker.SelectedTimeChanged += (_, _) => Show();
+        Show();
+        picker.IsVisible = false;
+        return new Panel { Children = { picker, open } };
+    }
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpper(text[0], French) + text[1..];
 
     public static Button Primary(string text, string? icon = null) => Make(text, icon, Pal.Accent, Pal.OnAccent, null);
     public static Button Secondary(string text, string? icon = null) => Make(text, icon, Pal.Neutral, Pal.Text, null);
@@ -279,6 +378,13 @@ public static class Ui
 }
 
 public enum BannerKind { Info, Success, Warning, Error }
+
+/// <summary>Android's own calendar and clock dialogs, wired by the app; null keeps Avalonia's pickers (tests).</summary>
+public static class NativePickers
+{
+    public static Func<DateTime, Task<DateTime?>>? Date { get; set; }
+    public static Func<TimeSpan, Task<TimeSpan?>>? Time { get; set; }
+}
 
 /// <summary>
 /// Short, quiet motion: a page settles in, a tick pops, a sheet rises. Off unless the app turns it on
