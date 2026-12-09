@@ -2,6 +2,9 @@
 
 ## Prochaine version (non publiée)
 
+- PC : le logiciel n’écrit plus la copie de l’atelier destinée à l’ancien Compagnon ; il reprend toujours seul le travail fait sur le téléphone. Paramètres → Application mobile affiche la dernière reprise et un bouton « Reprendre maintenant ».
+- Ménage : anciennes applications Avalonia du PC (Desktop, Windows.App, Linux) et outils de l’ancien échange par copie retirés ; documents périmés rangés dans `docs/archives/`.
+
 ## Version 1.8.2 — 9 décembre 2026
 
 - Compagnon, saisie confortable : le clavier ne cache plus les champs ni « Enregistrer » (l’écran remonte au-dessus, la barre d’onglets se retire pendant la saisie) ; la flèche retour est dans l’en-tête.

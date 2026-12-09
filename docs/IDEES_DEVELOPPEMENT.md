@@ -55,7 +55,3 @@ Retrouver simplement ses données sur PC et sur mobile, avec une copie locale su
   - Les demandes hors site sont rangées dans le dossier de l'atelier (Nextcloud), visibles sur PC et téléphone ; celles du site restent synchronisées avec le site.
   - L'onglet Demandes du téléphone fait partie de cette refonte.
 - Existant : les demandes viennent du formulaire de ms3dprint.fr (API du site, jeton) ; le PC lit déjà la boîte mail pour rattacher les réponses ; il n'existe pas de demande saisie à la main.
-
-## Bloquant en cours
-
-- La publication Windows échoue à l'étape des tests sur GitHub depuis la 1.5.20 (tags `v1.5.20` et `v1.5.21`, rien n'a été publié). Les tests passent en local ; le journal GitHub demande un compte connecté pour être lu.

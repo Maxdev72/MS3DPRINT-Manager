@@ -2,7 +2,7 @@
 
 Lire d’abord `AGENTS.md`, puis `docs/REPRISE_CLAUDE.md` : ce sont les contraintes du projet et le point de reprise de l’atelier mobile autonome.
 
-Le PC livré est Blazor Hybrid (`src/MS3DPRINT.Manager.Windows.Blazor` + `src/MS3DPRINT.Manager.Ui`). L’APK est Avalonia Android (`src/MS3DPRINT.Manager.Android`). Les anciens projets Desktop/Windows.App/Linux ne sont plus les applications livrées ; ils servent encore à certains tests.
+Le PC livré est Blazor Hybrid (`src/MS3DPRINT.Manager.Windows.Blazor` + `src/MS3DPRINT.Manager.Ui`). L’APK est Avalonia Android (`src/MS3DPRINT.Manager.Android`). Les anciens projets Desktop/Windows.App/Linux ont été retirés le 9 décembre 2026.
 
 Préserver les données de l’atelier, les intentions hors ligne et les propositions en conflit. Utiliser des ateliers temporaires et l’émulateur isolé pour les tests. Ne pas demander ni enregistrer les mots de passe Nextcloud dans le dépôt ou le chat.
 

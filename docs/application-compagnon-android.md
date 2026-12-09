@@ -95,15 +95,13 @@ Fichier produit : `src/MS3DPRINT.Manager.Android/bin/Release/net10.0-android/fr.
 
 ## Test sur émulateur
 Image Android 16 (x86_64, Google APIs) créée avec `avdmanager` sous le nom `compagnon_test`.
-Le test automatisé utilise la résolution de référence 1080 × 2400 ; les vues ont aussi été inspectées sur un écran 720 × 1280, avec un envoi d’achat vérifié manuellement.
+Résolution de référence 1080 × 2400, série `emulator-5580`.
 
 ```bash
-python tools/android/smoke.py
+ANDROID_SERIAL=emulator-5580 python tools/android/autonomous_smoke.py
 ```
 
-Le script installe l’application à neuf, choisit le dossier d’échange avec le sélecteur Android, vérifie la lecture de l’état du PC (`tools/android/etat-pc-exemple.json`, données fictives), les tâches, le calendrier, les demandes et les clients, note un achat et contrôle le fichier déposé : 16 vérifications. Il vérifie aussi le bouton retour. Il refuse un téléphone réel, car il réinitialise son atelier fictif ; utiliser un émulateur isolé avec `ANDROID_SERIAL`. Limites de `adb` : le texte saisi doit être sans accent.
-
-Autres parcours vérifiés à la main sur l’émulateur : appareil photo, envoi avec photo, facture PDF réelle lue et préremplie (par la galerie et par « Partager », y compris application fermée), dossier devenu inaccessible puis retrouvé, saisie et photo récupérées après un arrêt forcé, validations, suppression avec confirmation.
+`autonomous_smoke.py` (avec `smoke.py` comme boîte à outils) installe l’application à neuf, vérifie l’écran de connexion, refuse une adresse HTTP sans contacter le réseau et contrôle le bouton retour. Identifiants fictifs uniquement. Il refuse un téléphone réel. Limites de `adb` : le texte saisi doit être sans accent. Les écrans de l’atelier (Journée, Projets, Clients, Agenda, formulaires) se vérifient à la main sur l’émulateur.
 
 ## Pièges rencontrés
 - `AndroidLinkMode=None` fait avorter le moteur Mono au démarrage (« class-init … instance_size ») : ne pas le remettre.
@@ -116,4 +114,3 @@ Autres parcours vérifiés à la main sur l’émulateur : appareil photo, envoi
 ## Limites connues
 - La version 1.5 est vérifiée sur émulateur x86_64 ; l’essai sur téléphone arm64 et le compte Nextcloud réel reste à effectuer.
 - Les saisies de type « devis » et la modification d’une ligne déjà envoyée se font sur le PC.
-- Dans le mode historique par dossier d’échange, les projets et clients restent une copie publiée par le PC. La connexion directe de la version 1.5 donne accès aux fiches et au journal de travail sans PC ouvert.

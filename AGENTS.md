@@ -57,6 +57,6 @@ L’application livrée est en Blazor Hybrid (`src/MS3DPRINT.Manager.Windows.Bla
 - Le code sans interface va dans `src/MS3DPRINT.Manager.Services` ou `src/MS3DPRINT.Manager.Core`.
 - Tout ce qui est propre à Windows passe par `IDesktop` (implémenté par `WpfDesktop`) : `Ui` ne dépend jamais de WPF.
 - Tests des pages et composants : bUnit dans `tests/MS3DPRINT.Manager.Ui.Tests`.
-- `src/MS3DPRINT.Manager.Desktop`, `Windows.App` et `Linux` (Avalonia) ne sont plus livrés : ne pas y ajouter de fonction.
+- Les anciens projets Avalonia du PC (`Desktop`, `Windows.App`, `Linux`) ont été retirés le 9 décembre 2026. Des types de `Services` gardent l’espace de noms `MS3DPRINT.Manager.Desktop.*` hérité du déplacement ; l’exécutable s’appelle toujours `MS3DPRINT.Manager.Windows.App.exe` (Velopack).
 - Une instance d’essai utilise `MS3DPRINT_WORKSPACE`, `MS3DPRINT_WINDOW_FILE` et `MS3DPRINT_ERROR_LOG`
   pour ne toucher ni l’atelier, ni les réglages, ni le journal d’erreurs réels.

@@ -1,11 +1,10 @@
 # MS3DPRINT Manager
 
 MS3DPRINT Manager est l'application Windows qui organise l'atelier MS3DPRINT : projets, clients,
-estimations, recettes, achats, imprimantes et leur surveillance. Elle est développée avec .NET 10 en
+estimations, demandes, imprimantes et leur surveillance. Le Compagnon Android (`src/MS3DPRINT.Manager.Android`)
+emporte projets, clients, tâches et agenda sur le téléphone, directement avec Nextcloud. Elle est développée avec .NET 10 en
 **Blazor Hybrid** : les pages (HTML/CSS, Razor) tournent dans une fenêtre WPF via WebView2. Elle s'installe
 avec `MS3DPRINTManager-win-Setup.exe` et se met à jour seule, après accord, à chaque nouvelle version.
-
-**Pointage bancaire manuel.** Dans **Achats → Registre** ou **Recettes**, cochez **Pointé** après vérification sur votre relevé. Les cases à gauche servent à sélectionner des lignes pour **Pointer la sélection** ou **Dépointer la sélection**. La case d'en-tête sélectionne toutes les lignes du filtre, y compris sur les autres pages. Les filtres **Tous / À pointer / Pointés** et les totaux facilitent le contrôle. Dépointer demande confirmation et conserve la ligne. Corriger une écriture remet son pointage à vérifier; les lignes annulées sont exclues. Le pointage est conservé dans l'atelier, sans importer ni connecter un compte bancaire; il ne modifie pas les montants des registres ni des exports.
 
 ## Organisation du code
 
@@ -17,7 +16,7 @@ avec `MS3DPRINTManager-win-Setup.exe` et se met à jour seule, après accord, à
 | `src/MS3DPRINT.Manager.Core`, `src/MS3DPRINT.Estimator` | Règles métier et calcul des estimations |
 | `src/MS3DPRINT.Manager.Windows` | OCR, PDF, protection DPAPI |
 | `src/MS3DPRINT.Manager.Server` | Atelier distant (API) |
-| `src/MS3DPRINT.Manager.Desktop`, `Windows.App`, `Linux` | Ancienne interface Avalonia, **plus livrée**, conservée en attendant sa suppression |
+| `src/MS3DPRINT.Manager.Android` | Compagnon Android (Avalonia), publié en APK signé avec chaque release |
 
 ## Prérequis
 
@@ -56,8 +55,6 @@ En haut à droite, deux messages au maximum s’affichent, le plus récent en pr
 
 **Tarifs par quantité.** Dans l’estimateur, cliquez sur **Tarifs par quantité** à côté des ajustements du prix. Les paliers 1/5/10/20/50 pièces ont par défaut les remises 0/5/10/13/25 %. Modifiez les pourcentages pour voir les prix unitaires, totaux et marges estimées, puis **Conserver les remises** pour les retenir dans le devis et son brouillon. Enregistrez le devis pour les retrouver dans son historique. La grille part du prix commercial avant remise par pièce, ou du prix conseillé recalculé pour une pièce ; elle ne cumule pas la remise du devis. **Copier la grille** fournit les tarifs à communiquer au client. Les lots utilisent des projections de coûts : confirmez poids/durée dans le slicer ou prix du fournisseur avant de vous engager. Le prix et la quantité du devis restent ceux que vous avez saisis. Les anciens devis restent inchangés ; la fonction nécessite le moteur V2 et concerne les pièces imprimées.
 
-**Charges et financements.** Dans **Achats → Échéancier**, ajoutez un financement ou une charge récurrente. Pour un prêt, saisissez les montants connus (dont une dernière mensualité différente), ou choisissez **Tableau bancaire** pour importer un CSV UTF-8 ou coller une sélection Excel tabulée. Colonnes obligatoires : Date et Montant/Mensualité ; facultatives : Capital, Intérêts, Assurance, Capital restant dû. Dates JJ/MM/AAAA ou AAAA-MM-JJ, montants au centime, échéances classées par date. Vérifiez l’aperçu avant d’enregistrer. Les PDF/images ne sont pas lus automatiquement. Dépliez les échéances puis confirmez chaque paiement à sa date réelle ; une date dépassée reste à payer. Les charges sans fin affichent une prévision sur une période visible. Le registre reste indépendant. Modifier conserve les confirmations ; annulez explicitement une confirmation avant de changer son échéance. Archiver conserve la fiche et ses paiements, consultables et restaurables dans Archives.
-
 **Reclasser les tâches.** Dans Suivi, glissez la poignée à gauche d’une tâche vers le trait cyan avant ou après une autre tâche du même projet. L’ordre est enregistré automatiquement ; Échap annule. La poignée accepte aussi Alt + Haut/Bas, et le menu conserve Monter/Descendre.
 
 **Suivi des projets.** Dans Projets, choisissez **Suivi**, puis dépliez un projet. Ajoutez une tâche dans le champ prévu (Entrée ou Ajouter), cochez-la quand elle est terminée et cliquez sur son texte pour modifier ses notes. Le menu « ⋯ » permet de monter, descendre ou retirer une tâche après confirmation. La première tâche restante devient la prochaine action. La recherche porte aussi sur les tâches et les notes ; les filtres et le tri par priorité restent disponibles. Les tâches sont sauvegardées dans la fiche du projet. Les brouillons d’ajout non validés sont conservés seulement pendant la session ; validez-les avant de fermer le logiciel.
@@ -65,8 +62,6 @@ En haut à droite, deux messages au maximum s’affichent, le plus récent en pr
 **Prochaines actions sur l’accueil.** « À reprendre » affiche la prochaine tâche et le nombre de tâches terminées des projets de sa sélection. Cliquez sur un projet avec des tâches pour ouvrir directement son suivi. Revenir sur l’accueil actualise les informations. Les échéances et priorités existantes restent visibles ; terminer toutes les tâches ne clôture pas le projet.
 
 **Calendrier des projets.** Dans Projets → Calendrier, consultez le mois et cliquez sur un jour pour retrouver ses échéances. « À venir » présente les dates dans l’ordre, y compris celles en retard. Dans « À planifier », choisissez un projet sans date puis Planifier ; la date sélectionnée est la même que dans la fiche et sur l’accueil. Modifier l’échéance ouvre également le sélecteur de date ; retirer une date demande confirmation. Les filtres restent accessibles par le bouton Filtres. Google Agenda n’est pas encore connecté.
-
-**Factures et encaissements.** Dans **Recettes → Factures**, consultez les PDF et leur solde avec les filtres À encaisser, Partielles, Soldées et Toutes. Une facture sans paiement ne crée aucune recette. Cliquez sur **Enregistrer un paiement** quand le règlement arrive, indiquez sa date réelle et le montant reçu, même partiel. Le suivi tient compte des recettes existantes de toutes les années, de leurs corrections et annulations. **Importer plusieurs encaissements** permet toujours la saisie groupée des factures effectivement réglées.
 
 **Navigation.** Le menu de gauche donne accès à l’Accueil, aux Projets, Clients, Collections, Filaments,
 Estimations, Imprimantes, à la Corbeille, aux Modèles 3D (recherche) et aux Paramètres. `Ctrl+1` à `Ctrl+9`, puis `Ctrl+0`, changent de page, `Ctrl+N`
