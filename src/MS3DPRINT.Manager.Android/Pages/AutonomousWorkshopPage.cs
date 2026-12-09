@@ -112,6 +112,9 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     public bool CanGoBack => _back is not null || _section == 3 && _documentPath.Length > 0;
     public string SelectedSection => Sections[_section];
     public event Action? SectionChanged;
+    /// <summary>A detail page or form opened or closed: it carries its own big title.</summary>
+    public event Action? PageChanged;
+    public bool ShowsPage => _back is not null;
 
     public void GoBack() => RequestBack();
 
@@ -178,6 +181,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         _fileMessage = null;
         _content.Content = _browseHost;
         _browse.ScrollToHome();
+        PageChanged?.Invoke();
         if (loadDocuments) Refresh();
     }
 
@@ -189,6 +193,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         _detailsProject = null;
         HideUndo();
         _content.Content = page;
+        PageChanged?.Invoke();
     }
 
     private void ConfirmLeaveEditor(Action navigate)

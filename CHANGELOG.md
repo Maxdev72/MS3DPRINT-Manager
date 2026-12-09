@@ -2,6 +2,7 @@
 
 ## Prochaine version (non publiée)
 
+- Compagnon : la barre d’état d’Android prend la couleur de l’application en thème clair ; sur une fiche ou un formulaire, seul le grand titre de la page reste ; Réglages indique « Hors ligne » avec un point orange au lieu de « Connecté » quand Nextcloud ne répond pas.
 - Compagnon : synchronisation invisible. Plus de ligne « Synchronisé… / Hors ligne » en haut, plus de « Enregistré sur le téléphone » ni de « en attente d’envoi » : le travail part tout seul. Un petit point orange sur le bouton de synchronisation signale seulement du travail pas encore envoyé faute de réseau ; le détail reste dans Réglages → Atelier.
 - Compagnon : les champs de date et d’heure vides affichent « jour / mois / année » et « heure / minute » en français, et le menu du texte Copier / Couper / Coller.
 

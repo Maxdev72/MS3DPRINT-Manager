@@ -408,11 +408,13 @@ public sealed class NextcloudConnectionPage : UserControl
         }
         var (server, folder) = Describe(current);
         var facts = new StackPanel { Spacing = 6 };
-        var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = Pal.Success, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        facts.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { dot, Ui.Ui.Text("Connecté à " + server, 16, bold: true) } });
+        // Out of reach: the banner above explains, the card says it in the same words.
+        var offline = _problem() is not null;
+        var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = offline ? Pal.Warning : Pal.Success, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        facts.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { dot, Ui.Ui.Text((offline ? "Hors ligne · " : "Connecté à ") + server, 16, bold: true) } });
         facts.Children.Add(Ui.Ui.Muted("Compte : " + current.Username));
         facts.Children.Add(Ui.Ui.Muted("Dossier de l’atelier : " + folder));
-        if (_describe() is { Length: > 0 } state) facts.Children.Add(Ui.Ui.Muted(state));
+        if (!offline && _describe() is { Length: > 0 } state) facts.Children.Add(Ui.Ui.Muted(state));
         if (_legacyUnsent() is var legacy and > 0)
             facts.Children.Add(Ui.Ui.Muted($"{legacy} ancienne(s) saisie(s) de l’ancien mode d’échange restent stockées sur ce téléphone, sans être envoyées.", 13));
         _summary.Children.Add(Ui.Ui.Overline("Atelier"));

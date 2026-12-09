@@ -51,6 +51,7 @@ public sealed class MainView : UserControl
             version: () => "Version " + AppUpdater.InstalledName, trials: (() => AppUpdater.Trials, on => { AppUpdater.Trials = on; _update.IsVisible = false; _ = CheckUpdateAsync(); }), report: LastError.Record, lastError: LastError.Read, network: AndroidNetwork.Handler,
             appearance: (Appearance.Read, look => { Appearance.Write(look); (Avalonia.Application.Current as App)?.ApplyAppearance(look); }));
         _atelier.SectionChanged += PaintNavigation;
+        _atelier.PageChanged += UpdateChrome;
         AttachedToVisualTree += (_, _) => PaintSystemBar();
         _app.Changed += OnAppChanged;
 
@@ -109,7 +110,10 @@ public sealed class MainView : UserControl
     /// <summary>The Android status and navigation bars take the page's ground, so the app reads edge to edge in both themes.</summary>
     private void PaintSystemBar()
     {
-        if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets) insets.SystemBarColor = Pal.Canvas.Color;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        // Android 15+ draws the app behind the bars: the strip under them is the window's own ground.
+        top.Background = Pal.Canvas;
+        if (top.InsetsManager is { } insets) insets.SystemBarColor = Pal.Canvas.Color;
     }
 
     private static Button IconButton(string glyph, string name)
@@ -257,6 +261,8 @@ public sealed class MainView : UserControl
 
     private void UpdateChrome()
     {
+        // A detail page or form shows its own big title; the frame keeps only its buttons.
+        _title.IsVisible = _settings || !_atelier.ShowsPage;
         _title.Text = _settings ? "Réglages" : _atelier.SelectedSection switch { "Journée" => "Bonjour", "Calendrier" => "Agenda", var name => name };
         var workshop = _app.Workshop;
         _subLine.IsVisible = _app.StorageProblem is not null;
