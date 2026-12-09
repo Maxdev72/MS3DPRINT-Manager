@@ -46,4 +46,9 @@
     <None Update="Assets/app-icon.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The SkiaSharp native package ships its debug symbols (≈ 80 MB): useless to the installed app. -->
+  <Target Name="DropNativeSymbols" AfterTargets="Publish">
+    <Delete Files="$(PublishDir)libSkiaSharp.pdb" />
+  </Target>
+
 </Project>

@@ -39,7 +39,6 @@ public static class Navigation
     private static readonly IReadOnlyList<Entry> Other =
     [
         new("Visionneuse 3D", "visionneuse", "cube"),
-        new("Visionneuse 3D", "essai-3d", "cube"),
         new("Dossiers", "dossiers", "folder"),
     ];
 

@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using MS3DPRINT.Manager.Core.Clients;
 using MS3DPRINT.Manager.Core.Projects;
 
@@ -63,43 +64,23 @@ public sealed class GlobalSearchService
         }
 
         if (!Directory.Exists(root)) return new GlobalSearchResponse(results, false);
-        var pending = new Stack<string>();
-        pending.Push(root);
-        while (pending.Count > 0)
+        // One native directory walk: names are filtered before any string is built, hidden folders, links and the metadata are skipped.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), options)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var directory = pending.Pop();
-            string[] files;
-            string[] subdirectories;
-            try
-            {
-                files = Directory.GetFiles(directory);
-                subdirectories = Directory.GetDirectories(directory);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var file in files)
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && entry.FileName.Contains(term, StringComparison.CurrentCultureIgnoreCase),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var name = Path.GetFileName(file);
-                if (!Matches(name, term)) continue;
-                if (!Add(new GlobalSearchResult(GlobalSearchResultKind.File, name, Path.GetRelativePath(root, file), file)))
-                    return new GlobalSearchResponse(results, true);
+                return (entry.Attributes & (FileAttributes.Hidden | FileAttributes.ReparsePoint)) == 0
+                    && !entry.FileName.Equals(".ms3dprint-manager", StringComparison.OrdinalIgnoreCase);
             }
-
-            foreach (var subdirectory in subdirectories)
-            {
-                if (Path.GetFileName(subdirectory).Equals(".ms3dprint-manager", StringComparison.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    if ((File.GetAttributes(subdirectory) & (FileAttributes.Hidden | FileAttributes.ReparsePoint)) == 0)
-                        pending.Push(subdirectory);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
-            }
+        };
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Add(new GlobalSearchResult(GlobalSearchResultKind.File, Path.GetFileName(file), Path.GetRelativePath(root, file), file)))
+                return new GlobalSearchResponse(results, true);
         }
 
         return new GlobalSearchResponse(results, false);
