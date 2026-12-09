@@ -74,7 +74,15 @@ public sealed class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         // Android keeps the first view it is given: a fixed host whose content is swapped when the appearance changes.
-        if (ApplicationLifetime is ISingleViewApplicationLifetime single) single.MainView = _host = new ContentControl { Content = Main = new MainView() };
+        if (ApplicationLifetime is ISingleViewApplicationLifetime single)
+        {
+            _host = new ContentControl { Content = Main = new MainView() };
+            // Android's « Taille de la police » enlarges the whole app in step (capped so a phone screen still holds a form).
+            var scale = Math.Clamp(Android.App.Application.Context.Resources?.Configuration?.FontScale ?? 1f, 1f, 1.35f);
+            single.MainView = scale > 1.01f
+                ? new ContentControl { Content = new LayoutTransformControl { LayoutTransform = new Avalonia.Media.ScaleTransform(scale, scale), Child = _host } } // the outer box keeps the system bars' margins
+                : _host;
+        }
         base.OnFrameworkInitializationCompleted();
     }
 }
