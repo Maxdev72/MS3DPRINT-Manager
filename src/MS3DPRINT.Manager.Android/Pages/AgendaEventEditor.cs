@@ -64,14 +64,11 @@ public sealed class AgendaEventEditor : UserControl
         };
         _saveButton.Click += async (_, _) => await SaveAsync();
 
-        var back = Identify(UiKit.Quiet("Retour", Glyph.Back), "AgendaBack", "Retour");
-        back.HorizontalAlignment = HorizontalAlignment.Left;
-        back.Click += (_, _) => RequestBack();
         var body = new StackPanel
         {
             Spacing = 12, Margin = new Thickness(16, 12, 16, 24), Children =
             {
-                back, UiKit.Title(original is null ? "Nouvel événement" : "Modifier l’événement"),
+                UiKit.Title(original is null ? "Nouvel événement" : "Modifier l’événement"),
                 _error, UiKit.Field("Titre", _title), UiKit.Field("Agenda", _calendar), _allDay,
                 UiKit.Field("Début", _startDate), _startTime, UiKit.Field("Fin", _endDate), _endTime,
                 UiKit.Field("Lieu", _location), UiKit.Field("Notes", _notes)

@@ -30,6 +30,8 @@ public sealed class MainView : UserControl
     private readonly Grid _overlay = new() { IsVisible = false, Background = Pal.Scrim };
     private readonly Button _refresh;
     private readonly Button _gear;
+    private readonly Button _back;
+    private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
     private readonly StackPanel _update = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 8), IsVisible = false };
     private (AppRelease Release, Button Install)? _awaitingPermission;
     // Work kept on the phone while Nextcloud is out of reach: a dot on the refresh button, nothing more.
@@ -52,20 +54,31 @@ public sealed class MainView : UserControl
             appearance: (Appearance.Read, look => { Appearance.Write(look); (Avalonia.Application.Current as App)?.ApplyAppearance(look); }));
         _atelier.SectionChanged += PaintNavigation;
         _atelier.PageChanged += UpdateChrome;
-        AttachedToVisualTree += (_, _) => PaintSystemBar();
+        AttachedToVisualTree += (_, _) =>
+        {
+            PaintSystemBar();
+            if (TopLevel.GetTopLevel(this)?.InputPane is { } pane) pane.StateChanged += KeyboardChanged;
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.InputPane is { } pane) pane.StateChanged -= KeyboardChanged;
+        };
         _app.Changed += OnAppChanged;
 
         _refresh = IconButton(Glyph.Refresh, "Synchroniser l’atelier");
         _refresh.Content = new Grid { Children = { Glyph.Icon(Glyph.Refresh, 22, Pal.Muted), _waiting } };
         _refresh.Click += async (_, _) => { _refresh.IsEnabled = false; try { await _app.RefreshWorkshopAsync(); } finally { _refresh.IsEnabled = true; } };
+        _back = IconButton(Glyph.Back, "Retour");
+        _back.Margin = new Thickness(-12, 0, 0, 0);
+        _back.Click += (_, _) => HandleBack();
         _gear = IconButton(Glyph.Gear, "Réglages");
         _gear.Click += (_, _) => { if (_settings) Leave(); else OpenSettings(); };
         _subLine.Children.Add(_status); _subLine.Children.Add(_sub);
         // The sync stays out of sight; this line only appears when the phone's own storage fails.
         var titleBlock = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { _subLine, _title } };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _refresh, _gear } };
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(20, 10, 8, 6), Children = { titleBlock, actions } };
-        Grid.SetColumn(actions, 1);
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(20, 10, 8, 6), Children = { _back, titleBlock, actions } };
+        Grid.SetColumn(titleBlock, 1); Grid.SetColumn(actions, 2);
 
         string[] icons = [Glyph.Check, Glyph.Projects, Glyph.Calendar, Glyph.Users, Glyph.File];
         _nav.RowDefinitions = new RowDefinitions("Auto,Auto");
@@ -87,10 +100,9 @@ public sealed class MainView : UserControl
         }
 
         var host = new Grid { Children = { _atelier, _connection } };
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
         Grid.SetRow(_update, 1); Grid.SetRow(host, 2); Grid.SetRow(_nav, 3);
-        root.Children.Add(bar); root.Children.Add(_update); root.Children.Add(host); root.Children.Add(_nav);
-        Content = new Grid { Children = { root, _overlay } };
+        _root.Children.Add(bar); _root.Children.Add(_update); _root.Children.Add(host); _root.Children.Add(_nav);
+        Content = new Grid { Children = { _root, _overlay } };
         _atelier.SelectSection("Journée");
         Show(settings: true);
         if (restart) { Show(settings: inSettings); return; }
@@ -114,6 +126,22 @@ public sealed class MainView : UserControl
         // Android 15+ draws the app behind the bars: the strip under them is the window's own ground.
         top.Background = Pal.Canvas;
         if (top.InsetsManager is { } insets) insets.SystemBarColor = Pal.Canvas.Color;
+    }
+
+    /// <summary>The keyboard covers the bottom of the screen without shrinking the app: lift the whole frame above it,
+    /// hide the bottom bar while typing, and bring the field being typed in back into view.</summary>
+    private async void KeyboardChanged(object? sender, Avalonia.Controls.Platform.InputPaneStateEventArgs e)
+    {
+        var top = TopLevel.GetTopLevel(this);
+        var open = e.NewState == Avalonia.Controls.Platform.InputPaneState.Open && top is not null;
+        var covered = 0.0;
+        if (open && _root.TranslatePoint(new Point(0, _root.Bounds.Height), top!) is { } bottom)
+            covered = Math.Max(0, bottom.Y + _root.Margin.Bottom - e.EndRect.Top);
+        _root.Margin = new Thickness(0, 0, 0, covered);
+        _nav.IsVisible = !open && _app.Workshop is not null;
+        if (!open) return;
+        await Task.Delay(120); // the frame takes its new height first
+        if (top!.FocusManager?.GetFocusedElement() is Control focused) focused.BringIntoView(new Rect(0, -24, focused.Bounds.Width, focused.Bounds.Height + 48));
     }
 
     private static Button IconButton(string glyph, string name)
@@ -263,6 +291,7 @@ public sealed class MainView : UserControl
     {
         // A detail page or form shows its own big title; the frame keeps only its buttons.
         _title.IsVisible = _settings || !_atelier.ShowsPage;
+        _back.IsVisible = !_settings && _atelier.CanGoBack;
         _title.Text = _settings ? "Réglages" : _atelier.SelectedSection switch { "Journée" => "Bonjour", "Calendrier" => "Agenda", var name => name };
         var workshop = _app.Workshop;
         _subLine.IsVisible = _app.StorageProblem is not null;

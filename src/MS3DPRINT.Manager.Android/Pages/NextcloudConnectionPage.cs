@@ -190,16 +190,13 @@ public sealed class NextcloudConnectionPage : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    /// <summary>The keyboard covers the bottom of the screen without shrinking it: scroll the field being typed in,
-    /// and the sign-in button under it, above the keyboard.</summary>
+    /// <summary>Scrolls the sign-in button under the fields above the keyboard.</summary>
     private async void KeyboardChanged(object? sender, Avalonia.Controls.Platform.InputPaneStateEventArgs e)
     {
         var top = TopLevel.GetTopLevel(this);
-        var closed = e.NewState != Avalonia.Controls.Platform.InputPaneState.Open || top is null;
-        // Room to scroll the last controls up to the keyboard's edge.
-        _body.Margin = new Thickness(16, 12, 16, 28 + (closed ? 0 : e.EndRect.Height));
-        if (closed) return;
-        await Task.Delay(150); // let the new margin take its place
+        // The frame already rises above the keyboard (MainView); keep the sign-in button in sight under its fields.
+        if (e.NewState != Avalonia.Controls.Platform.InputPaneState.Open || top is null) return;
+        await Task.Delay(180); // after the frame's new height
         var focused = top!.FocusManager?.GetFocusedElement() as Control;
         var target = focused == _signUser || focused == _signPassword || focused == _signServer ? _signIn : focused;
         if (target?.TranslatePoint(new Point(0, target.Bounds.Height), top) is not { } bottom) return;

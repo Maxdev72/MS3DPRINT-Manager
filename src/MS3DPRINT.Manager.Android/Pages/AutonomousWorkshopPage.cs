@@ -871,7 +871,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     {
         var name = UiKit.Display(title, 30);
         name.Margin = new Thickness(0, 0, 0, -4);
-        var page = Scroll(Panel([BackButton(back), name, .. parts]));
+        var page = Scroll(Panel([name, .. parts]));
         Show(page, back);
         return page;
     }
@@ -974,7 +974,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private void ShowIssues()
     {
         var issues = _session()?.State?.Issues ?? [];
-        var body = Panel(BackButton(BackToBrowse), UiKit.Title("Conflits à revoir"));
+        var body = Panel(UiKit.Title("Conflits à revoir"));
         if (issues.Count > 0)
             body.Children.Add(Group(null, issues.Select(issue =>
                 (Control)Row(IssueLabel(issue.Change.Kind), issue.Message, "WorkshopIssueRow-" + issue.Change.Id, () => ShowIssue(issue)))));
@@ -985,7 +985,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private void ShowIssue(WorkshopIssue issue)
     {
         if (_session()?.State is not { } state || state.WorkspaceId != issue.Change.WorkspaceId) return;
-        var body = Panel(BackButton(ShowIssues), UiKit.Title(IssueLabel(issue.Change.Kind)),
+        var body = Panel(UiKit.Title(IssueLabel(issue.Change.Kind)),
             UiKit.Banner(issue.Message, BannerKind.Warning), UiKit.Section("Proposition conservée"));
         var id = issue.Change.EntityId;
         var fromExisting = issue.Change.BaseHash is not null;
@@ -1123,6 +1123,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
         using var operation = new CancellationTokenSource();
         _documentOperation = operation;
         _documentPath = path;
+        PageChanged?.Invoke();
         _documentError = _openingDocument = null;
         _documents = null;
         _search.Text = "";
@@ -1199,15 +1200,6 @@ public sealed partial class AutonomousWorkshopPage : UserControl
     private static string Joined(params string?[] values) => string.Join(" · ", values.Where(value => !string.IsNullOrWhiteSpace(value)));
     private static bool Matches(string query, params string?[] values) => query.Length == 0 || values.Any(value => value is not null &&
         CultureInfo.CurrentCulture.CompareInfo.IndexOf(value, query, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
-
-    private static Button BackButton(Action back)
-    {
-        var button = ActionButton("Retour", Glyph.Back, "WorkshopBack", back, quiet: true);
-        button.HorizontalAlignment = HorizontalAlignment.Left;
-        button.Padding = new Thickness(4, 8, 12, 8);
-        button.Margin = new Thickness(-4, -8, 0, -4);
-        return button;
-    }
 
     private static Button ActionButton(string title, string glyph, string id, Action action, bool quiet = false)
     {

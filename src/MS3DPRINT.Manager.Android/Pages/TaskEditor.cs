@@ -64,8 +64,6 @@ public sealed class TaskEditor : UserControl
         _project.ItemsSource = choices;
         _project.SelectedItem = choices.First(p => p.Id == selectedProject);
 
-        var back = Ui.Ui.Quiet("Retour", Glyph.Back); back.HorizontalAlignment = HorizontalAlignment.Left; back.Click += (_, _) => RequestBack();
-        Identify(back, "MobileTaskBack");
         var clearDate = Ui.Ui.Quiet("Retirer l’échéance"); clearDate.HorizontalAlignment = HorizontalAlignment.Left;
         Identify(clearDate, "MobileTaskClearDueDate");
         clearDate.Click += (_, _) =>
@@ -79,7 +77,7 @@ public sealed class TaskEditor : UserControl
         {
             Spacing = 12, Margin = new Thickness(16, 12, 16, 24), Children =
             {
-                back, Ui.Ui.Title(original is null ? "Nouvelle tâche" : "Modifier la tâche"),
+                Ui.Ui.Title(original is null ? "Nouvelle tâche" : "Modifier la tâche"),
                 _error, Ui.Ui.Field("Titre", _title), Ui.Ui.Field("Notes", _notes), Ui.Ui.Field("Échéance", _due), clearDate,
                 Ui.Ui.Field("Priorité", _priority), Ui.Ui.Field("Projet", _project), _completed,
                 Ui.Ui.Section("Sous-tâches"), _stepList, _stepTitle, add

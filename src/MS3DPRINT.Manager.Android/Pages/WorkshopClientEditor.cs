@@ -133,15 +133,12 @@ internal abstract class WorkshopProfileEditor : UserControl
     {
         _fields = fields;
         _initial = fields.Select(FieldValue).ToArray();
-        var returnButton = WorkshopControls.Identify(UiKit.Quiet("Retour", Glyph.Back), "WorkshopEditorBack");
-        returnButton.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-        returnButton.Click += (_, _) => back();
         var error = new ContentControl();
         var body = new StackPanel
         {
             Spacing = 12,
             Margin = new Thickness(16, 12, 16, 24),
-            Children = { returnButton, UiKit.Title(title), error }
+            Children = { UiKit.Title(title), error }
         };
         foreach (var control in controls) body.Children.Add(control);
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -150,7 +147,7 @@ internal abstract class WorkshopProfileEditor : UserControl
         {
             if (IsSaving) return;
             IsSaving = true;
-            save.IsEnabled = returnButton.IsEnabled = body.IsEnabled = false;
+            save.IsEnabled = body.IsEnabled = false;
             error.Content = null;
             try
             {
@@ -165,7 +162,7 @@ internal abstract class WorkshopProfileEditor : UserControl
             finally
             {
                 IsSaving = false;
-                save.IsEnabled = returnButton.IsEnabled = body.IsEnabled = true;
+                save.IsEnabled = body.IsEnabled = true;
             }
         };
         var actions = new Border { Background = Pal.Canvas, BorderBrush = Pal.Subtle, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 10), Child = save };
