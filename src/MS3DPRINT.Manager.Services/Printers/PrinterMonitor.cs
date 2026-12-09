@@ -168,27 +168,6 @@ public sealed class PrinterMonitor : IDisposable
         }
         foreach (var watched in retired) watched.Cancel.Cancel();
     }
-
-    /// <summary>A coherent, credential-free observation for this workshop only. Does not open any network link.</summary>
-    public IReadOnlyList<SnapshotPrinter> CaptureMobileSnapshot(string workspaceRoot)
-    {
-        lock (_gate)
-        {
-            if (_disposed || !string.Equals(_root, Path.GetFullPath(workspaceRoot), StringComparison.OrdinalIgnoreCase) || ReadError is not null)
-                throw new InvalidOperationException("La surveillance de cet atelier n’est pas encore disponible.");
-            return _profiles.Select(printer =>
-            {
-                if (!_watched.TryGetValue(printer.Id, out var watched))
-                    return new SnapshotPrinter(printer.Id, printer.Name, printer.Model, "NotConfigured", null, null, []);
-                var status = watched.LastStatus;
-                if (status is not null) status = status with { Alerts = status.Alerts.ToArray(), Trays = status.Trays.ToArray() };
-                var connection = watched.Offline is not null ? "Offline" : watched.Status is not null ? "Online" : "Connecting";
-                return new SnapshotPrinter(printer.Id, printer.Name, printer.Model, connection, watched.ObservedAt, status,
-                    status?.Alerts.Select(alert => new SnapshotPrinterAlert(alert.DisplayCode, alert.Severity,
-                        BambuHmsCatalog.Describe(alert, BambuHmsTexts.Current))).ToArray() ?? []);
-            }).ToArray();
-        }
-    }
 }
 
 /// <summary>

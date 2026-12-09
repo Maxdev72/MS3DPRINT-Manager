@@ -76,10 +76,8 @@ public sealed class AccountingDataPreservedTests : IDisposable
     {
         var before = Seed(withExchange: true);
 
-        // Exchange folder: task changes and the PC state are processed next to the old achat-*/recette-* files.
+        // Exchange folder: task changes are processed next to the old achat-*/recette-* files.
         _ = new MobileTaskProcessor(Root).Process();
-        _ = MobileSnapshotPublisher.Publish(Root);
-        Assert.True(File.Exists(Path.Combine(MobileInbox.FolderFor(Root), PcSnapshot.FileName)));
         Assert.False(Directory.Exists(Path.Combine(MobileInbox.FolderFor(Root), MobileExchange.ProcessedFolderName)));
 
         // File catalog and search.

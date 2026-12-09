@@ -325,22 +325,6 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         ? JsonSerializer.Deserialize<State>(unprotect(File.ReadAllBytes(StatePath)), Json) ?? new()
         : new();
 
-    public async Task<MS3DPRINT.Manager.Core.Mobile.SnapshotRequest[]> ExportMobileAsync(string? currentWorkspace = null)
-    {
-        if (currentWorkspace is not null && (workspace is null || !Path.GetFullPath(workspace).Equals(Path.GetFullPath(currentWorkspace), StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("Le suivi des demandes appartient à un autre atelier. Redémarrez Manager après avoir changé d’atelier.");
-        await gate.WaitAsync(stop.Token);
-        try
-        {
-            return Load().Items.Values.Where(item => (item.Pending?.Update.Status ?? item.Data.Status) != "spam")
-                .Select(item => new MS3DPRINT.Manager.Core.Mobile.SnapshotRequest(item.Data.Ref, item.Data.FullName,
-                    item.Data.Email, item.Data.Phone, item.Data.ProjectType, item.Data.Details,
-                    item.Pending?.Update.Status ?? item.Data.Status, item.Pending?.Update.NextAction ?? item.Data.NextAction,
-                    item.Pending?.Update.NextActionAt ?? item.Data.NextActionAt, item.Data.Files.Length, item.Pending is not null)).ToArray();
-        }
-        finally { gate.Release(); }
-    }
-
     private void Save(State state) => Write(StatePath, protect(JsonSerializer.SerializeToUtf8Bytes(state, Json)));
 
     private static void Write(string path, byte[] bytes)

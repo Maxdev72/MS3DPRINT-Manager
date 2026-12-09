@@ -71,14 +71,10 @@
             @if (Show("mobile"))
             {
                 <section class="card">
-                    @CardHead("download", "Application mobile", "L’atelier est publié dans le dossier « " + MobileExchange.FolderName + " ». Le Compagnon Android travaille désormais directement avec Nextcloud et ne lit plus ce dossier.")
-                    <label class="check"><input type="checkbox" checked="@mobilePublish" @onchange="ChangeMobile" /> Publier l’atelier dans le dossier d’échange (projets, clients, tâches, demandes et surveillance)</label>
-                    <p class="muted">La surveillance transmet les derniers états et alertes des imprimantes, sans leurs codes d’accès. Les observations sont datées ; le PC doit rester ouvert. Les caméras restent consultables sur le PC.</p>
-                    @Value("Dossier d’échange", MobileExchange.FolderName)
-                    @Value("État de l’atelier", (Mobile.PublishedAt == DateTimeOffset.MinValue ? "pas encore publié depuis l’ouverture du logiciel" : $"publié à {Mobile.PublishedAt:HH:mm}") + (Mobile.Error is null ? "" : " · erreur : " + Mobile.Error))
+                    @CardHead("download", "Application mobile", "Le Compagnon Android travaille directement avec Nextcloud. Le PC reprend seul ce qui a été fait sur le téléphone.")
+                    @Value("Dernière reprise", (Mobile.PublishedAt == DateTimeOffset.MinValue ? "pas encore depuis l’ouverture du logiciel" : $"à {Mobile.PublishedAt:HH:mm}") + (Mobile.Error is null ? "" : " · erreur : " + Mobile.Error))
                     <div class="row-actions wrap">
-                        <button class="btn" @onclick="OpenExchange"><Icon Name="folder" Size="15" />Ouvrir le dossier d’échange</button>
-                        <button class="btn" @onclick="PublishNow"><Icon Name="refresh" Size="15" />Publier maintenant</button>
+                        <button class="btn" @onclick="TakeInNow"><Icon Name="refresh" Size="15" />Reprendre maintenant</button>
                     </div>
                 </section>
             }
@@ -222,7 +218,7 @@
     public static readonly Dictionary<string, (string Section, string Words)> Cards = new()
     {
         ["workshop"] = ("tarifs", "Tarification des devis réglages de l’atelier marge majoration forfait frais généraux électricité échecs cotisations contributions commissions imprimantes filaments"),
-        ["mobile"] = ("connexions", "Application mobile téléphone dossier d’échange publier saisies photos"),
+        ["mobile"] = ("connexions", "Application mobile téléphone Compagnon reprise"),
         ["template"] = ("projets", "Arborescence des projets dossiers catégorie classement fichiers importés modèle"),
         ["workspace"] = ("storage", "Espace de travail dossier ouvrir vérifier l’arborescence changer"),
         ["backup"] = ("storage", "Sauvegarde et restauration copie ZIP documents restaurer"),
@@ -276,7 +272,6 @@
         workshop = await Read(() => new WorkshopEstimateSettingsStore(root).Load() ?? new(new()), new WorkshopEstimateSettings(new()), "Les réglages de l’atelier ne peuvent pas être lus : ");
         template = await Read(() => new ProjectTemplateStore(new WorkspaceMetadataPaths(root)).Load(), ProjectTemplate.Default, "L’arborescence des projets ne peut pas être lue : ");
         backupStatus = await Task.Run(() => WorkspaceBackupHistory.Status(root));
-        try { mobilePublish = new MobileSettingsStore(root).Load().PublishEnabled; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
         // The exchange folder may sit in a cloud folder « on demand »: it is counted off the interface thread.
         await LoadProviders();
     }
@@ -388,22 +383,7 @@
 
     // ───── Phone ─────
 
-    private bool mobilePublish = true;
-
-    private void ChangeMobile(ChangeEventArgs e)
-    {
-        mobilePublish = e.Value is true;
-        try { new MobileSettingsStore(root).Save(new MobileSettings(mobilePublish)); if (mobilePublish) Mobile.Request(force: true); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException) { Notifications.Notify(exception.Message, error: true); }
-    }
-
-    private void OpenExchange()
-    {
-        try { var folder = MobileInbox.FolderFor(root); Directory.CreateDirectory(folder); Desktop.OpenFolder(folder); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Notifications.Notify(e.Message, error: true); }
-    }
-
-    private void PublishNow() { Mobile.Request(force: true); Notifications.Notify("État de l’atelier envoyé dans le dossier d’échange."); }
+    private void TakeInNow() { Mobile.Request(force: true); Notifications.Notify("Reprise du travail du téléphone lancée."); }
 
     // ───── Workspace ─────
 

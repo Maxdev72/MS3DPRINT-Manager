@@ -114,25 +114,6 @@ public sealed class MobileTaskChangeTests : IDisposable
     }
 
     [Fact]
-    public void A_legacy_project_checklist_can_be_edited_before_the_pc_tasks_page_was_opened()
-    {
-        new WorkspaceClientCreator().CreateProfessional(root, "Client test", "TEST");
-        var client = Assert.Single(new WorkspaceClientReader().Load(root));
-        new WorkspaceProjectCreator().CreateTracked(root, client, 2026, "Projet test");
-        var project = Assert.Single(new WorkspaceProjectReader().Load(root)).Profile!;
-        var legacy = new ProjectTask(Guid.NewGuid(), "Ancienne tâche");
-        new ProjectProfileStore(new WorkspaceMetadataPaths(root)).Update(project with { Tasks = [legacy] }, project.UpdatedAt);
-        var published = Assert.Single(MobileSnapshotPublisher.Build(root, DateTimeOffset.Now).Tasks!);
-        var change = new MobileTaskChange(Guid.NewGuid(), MobileTaskWorkspace.GetOrCreate(root), legacy.Id, published.UpdatedAt,
-            "Tâche modifiée", null, null, ProjectPriority.None, false, project.Id, project.ClientId);
-        var folder = MobileInbox.FolderFor(root);
-        Directory.CreateDirectory(folder);
-        File.WriteAllBytes(Path.Combine(folder, MobileTaskProtocol.ChangeFile(change.Id)), MobileTaskProtocol.Serialize(change));
-        Assert.Equal("Applied", Assert.Single(new MobileTaskProcessor(root).Process()).Status);
-        Assert.Equal("Tâche modifiée", Store.Find(legacy.Id)!.Title);
-    }
-
-    [Fact]
     public void An_unreadable_existing_task_does_not_block_an_independent_change()
     {
         var blocked = Change(WorkTask.New("Illisible", 0)) with { Id = Guid.Parse("00000000-0000-0000-0000-000000000001"), ExpectedVersion = null };

@@ -24,13 +24,12 @@ public sealed class AutonomousWorkshopPublicationTests
     }
 
     [Fact]
-    public async Task Autonomous_changes_are_integrated_even_when_the_legacy_snapshot_share_is_off()
+    public async Task Autonomous_changes_are_integrated_and_no_snapshot_is_written()
     {
         var root = Directory.CreateTempSubdirectory("workshop-publish-");
         try
         {
             var workspace = MobileTaskWorkspace.GetOrCreate(root.FullName);
-            new MobileSettingsStore(root.FullName).Save(new(false));
             var task = WorkTask.New("Tâche autonome", 0);
             var change = new WorkshopChange(Guid.NewGuid(), workspace, WorkshopEntityKind.Task, task.Id, null, WorkshopCodec.Value(task), DateTimeOffset.UtcNow);
             var path = Path.Combine(root.FullName, WorkshopCodec.ChangePath(change.Id).Replace('/', Path.DirectorySeparatorChar));

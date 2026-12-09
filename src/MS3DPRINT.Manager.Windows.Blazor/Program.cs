@@ -71,7 +71,7 @@ internal static class Program
         var server = services.GetRequiredService<ServerWorkspace>();
         server.Start();
         app.Exit += (_, _) => server.Dispose();
-        // The picture of the workshop for the phone, published in the exchange folder (the phone reads the local workshop).
+        // Takes in the work done on the phone (Compagnon) on the local workshop.
         var mobile = services.GetRequiredService<MobilePublisher>();
         mobile.Enabled = () => !server.IsServer;
         mobile.Start();

@@ -155,13 +155,7 @@ internal sealed class MainWindow : Window
         });
         services.AddSingleton<UiPreferences>();
         services.AddSingleton<Notifications>();
-        services.AddSingleton(provider => new MobilePublisher(provider.GetRequiredService<Notifications>(),
-            provider.GetRequiredService<MS3DPRINT.Manager.Services.QuoteInbox>(), async root =>
-            {
-                var monitor = provider.GetRequiredService<MS3DPRINT.Manager.Desktop.Printers.PrinterMonitor>();
-                await monitor.RefreshAsync(root);
-                return monitor.CaptureMobileSnapshot(root);
-            }));
+        services.AddSingleton(provider => new MobilePublisher(provider.GetRequiredService<Notifications>()));
         services.AddSingleton<ServerWorkspace>();
         // The printers' live links and cameras are shared by every window.
         services.AddSingleton<MS3DPRINT.Manager.Desktop.Printers.PrinterMonitor>();

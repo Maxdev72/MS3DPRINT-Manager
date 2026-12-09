@@ -1,17 +1,14 @@
 using MS3DPRINT.Manager.Core.Mobile;
 using MS3DPRINT.Manager.Core.Storage;
 using MS3DPRINT.Manager.Core.Workshop;
-using MS3DPRINT.Manager.Desktop;
 
 namespace MS3DPRINT.Manager.Ui.Platform;
 
 /// <summary>
-/// Link with the Android companion (MainWindow.Mobile.cs): the picture of the workshop is published every 3 minutes and after
-/// changes (quick successive requests merged); the user is told when the phone has sent something new.
+/// Link with the Android companion: every 3 minutes and on request, the PC takes in what the phone wrote in the workshop
+/// (journal of changes, older task changes) and tells the user. The phone reads Nextcloud directly; nothing is published for it.
 /// </summary>
-public sealed class MobilePublisher(Notifications notifications, MS3DPRINT.Manager.Services.QuoteInbox? inbox = null,
-    Func<string, Task<IReadOnlyList<SnapshotPrinter>>>? capturePrinters = null,
-    Func<string, WorkshopInboxProcessor>? workshopProcessorFactory = null) : IDisposable
+public sealed class MobilePublisher(Notifications notifications, Func<string, WorkshopInboxProcessor>? workshopProcessorFactory = null) : IDisposable
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(3), MinimumGap = TimeSpan.FromSeconds(20);
     private Timer? _timer;
@@ -31,8 +28,14 @@ public sealed class MobilePublisher(Notifications notifications, MS3DPRINT.Manag
         _ = Task.Run(() => PublishAsync(root, force));
     }
 
-    /// <summary>Publishes one workshop; shared by the scheduled publisher and isolated integration checks.</summary>
-    public async Task PublishAsync(string root, bool force = false)
+    /// <summary>Takes in the phone's work for one workshop; shared by the scheduled publisher and isolated integration checks.</summary>
+    public Task PublishAsync(string root, bool force = false)
+    {
+        TakeIn(root, force);
+        return Task.CompletedTask;
+    }
+
+    private void TakeIn(string root, bool force)
     {
         if (!Enabled()) return;
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return;
@@ -46,30 +49,9 @@ public sealed class MobilePublisher(Notifications notifications, MS3DPRINT.Manag
             if (workshopProcessor.WaitingForWorkspaceIdentity) { Error = workshopError; return; }
             if (workshopResults.Count > 0)
                 notifications.Notify($"Atelier mobile : {workshopResults.Count(r => r.Status == "Applied")} modification(s) reprise(s), {workshopResults.Count(r => r.Status != "Applied")} à vérifier sur le téléphone.");
-            if (!new MobileSettingsStore(root).Load().PublishEnabled) { Error = workshopError; return; }
-            var workspaceId = MobileTaskWorkspace.GetOrCreate(root);
             var taskProcessor = new MobileTaskProcessor(root);
             var taskResults = taskProcessor.Process();
-            var snapshot = MobileSnapshotPublisher.Build(root, DateTimeOffset.Now) with { WorkspaceId = workspaceId, TaskChangesVersion = 1 };
-            string? monitoringError = null;
-            if (capturePrinters is not null)
-            {
-                try { snapshot = snapshot with { MonitoringVersion = 1, Printers = await capturePrinters(root) }; }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
-                {
-                    snapshot = snapshot with { MonitoringVersion = 1, MonitoringProblem = "ReadError" };
-                    monitoringError = "La surveillance des imprimantes n’a pas pu être publiée.";
-                }
-            }
-            string? requestsError = null;
-            if (inbox is not null)
-            {
-                try { snapshot = snapshot with { Requests = await inbox.ExportMobileAsync(root) }; }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
-                { requestsError = "Les demandes n’ont pas pu être publiées : " + exception.Message; }
-            }
-            PcSnapshotFile.Write(root, snapshot);
-            PublishedAt = DateTimeOffset.Now; Error = workshopError ?? taskProcessor.Errors.FirstOrDefault() ?? requestsError ?? monitoringError;
+            PublishedAt = DateTimeOffset.Now; Error = workshopError ?? taskProcessor.Errors.FirstOrDefault();
             if (taskResults.Count > 0)
                 notifications.Notify($"Téléphone : {taskResults.Count(r => r.Status == "Applied")} modification(s) de tâche appliquée(s), {taskResults.Count(r => r.Status != "Applied")} à vérifier sur le téléphone.");
         }
