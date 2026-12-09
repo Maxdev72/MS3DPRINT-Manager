@@ -24,6 +24,15 @@
             host.postMessageWithAdditionalObjects(JSON.stringify({ ms3dprint: "drop", zone: zone.dataset.drop }), e.dataTransfer.files);
     });
 
+    // A drop from Explorer is taken by the window (WebView2 in composition mode): it asks which zone is under the cursor,
+    // lit while the file hovers; null clears it.
+    window.ms3dprintDropZone = (x, y) => {
+        const zone = x === null ? null : zoneOf(document.elementFromPoint(x, y));
+        document.querySelectorAll(".drop-over").forEach(z => z !== zone && z.classList.remove("drop-over"));
+        zone?.classList.add("drop-over");
+        return zone?.dataset.drop ?? "";
+    };
+
     // An element with data-drag-paths (JSON list) is dragged to Explorer as real files by the host.
     document.addEventListener("dragstart", e => {
         const source = e.target instanceof Element ? e.target.closest("[data-drag-paths]") : null;

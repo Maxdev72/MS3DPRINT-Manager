@@ -92,6 +92,7 @@ internal sealed class MainWindow : Window
     {
         var view = _view = new BlazorWebView { HostPage = @"wwwroot\index.html", Services = services, StartPath = startPath };
         view.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Ui.App) });
+        AcceptFileDrops(view);
         // WebView2 profile with the user's data, not next to the executable that Velopack replaces at each update.
         // A test run (MS3DPRINT_WINDOW_FILE) gets its own profile, so it never joins the browser of the installed application.
         view.BlazorWebViewInitializing += (_, e) => e.UserDataFolder = Environment.GetEnvironmentVariable("MS3DPRINT_WINDOW_FILE") is { } test
@@ -200,6 +201,44 @@ internal sealed class MainWindow : Window
             catch (InvalidOperationException exception) when (exception.InnerException is COMException) { } // window closed while the request waited
             catch (Exception exception) { ErrorLog.Write(exception); } // a damaged resource is skipped, the page asks again
             finally { deferral.Complete(); }
+        };
+    }
+
+    /// <summary>
+    /// Files dragged from Explorer. The WPF BlazorWebView hosts WebView2 in composition mode, where a drop from outside never
+    /// reaches the page: the window takes it, and drop.js says which zone (data-drop) is under the cursor.
+    /// </summary>
+    private void AcceptFileDrops(BlazorWebView view)
+    {
+        var zone = "";
+        view.AllowDrop = true;
+        async Task<string> ZoneAt(Point at) => _web is { } web
+            ? JsonSerializer.Deserialize<string>(await web.ExecuteScriptAsync(FormattableString.Invariant($"window.ms3dprintDropZone?.({at.X}, {at.Y}) ?? ''"))) ?? ""
+            : "";
+        view.PreviewDragOver += async (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Effects = zone.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+            try { zone = await ZoneAt(e.GetPosition(view)); } catch (Exception exception) when (exception is COMException or InvalidOperationException or JsonException) { zone = ""; }
+        };
+        view.PreviewDragLeave += async (_, _) =>
+        {
+            zone = "";
+            try { if (_web is { } web) await web.ExecuteScriptAsync("window.ms3dprintDropZone?.(null)"); } catch (Exception exception) when (exception is COMException or InvalidOperationException) { }
+        };
+        view.PreviewDrop += async (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+            e.Handled = true;
+            try
+            {
+                var target = await ZoneAt(e.GetPosition(view));
+                if (_web is { } web) await web.ExecuteScriptAsync("window.ms3dprintDropZone?.(null)");
+                if (target.Length > 0 && paths.Length > 0) _desktop.Dropped(target, paths);
+            }
+            catch (Exception exception) when (exception is COMException or InvalidOperationException or JsonException) { ErrorLog.Write(exception); }
+            zone = "";
         };
     }
 
