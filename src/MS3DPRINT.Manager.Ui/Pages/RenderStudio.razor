@@ -37,7 +37,7 @@
             <div class="render-stage @(model is null ? "empty" : "")" data-drop="rendu" @ref="stage">
                 @if (imageUrl is not null)
                 {
-                    <div class="render-frame">
+                    <div class="render-frame" style="--rw: @Formats[prefs.Format].Width; --rh: @Formats[prefs.Format].Height">
                         <img src="@imageUrl" alt="@("Rendu de " + ModelName)" draggable="false" />
                         @if (thirds > 0) { <div class="render-grid @(thirds == 1 ? "thirds" : "quarters")" aria-hidden="true"></div> }
                     </div>
