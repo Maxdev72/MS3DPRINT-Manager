@@ -48,6 +48,51 @@ window.ms3d.fitFrames = () => document.querySelectorAll("iframe.mail-html:not([d
     frame.addEventListener("load", () => { fit(); frame.contentDocument?.querySelectorAll("img").forEach(img => img.addEventListener("load", fit)); });
     fit();
 });
+// Discussions: the formatted message being written. Whatever comes in (draft, template) is cleaned to a few harmless tags;
+// a paste comes in as plain text, so no outside style or script ever reaches the page.
+window.ms3d.rich = (() => {
+    const allowed = new Set(["B", "STRONG", "I", "EM", "U", "A", "BR", "P", "DIV", "UL", "OL", "LI", "BLOCKQUOTE", "SPAN"]);
+    const dropped = /^(SCRIPT|STYLE|HEAD|TITLE|META|LINK|BASE|IFRAME|FRAME|OBJECT|EMBED|SVG|MATH|TEMPLATE|NOSCRIPT|FORM|INPUT|BUTTON|SELECT|TEXTAREA|IMG|PICTURE|VIDEO|AUDIO|SOURCE|CANVAS)$/;
+    const clean = node => {
+        for (const child of [...node.childNodes]) {
+            if (child.nodeType === 1) {
+                if (dropped.test(child.tagName)) { child.remove(); continue; }
+                clean(child);
+                if (!allowed.has(child.tagName)) { child.replaceWith(...child.childNodes); continue; }
+                for (const a of [...child.attributes])
+                    if (!(child.tagName === "A" && a.name === "href" && /^(https?:|mailto:)/i.test(a.value.trim()))) child.removeAttribute(a.name);
+            } else if (child.nodeType !== 3) child.remove();
+        }
+    };
+    const sanitize = html => { const doc = new DOMParser().parseFromString(html || "", "text/html"); clean(doc.body); return doc.body.innerHTML; };
+    const state = new WeakMap();
+    const notify = el => { const s = state.get(el); if (s) s.ref.invokeMethodAsync("Changed", el.innerHTML); };
+    return {
+        sanitize,
+        attach(el, ref) {
+            const onInput = () => notify(el);
+            const onPaste = e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+            el.addEventListener("input", onInput);
+            el.addEventListener("paste", onPaste);
+            state.set(el, { ref, onInput, onPaste, range: null });
+        },
+        detach(el) { const s = state.get(el); if (!s) return; el.removeEventListener("input", s.onInput); el.removeEventListener("paste", s.onPaste); state.delete(el); },
+        set(el, html) { el.innerHTML = sanitize(html); },
+        exec(el, command, value) { el.focus(); document.execCommand(command, false, value); notify(el); },
+        // The selection is kept while the address of a link is typed elsewhere.
+        keep(el) { const s = state.get(el), sel = getSelection(); if (s) s.range = sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null; },
+        link(el, url) {
+            const s = state.get(el); el.focus();
+            const sel = getSelection();
+            if (s?.range) { sel.removeAllRanges(); sel.addRange(s.range); }
+            if (!s?.range || s.range.collapsed) {
+                const a = document.createElement("a"); a.href = url; a.textContent = url.replace(/^mailto:/i, "");
+                if (s?.range) s.range.insertNode(a); else el.appendChild(a);
+            } else document.execCommand("createLink", false, url);
+            notify(el);
+        }
+    };
+})();
 window.ms3d.scrollEnd = selector => { const el = document.querySelector(selector); if (el) el.scrollTop = el.scrollHeight; };
 window.ms3d.select = el => { el?.focus(); el?.select?.(); };
 

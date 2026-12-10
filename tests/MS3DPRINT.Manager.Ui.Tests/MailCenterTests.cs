@@ -2,7 +2,7 @@ using MS3DPRINT.Manager.Services;
 
 namespace MS3DPRINT.Manager.Ui.Tests;
 
-/// <summary>Discussions: the boxes shown as one conversation per correspondent (no server here, only the local copy).</summary>
+/// <summary>Discussions: the boxes shown as conversations (no server here, only the local copy).</summary>
 public sealed class MailCenterTests : IDisposable
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "manager-mail-" + Guid.NewGuid());
@@ -29,6 +29,38 @@ public sealed class MailCenterTests : IDisposable
         Assert.Equal(["<1@x>", "<2@x>", "<3@x>"], lea.Messages.Select(m => m.MessageId));
         Assert.Equal(2, lea.Unread);
     }
+
+    [Fact]
+    public void OneConversationPerSubjectLinkedByRepliesOrSubject()
+    {
+        MailCenter.Message With(MailCenter.Message m, string subject, params string[] references) => m with { Subject = subject, References = references };
+        var conversations = MailCenter.Group([
+            With(Mail("a", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<1@x>", -60), "Devis figurine"),
+            // Our answer, with a subject changed by hand, stays in the thread through its references.
+            With(Mail("b", "ionos", "sent", "contact@ms3dprint.fr", "lea@example.invalid", "<2@x>", -50), "Votre figurine", "<1@x>"),
+            // A reply from a program that sends no reference: put with its message by the subject.
+            With(Mail("c", "gmail", "inbox", "lea@example.invalid", "moi@gmail.com", "<3@x>", -40), "RE: Tr: Devis figurine"),
+            // Another subject with the same person: another conversation.
+            With(Mail("d", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<4@x>", -30), "Facture"),
+            // The same subject with someone else: another conversation too.
+            With(Mail("e", "ionos", "inbox", "lucas@example.invalid", "contact@ms3dprint.fr", "<5@x>", -20), "Devis figurine"),
+            // A message filed in Spam counts as received.
+            With(Mail("f", "ionos", "junk", "lea@example.invalid", "contact@ms3dprint.fr", "<6@x>", -10, seen: false), "Promo"),
+        ], Own);
+
+        Assert.Equal(4, conversations.Count);
+        var devis = Assert.Single(conversations, c => c.Messages.Count == 3);
+        Assert.Equal(["<1@x>", "<2@x>", "<3@x>"], devis.Messages.Select(m => m.MessageId));
+        Assert.Equal("<1@x>", devis.Id);
+        Assert.Equal("lea@example.invalid", devis.Address);
+        Assert.Equal("RE: Tr: Devis figurine", devis.Subject);
+        Assert.Equal(1, Assert.Single(conversations, c => c.Subject == "Promo").Unread);
+        Assert.Equal("devis figurine", MailCenter.Topic("Re: TR : Fwd: Devis figurine "));
+    }
+
+    [Fact]
+    public void ListsKeepTheirLinesInTheTextVersion() =>
+        Assert.Equal("Bonjour\n• un\n• deux\nMerci", MailCenter.PlainText("<div>Bonjour</div><ul><li>un</li><li>deux</li></ul><div>Merci</div>"));
 
     [Fact]
     public void HtmlOnlyMessagesKeepTheirLinesWithoutMarkup()

@@ -954,3 +954,19 @@ a.cal-row-title:hover { text-decoration: underline; }
 .discussions-forward { margin-left: auto; font-size: 12.5px; opacity: 0; transition: opacity .15s; }
 .demandes-mail:hover .discussions-forward, .discussions-forward:focus-visible { opacity: 1; }
 .discussions-copies { font-size: 12.5px; overflow-wrap: anywhere; }
+.rich { display: grid; gap: 6px; }
+.rich-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rich-tool { min-width: 32px; height: 28px; padding: 0 8px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s; }
+.rich-tool:hover, .rich-tool:focus-visible, .rich-tool[aria-expanded=true] { background: var(--hover, rgba(127,127,127,.12)); }
+.rich-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
+.rich-link input { width: 260px; height: 28px; }
+.rich-area { padding: 10px 12px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 10px; background: var(--field, transparent); line-height: 1.6; overflow-y: auto; max-height: 45vh; outline: none; overflow-wrap: anywhere; }
+.rich-area:focus { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #2563eb) 18%, transparent); }
+.rich-area:empty::before { content: attr(data-placeholder); color: var(--faint, rgba(127,127,127,.7)); pointer-events: none; }
+.rich-area ul, .rich-area ol { margin: 4px 0; padding-left: 22px; }
+.rich-area a { color: var(--accent, #2563eb); }
+.rich-area blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line, rgba(127,127,127,.35)); color: var(--muted, inherit); }
+.discussions-folders { min-width: 150px; }
+.discussions-row-subject { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discussions-row.unread .discussions-row-subject { color: var(--text, inherit); }
+.discussions-draft { margin-left: auto; display: inline-flex; gap: 10px; }

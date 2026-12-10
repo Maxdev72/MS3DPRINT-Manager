@@ -1,0 +1,98 @@
+@* A message written with formatting (bold, italic, underline, list, link) for Discussions. Its value is HTML, cleaned in ui.js (ms3d.rich). *@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="rich">
+    <div class="rich-tools" role="toolbar" aria-label="Mise en forme">
+        <button type="button" class="rich-tool" title="Gras (Ctrl+B)" aria-label="Gras" @onmousedown:preventDefault @onclick='() => Exec("bold")'><b>G</b></button>
+        <button type="button" class="rich-tool" title="Italique (Ctrl+I)" aria-label="Italique" @onmousedown:preventDefault @onclick='() => Exec("italic")'><i>I</i></button>
+        <button type="button" class="rich-tool" title="Souligné (Ctrl+U)" aria-label="Souligné" @onmousedown:preventDefault @onclick='() => Exec("underline")'><u>S</u></button>
+        <button type="button" class="rich-tool" title="Liste à puces" aria-label="Liste à puces" @onmousedown:preventDefault @onclick='() => Exec("insertUnorderedList")'>• Liste</button>
+        <button type="button" class="rich-tool" title="Ajouter un lien" aria-label="Ajouter un lien" aria-expanded="@linking.ToString().ToLowerInvariant()" @onmousedown:preventDefault @onclick="StartLink">Lien</button>
+        <button type="button" class="rich-tool" title="Retirer la mise en forme" aria-label="Retirer la mise en forme" @onmousedown:preventDefault @onclick='() => Exec("removeFormat")'>Aa</button>
+        @if (linking)
+        {
+            <span class="rich-link">
+                <input @ref="linkInput" type="url" placeholder="https://…" aria-label="Adresse du lien" @bind="url" @bind:event="oninput" @onkeydown="LinkKey" />
+                <button type="button" class="btn small primary" @onclick="AddLink">Ajouter</button>
+                <button type="button" class="lnk-btn" @onclick="() => linking = false">Annuler</button>
+            </span>
+        }
+    </div>
+    <div @ref="editor" class="rich-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="@Label" data-placeholder="@Placeholder" style="min-height: @(Rows * 1.6)em"></div>
+    @if (error is not null) { <p class="field-error" role="alert">@error</p> }
+</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "Message";
+    [Parameter] public string Placeholder { get; set; } = "";
+    [Parameter] public int Rows { get; set; } = 6;
+
+    private ElementReference editor, linkInput;
+    private DotNetObjectReference<RichEditor>? self;
+    private string shown = "", url = "";
+    private bool linking, attached;
+    private string? error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("ms3d.rich.attach", editor, self);
+            attached = true;
+        }
+        // A value set by the page (template, transfer, draft taken up, sent) replaces the text; the typing itself is not sent back.
+        if (attached && Value != shown)
+        {
+            shown = Value;
+            await JS.InvokeVoidAsync("ms3d.rich.set", editor, Value);
+        }
+    }
+
+    [JSInvokable]
+    public Task Changed(string html)
+    {
+        shown = html;
+        return ValueChanged.InvokeAsync(html);
+    }
+
+    private Task Exec(string command) => JS.InvokeVoidAsync("ms3d.rich.exec", editor, command, null).AsTask();
+
+    private async Task StartLink()
+    {
+        await JS.InvokeVoidAsync("ms3d.rich.keep", editor);
+        (linking, url, error) = (true, "https://", null);
+        StateHasChanged();
+        await Task.Yield();
+        await linkInput.FocusAsync();
+    }
+
+    private async Task LinkKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await AddLink();
+        else if (e.Key == "Escape") linking = false;
+    }
+
+    private async Task AddLink()
+    {
+        var address = url.Trim();
+        if (address.Contains('@') && !address.Contains("://") && !address.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) address = "mailto:" + address;
+        if (!(Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto"))
+        {
+            error = "Indiquez une adresse qui commence par https:// (ou une adresse e-mail).";
+            return;
+        }
+        (linking, error) = (false, null);
+        await JS.InvokeVoidAsync("ms3d.rich.link", editor, uri.AbsoluteUri);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { if (attached) await JS.InvokeVoidAsync("ms3d.rich.detach", editor); }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException) { }
+        self?.Dispose();
+    }
+}
