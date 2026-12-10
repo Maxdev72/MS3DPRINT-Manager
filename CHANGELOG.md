@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.10 — 10 décembre 2026
+
 - « Répondre » et « Répondre à tous » ouvrent la même fenêtre que « Écrire », déjà adressée : déplaçable, redimensionnable, réduite ou agrandie, Ctrl + Entrée pour envoyer. La réponse commencée reste gardée pour sa conversation ; ouvrir l'autre fenêtre réduit la première à côté, sans cacher ses boutons.
 
 ## Version 1.8.9 — 10 décembre 2026
