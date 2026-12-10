@@ -2,6 +2,9 @@
 
 ## Prochaine version (non publiée)
 
+- Discussions plus lisible : le fil prend toute la hauteur, la réponse s'ouvre par « Répondre », « Répondre à tous » ou « Transférer » (objet repliable), l'historique cité est replié derrière « Afficher le message cité », les mails simples prennent les couleurs du thème au lieu d'un bloc blanc, un mail large est réduit à la largeur de la bulle.
+- Images : affichées d'office pour vos propres mails et ceux de vos clients ; ailleurs, plus d'icônes cassées tant qu'elles ne sont pas demandées. Le « -- » des signatures, l'objet répété dans chaque bulle et « Marquer non lue » (passé dans le menu « … ») disparaissent ; « Créer une demande » est mis en avant pour un inconnu ; « Aa » devient « Sans style ».
+
 ## Version 1.8.4 — 10 décembre 2026
 
 - Boîtes mail : la connexion n'échoue plus sur « La fonction de révocation n'a pas pu vérifier la révocation du certificat » (listes de révocation injoignables) ; le certificat et le nom du serveur restent vérifiés, comme dans Thunderbird.

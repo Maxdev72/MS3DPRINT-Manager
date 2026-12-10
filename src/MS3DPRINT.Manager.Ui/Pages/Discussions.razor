@@ -118,7 +118,9 @@
     // The drafts on the server the two messages being written come from, and the message the new one answers (a reply draft taken up).
     private string? replyDraft, newDraft;
     private (string Id, string[] References)? newParent;
-    private readonly HashSet<string> imagesShown = [];
+    private readonly HashSet<string> imagesShown = [], quotesShown = [];
+    private bool replying, editingSubject, focusReply, focusSubject;
+    private ElementReference threadMenu;
     private bool busy, composing, showLast;
     // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
     private string view = "main";
@@ -159,6 +161,8 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (Current() is not null) await JS.InvokeVoidAsync("ms3d.fitFrames");
+        if (focusReply) { focusReply = false; await JS.InvokeVoidAsync("ms3d.focus", ".demandes-composer [contenteditable]"); }
+        if (focusSubject) { focusSubject = false; await JS.InvokeVoidAsync("ms3d.focus", "#reply-subject"); }
         if (!showLast || Current() is null) return;
         showLast = false;
         await JS.InvokeVoidAsync("ms3d.scrollEnd", ".discussions-feed");
@@ -208,7 +212,31 @@
         if (conversation.Unread > 0) await Run(() => mail!.MarkAsync(conversation, true), null);
     }
 
-    private void Reset() { body = replyCc = ""; showCc = false; replyDraft = null; files.Clear(); }
+    private void Reset() { body = replyCc = ""; showCc = replying = editingSubject = false; replyDraft = null; files.Clear(); }
+
+    private void StartReply(string[]? everyone)
+    {
+        if (everyone is not null) ReplyAll(everyone);
+        (replying, focusReply) = (true, true);
+    }
+
+    private async Task CancelReply()
+    {
+        if (!Blank(body) && !await Dialogs.Ask(new("Abandonner la réponse ?", "Le texte saisi sera perdu. Enregistrez-le en brouillon pour le garder.", "Abandonner", Destructive: true))) return;
+        Reset();
+    }
+
+    private void EditSubject() => (editingSubject, focusSubject) = (true, true);
+
+    private async Task OpenThreadMenu() => await JS.InvokeVoidAsync("ms3d.popover", threadMenu, "thread-more");
+
+    private async Task FromMenu(Func<Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", threadMenu);
+        await action();
+    }
+
+    private static void Toggle(HashSet<string> set, string key) { if (!set.Remove(key)) set.Add(key); }
 
     private static string ReplySubject(MailCenter.Conversation c)
     {
@@ -230,16 +258,25 @@
                 </div>
             </div>
             <div class="row-actions">
-                @if (request is null) { <button type="button" class="btn small" disabled="@busy" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
+                @if (request is null) { <button type="button" class="btn small @(client is null ? "primary" : "")" disabled="@busy" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
                 @if (folder != "drafts")
                 {
-                    <button type="button" class="btn small" disabled="@busy" @onclick='() => Run(() => mail!.MarkAsync(c, false), "Marquée non lue.")'>Marquer non lue</button>
                     @if (folder == "inbox") { <button type="button" class="btn small" disabled="@busy" @onclick='() => Move(c, "archive")'>Archiver</button> }
                     else { <button type="button" class="btn small" disabled="@busy" @onclick='() => Move(c, "inbox")'>@(folder == "junk" ? "Ce n’est pas un spam" : "Remettre en réception")</button> }
                     <button type="button" class="btn small danger" disabled="@busy" @onclick='() => Move(c, "trash")'><Icon Name="trash" Size="14" />Corbeille</button>
+                    <button type="button" id="thread-more" class="ibtn small" title="Autres actions" aria-label="Autres actions" disabled="@busy" @onclick="OpenThreadMenu"><Icon Name="more" Size="16" /></button>
                 }
             </div>
         </header>
+        <div class="pop" popover="auto" @ref="threadMenu">
+            <div class="pop-list" role="menu">
+                <button class="pop-item" role="menuitem" @onclick='() => FromMenu(() => Run(() => mail!.MarkAsync(c, false), "Marquée non lue."))'>Marquer non lue</button>
+                @if (c.Messages.LastOrDefault(m => m.Folder != "drafts") is { } lastMessage)
+                {
+                    <button class="pop-item" role="menuitem" @onclick="() => FromMenu(() => Forward(lastMessage, c))">Transférer le dernier message</button>
+                }
+            </div>
+        </div>
         <ol class="demandes-feed discussions-feed">
             @foreach (var m in c.Messages.TakeLast(60))
             {
@@ -255,20 +292,29 @@
                         }
                         else { <button type="button" class="lnk-btn discussions-forward" disabled="@busy" @onclick="() => Forward(m, c)">Transférer</button> }
                     </div>
-                    @if (m.Subject.Length > 0) { <div class="demandes-mail-subject">@m.Subject</div> }
+                    @if (m.Subject.Length > 0 && MailCenter.Topic(m.Subject) != MailCenter.Topic(c.Subject)) { <div class="demandes-mail-subject">@m.Subject</div> }
                     @if (Others(m, c).Length > 0) { <div class="faint discussions-copies">Aussi à : @(string.Join(", ", Others(m, c)))</div> }
                     @if (m.Html is { } html)
                     {
-                        var images = imagesShown.Contains(m.Key);
-                        <div class="discussions-html"><iframe class="mail-html" title="Message de @(m.Folder == "sent" ? "vous" : c.Name)" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="@Frame(html, images)"></iframe></div>
-                        @if (!images && html.Contains("<img", StringComparison.OrdinalIgnoreCase))
-                        {
-                            <button type="button" class="lnk-btn" @onclick="() => imagesShown.Add(m.Key)">Afficher les images</button>
-                        }
+                        // Your own mails and your clients' show their images; any other sender's wait for a click.
+                        var images = imagesShown.Contains(m.Key) || m.Folder == "sent" || client is not null;
+                        var quotes = quotesShown.Contains(m.Key);
+                        var plain = IsPlain(html);
+                        <div class="discussions-html @(plain ? "plain" : "")"><iframe class="mail-html @(plain ? "plain" : "")" title="Message de @(m.Folder == "sent" ? "vous" : c.Name)" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="@Frame(html, images, quotes)"></iframe></div>
+                        <div class="discussions-more">
+                            @if (QuoteStart(html) >= 0) { <button type="button" class="lnk-btn" aria-expanded="@quotes.ToString().ToLowerInvariant()" @onclick="() => Toggle(quotesShown, m.Key)">@(quotes ? "Masquer le message cité" : "Afficher le message cité")</button> }
+                            @if (!images && html.Contains("<img", StringComparison.OrdinalIgnoreCase)) { <button type="button" class="lnk-btn" @onclick="() => imagesShown.Add(m.Key)">Afficher les images</button> }
+                        </div>
                     }
                     else
                     {
-                        <p class="discussions-text">@(m.Text.Length > 0 ? m.Text : "(message sans texte)")</p>
+                        var (own, cited) = SplitText(m.Text);
+                        var quotes = quotesShown.Contains(m.Key);
+                        <p class="discussions-text">@(own.Length > 0 ? own : cited.Length == 0 ? "(message sans texte)" : "")@if (quotes && cited.Length > 0) { <span class="discussions-cited">@cited</span> }</p>
+                        @if (cited.Length > 0)
+                        {
+                            <div class="discussions-more"><button type="button" class="lnk-btn" aria-expanded="@quotes.ToString().ToLowerInvariant()" @onclick="() => Toggle(quotesShown, m.Key)">@(quotes ? "Masquer le message cité" : "Afficher le message cité")</button></div>
+                        }
                     }
                     @if (m.Attachments.Length > 0)
                     {
@@ -284,11 +330,21 @@
             }
         </ol>
         @if (folder is "drafts" or "junk") { return; }
+        @if (!replying && Blank(body))
+        {
+            <div class="discussions-replybar">
+                <button type="button" class="btn primary" disabled="@busy" @onclick="() => StartReply(null)">Répondre</button>
+                @if (AllRecipients(c) is { Length: > 0 } all) { <button type="button" class="btn" disabled="@busy" @onclick="() => StartReply(all)">Répondre à tous (@(all.Length + 1))</button> }
+                @if (c.Messages.LastOrDefault(m => m.Folder != "drafts") is { } toForward) { <button type="button" class="btn" disabled="@busy" @onclick="() => Forward(toForward, c)">Transférer</button> }
+            </div>
+            return;
+        }
         <fieldset class="demandes-composer" disabled="@busy">
             <legend class="sr-only">Répondre à @c.Name</legend>
-            <div class="form-row">
-                <label class="field">Objet <input id="reply-subject" @bind="subject" @bind:event="oninput" maxlength="250" /></label>
-                @if (mail!.Accounts.Count > 1) { <label class="field">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label> }
+            <div class="demandes-composer-head">
+                @if (editingSubject) { <label class="field discussions-subject">Objet <input id="reply-subject" @bind="subject" @bind:event="oninput" maxlength="250" /></label> }
+                else { <span class="faint">Objet : « @subject » <button type="button" class="lnk-btn" @onclick="EditSubject">modifier</button></span> }
+                @if (mail!.Accounts.Count > 1) { <label class="field discussions-from">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label> }
             </div>
             @if (showCc || replyCc.Length > 0)
             {
@@ -298,14 +354,8 @@
             @Writing(c)
             @Attachments(files)
             <div class="row-actions">
-                @if (AllRecipients(c) is { Length: > 0 } everyone && replyCc.Length == 0)
-                {
-                    <button type="button" class="btn small" @onclick="() => ReplyAll(everyone)">Répondre à tous (@(everyone.Length + 1))</button>
-                }
-                else if (!showCc && replyCc.Length == 0)
-                {
-                    <button type="button" class="btn small" @onclick="() => showCc = true">Ajouter un Cc</button>
-                }
+                @if (!showCc && replyCc.Length == 0) { <button type="button" class="btn small" @onclick="() => showCc = true">Ajouter un Cc</button> }
+                <button type="button" class="btn small discussions-cancel" @onclick="CancelReply">Annuler</button>
                 <button type="button" class="btn" disabled="@(busy || Blank(body))" @onclick="() => SaveDraft(c)">Enregistrer le brouillon</button>
                 <button type="button" class="btn primary" disabled="@(busy || Blank(body) || subject.Trim().Length == 0)" @onclick="() => Send(c)"><Icon Name="send" Size="15" />Envoyer</button>
             </div>
@@ -408,12 +458,43 @@
     }
 
     /// <summary>The HTML of a message for a sandboxed frame: no script, no form, links open in the browser, distant images only when asked.</summary>
-    public static string Frame(string html, bool images) =>
+    public static string Frame(string html, bool images, bool quotes = true) =>
         "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\">"
         + $"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:{(images ? " https: http:" : "")}\">"
         + "<style>html,body{margin:0;padding:0;overflow-y:hidden;background:#fff;color:#1d1d1f;font:14px/1.55 'Segoe UI',system-ui,sans-serif;overflow-wrap:anywhere}"
-        + "body{padding:14px 16px}img{max-width:100%;height:auto}table{max-width:100%}a{color:#2563eb}</style></head><body>"
-        + RefreshTag().Replace(html, "") + "</body></html>";
+        + "body{padding:14px 16px}img{max-width:100%;height:auto}table{max-width:100%}a{color:#2563eb}.gmail_signature_prefix{display:none}"
+        // A plain mail takes the colours of the page (ui.js sets them): no white block for three lines of text.
+        + (IsPlain(html) ? "html,body{background:transparent!important;color:var(--text,#1d1d1f)}body{padding:0}*{color:inherit!important;background-color:transparent!important}a{color:var(--link,#2563eb)!important}" : "")
+        + (quotes ? "" : QuoteSelectors + "{display:none!important}")
+        // Blocked images would show as broken icons: hidden until shown.
+        + (images ? "" : "img:not([src^=\"data:\"]){display:none!important}")
+        + "</style></head><body>"
+        + SignatureDashes.Replace(RefreshTag().Replace(html, ""), "$1") + "</body></html>";
+
+    // The quoted history of a reply, as Gmail, Thunderbird, Apple Mail and Outlook mark it.
+    private const string QuoteSelectors = ".gmail_quote,.gmail_quote_container,blockquote[type=cite],.moz-cite-prefix,#divRplyFwdMsg,#divRplyFwdMsg~*,#appendonsend~*";
+    private static readonly System.Text.RegularExpressions.Regex QuoteMark = new(@"gmail_quote|type\s*=\s*[""']?cite|moz-cite-prefix|divRplyFwdMsg|appendonsend",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex RichMark = new(@"<table|<img|bgcolor|background(-image)?\s*:",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+    // « -- » before a signature, right after a tag (Thunderbird, old signatures of this program).
+    private static readonly System.Text.RegularExpressions.Regex SignatureDashes = new(@"(>|^)\s*--\s*<br\s*/?>",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex TextQuote = new(@"^(>|Le .{4,200} a écrit ?:\s*$|On .{4,200} wrote:\s*$|-{2,} ?(Original Message|Message d.origine) ?-{2,}|De ?: .+$)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static int QuoteStart(string html) => QuoteMark.Match(html) is { Success: true } match ? match.Index : -1;
+
+    /// <summary>A mail without layout of its own (no table, image or background before the quoted history): shown in the page's colours.</summary>
+    public static bool IsPlain(string html) => !RichMark.IsMatch(QuoteStart(html) is var start and >= 0 ? html[..start] : html);
+
+    /// <summary>A text mail cut where the quoted history begins, its « -- » signature line dropped.</summary>
+    public static (string Own, string Cited) SplitText(string text)
+    {
+        text = System.Text.RegularExpressions.Regex.Replace(text.Replace("\r\n", "\n"), @"^-- ?$\n?", "", System.Text.RegularExpressions.RegexOptions.Multiline);
+        var match = TextQuote.Match(text);
+        return match.Success ? (text[..match.Index].TrimEnd(), "\n\n" + text[match.Index..].Trim()) : (text.Trim(), "");
+    }
 
     private static readonly System.Text.RegularExpressions.Regex Refresh = new(@"<meta[^>]+http-equiv\s*=\s*[""']?refresh[^>]*>",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);

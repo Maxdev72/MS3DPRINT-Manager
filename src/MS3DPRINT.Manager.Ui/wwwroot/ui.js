@@ -48,6 +48,12 @@ const fitFrame = frame => {
     try {
         const doc = frame.contentDocument;
         if (!doc?.body) return;
+        if (frame.classList.contains("plain")) {
+            const page = getComputedStyle(frame), root = getComputedStyle(document.documentElement);
+            doc.documentElement.style.colorScheme = page.colorScheme;
+            doc.documentElement.style.setProperty("--text", page.color);
+            doc.documentElement.style.setProperty("--link", root.getPropertyValue("--accent").trim() || "#2563eb");
+        }
         doc.body.style.zoom = "";
         const wide = doc.documentElement.scrollWidth, room = frame.clientWidth;
         if (room > 0 && wide > room + 2) doc.body.style.zoom = Math.max(room / wide, .5);

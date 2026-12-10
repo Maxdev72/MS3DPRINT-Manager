@@ -9,7 +9,7 @@
         <button type="button" class="rich-tool" title="Souligné (Ctrl+U)" aria-label="Souligné" @onmousedown:preventDefault @onclick='() => Exec("underline")'><u>S</u></button>
         <button type="button" class="rich-tool" title="Liste à puces" aria-label="Liste à puces" @onmousedown:preventDefault @onclick='() => Exec("insertUnorderedList")'>• Liste</button>
         <button type="button" class="rich-tool" title="Ajouter un lien" aria-label="Ajouter un lien" aria-expanded="@linking.ToString().ToLowerInvariant()" @onmousedown:preventDefault @onclick="StartLink">Lien</button>
-        <button type="button" class="rich-tool" title="Retirer la mise en forme" aria-label="Retirer la mise en forme" @onmousedown:preventDefault @onclick='() => Exec("removeFormat")'>Aa</button>
+        <button type="button" class="rich-tool" title="Retirer la mise en forme" aria-label="Retirer la mise en forme" @onmousedown:preventDefault @onclick='() => Exec("removeFormat")'>Sans style</button>
         @if (linking)
         {
             <span class="rich-link">

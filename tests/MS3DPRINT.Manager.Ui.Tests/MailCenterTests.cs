@@ -186,6 +186,24 @@ public sealed class MailCenterTests : IDisposable
     }
 
     [Fact]
+    public void QuotedHistoryIsFoldedAndPlainMailsTakeThePageColours()
+    {
+        var reply = "<div dir=\"ltr\">Merci !<br>-- <br>Yannick</div><div class=\"gmail_quote\"><table><tr><td>bannière</td></tr></table></div>";
+        Assert.True(Pages.Discussions.IsPlain(reply));
+        Assert.False(Pages.Discussions.IsPlain("<table><tr><td>Newsletter</td></tr></table>"));
+        var folded = Pages.Discussions.Frame(reply, images: false, quotes: false);
+        Assert.Contains(".gmail_quote,", folded);
+        Assert.Contains("display:none!important", folded);
+        Assert.DoesNotContain("-- <br>", folded);
+        Assert.DoesNotContain("blockquote[type=cite]", Pages.Discussions.Frame(reply, images: false, quotes: true));
+        Assert.Equal(-1, Pages.Discussions.QuoteStart("<p>Bonjour</p>"));
+
+        var (own, cited) = Pages.Discussions.SplitText("Bonjour,\nC'est noté.\n-- \nYannick\n\nLe 8 déc. 2026 à 17:04, Maxime a écrit :\n> Voici le devis");
+        Assert.Equal("Bonjour,\nC'est noté.\nYannick", own);
+        Assert.StartsWith("\n\nLe 8 déc.", cited);
+    }
+
+    [Fact]
     public void TheSignatureFollowsTheText()
     {
         var center = Open();
