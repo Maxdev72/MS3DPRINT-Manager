@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+- Envoyer un message est bien plus rapide : l'envoi n'attend plus la fin d'une relève en cours, et la copie dans Envoyés (IONOS) ainsi que le retrait du brouillon se font ensuite, sans faire patienter.
+
 ## Version 1.8.6 — 10 décembre 2026
 
 - Discussions occupe toute la largeur et commence tout en haut : « Écrire » et la relève en tête des dossiers, la recherche en tête de la liste.

@@ -639,26 +639,43 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         var recipient = Address(to) ?? throw new ArgumentException("L’adresse du destinataire n’est pas valide.");
         var copies = Copies(cc);
         if (files.Sum(f => new FileInfo(f).Length) > 20 * 1024 * 1024) throw new ArgumentException("Les pièces jointes dépassent 20 Mo.");
-        await gate.WaitAsync(stop.Token);
+        // Sending does not wait for a relève in progress: the gate only guards the local copy, which is filed afterwards.
+        var account = Accounts.FirstOrDefault(a => a.Id == accountId) ?? throw new InvalidOperationException("Choisissez la boîte d’envoi.");
+        lock (sends)
+        {
+            sends.RemoveAll(s => s.At < DateTimeOffset.Now.AddHours(-1));
+            if (sends.Count(s => s.AccountId == account.Id) >= 30)
+                throw new InvalidOperationException("Trente messages envoyés depuis une heure : attendez un peu avant le suivant.");
+        }
+        var server = ServerOf(account.Kind);
+        var message = await Build(account, [recipient], copies, subject.Trim(), body, html, parent, files);
+        using (var timeout = Deadline(TimeSpan.FromMinutes(3)))
+        using (var smtp = new SmtpClient())
+        {
+            await Connect(smtp, server, account.Address, account.Password, timeout.Token);
+            await smtp.SendAsync(message, timeout.Token);
+        }
+        lock (sends) sends.Add((account.Id, DateTimeOffset.Now));
+        // The copy in Envoyés (IONOS) and the draft's removal go on behind: the message has left, no need to wait for them.
+        _ = Task.Run(() => FileSentAsync(account, server, message, body, files, draft));
+        return message.MessageId ?? "";
+    }
+
+    private readonly List<(string AccountId, DateTimeOffset At)> sends = [];
+
+    /// <summary>After a sending: the copy in Envoyés (Gmail files it itself), the draft out of Brouillons, the message in the local copy.</summary>
+    private async Task FileSentAsync(Account account, Server server, MimeMessage message, string body, IReadOnlyList<string> files, string? draft)
+    {
+        try { await gate.WaitAsync(stop.Token); }
+        catch (OperationCanceledException) { return; }
         try
         {
             EnsureLoaded();
-            var account = accounts.FirstOrDefault(a => a.Id == accountId) ?? throw new InvalidOperationException("Choisissez la boîte d’envoi.");
             var box = boxes[account.Id];
-            if (box.Messages.Count(m => m.Folder == "sent" && m.Uid == 0 && m.At > DateTimeOffset.Now.AddHours(-1)) >= 30)
-                throw new InvalidOperationException("Trente messages envoyés depuis une heure : attendez un peu avant le suivant.");
-            var server = ServerOf(account.Kind);
-            var message = await Build(account, [recipient], copies, subject.Trim(), body, html, parent, files);
-            using var timeout = Deadline(TimeSpan.FromMinutes(3));
-            using (var smtp = new SmtpClient())
-            {
-                await Connect(smtp, server, account.Address, account.Password, timeout.Token);
-                await smtp.SendAsync(message, timeout.Token);
-            }
-            // Gmail files the copy itself; IONOS does not. The draft it came from leaves Brouillons.
             if (!server.KeepsSentCopy || draft is not null)
                 try
                 {
+                    using var timeout = Deadline(TimeSpan.FromMinutes(3));
                     using var imap = new ImapClient();
                     await Connect(imap, server, account.Address, account.Password, timeout.Token);
                     if (!server.KeepsSentCopy)
@@ -670,9 +687,12 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                     if (draft is not null) await RemoveDraft(imap, box, draft, timeout.Token);
                 }
                 catch (Exception ex) when (IsMailFailure(ex)) { Error = "Message envoyé, mais sa copie ou son brouillon n’a pas pu être rangé : " + Describe(ex); }
-            box.Messages.Add(Local(account, "sent", message, body, html, files));
+            box.Messages.Add(Local(account, "sent", message, body, true, files));
             SaveBox(account.Id);
-            return message.MessageId ?? "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            Error = "Message envoyé, mais sa copie locale n’a pas pu être enregistrée : " + ex.Message;
         }
         finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }
