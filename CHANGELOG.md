@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.6 — 10 décembre 2026
+
 - Discussions occupe toute la largeur et commence tout en haut : « Écrire » et la relève en tête des dossiers, la recherche en tête de la liste.
 - « Toutes les boîtes » réunit la Réception IONOS et Gmail ; une boîte en défaut montre un point rouge, la raison au survol, au lieu d'un long bandeau.
 - La réponse s'écrit sous le message, l'original reste sous les yeux.
