@@ -461,10 +461,10 @@
     public static string Frame(string html, bool images, bool quotes = true) =>
         "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\">"
         + $"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:{(images ? " https: http:" : "")}\">"
-        + "<style>html,body{margin:0;padding:0;overflow-y:hidden;background:#fff;color:#1d1d1f;font:14px/1.55 'Segoe UI',system-ui,sans-serif;overflow-wrap:anywhere}"
-        + "body{padding:14px 16px}img{max-width:100%;height:auto}table{max-width:100%}a{color:#2563eb}.gmail_signature_prefix{display:none}"
+        + "<style>html{overflow:hidden}html,body{margin:0;padding:0;background:#fff;color:#1d1d1f;font:14px/1.55 'Segoe UI',system-ui,sans-serif;overflow-wrap:break-word}"
+        + "body{padding:14px 16px}img{max-width:100%;height:auto}a{color:#2563eb}.gmail_signature_prefix{display:none}"
         // A plain mail takes the colours of the page (ui.js sets them): no white block for three lines of text.
-        + (IsPlain(html) ? "html,body{background:transparent!important;color:var(--text,#1d1d1f)}body{padding:0}*{color:inherit!important;background-color:transparent!important}a{color:var(--link,#2563eb)!important}" : "")
+        + (IsPlain(html) ? "html,body{background:transparent!important;color:var(--text,#1d1d1f)!important}body{padding:0}body *{color:inherit!important;background-color:transparent!important}a{color:var(--link,#2563eb)!important}" : "")
         + (quotes ? "" : QuoteSelectors + "{display:none!important}")
         // Blocked images would show as broken icons: hidden until shown.
         + (images ? "" : "img:not([src^=\"data:\"]){display:none!important}")

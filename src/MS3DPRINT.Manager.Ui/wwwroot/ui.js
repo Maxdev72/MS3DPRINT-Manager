@@ -55,16 +55,24 @@ const fitFrame = frame => {
             doc.documentElement.style.setProperty("--link", root.getPropertyValue("--accent").trim() || "#2563eb");
         }
         doc.body.style.zoom = "";
-        const wide = doc.documentElement.scrollWidth, room = frame.clientWidth;
+        const wide = Math.max(doc.documentElement.scrollWidth, doc.body.scrollWidth), room = frame.clientWidth;
         if (room > 0 && wide > room + 2) doc.body.style.zoom = Math.max(room / wide, .5);
-        frame.style.height = Math.min(doc.documentElement.scrollHeight + 2, 6000) + "px";
+        // A scaled-down mail is shorter than its layout: its box gives the height seen.
+        const tall = doc.body.style.zoom ? Math.ceil(doc.body.getBoundingClientRect().bottom) : doc.documentElement.scrollHeight;
+        frame.style.height = Math.min(tall + 2, 6000) + "px";
     } catch { }
 };
 window.ms3d.fitFrames = () => document.querySelectorAll("iframe.mail-html").forEach(frame => {
     const ready = () => { fitFrame(frame); frame.contentDocument?.querySelectorAll("img").forEach(img => img.complete || img.addEventListener("load", () => fitFrame(frame))); };
-    if (!frame.dataset.fit) { frame.dataset.fit = "1"; frame.addEventListener("load", ready); }
+    if (!frame.dataset.fit) {
+        frame.dataset.fit = "1";
+        frame.addEventListener("load", ready);
+        // Distant images can hold the load event a long time: fit what is already laid out.
+        [300, 1200, 3000].forEach(delay => setTimeout(() => fitFrame(frame), delay));
+    }
     // srcdoc is often loaded before this runs: its load event is already gone.
-    if (frame.contentDocument?.readyState === "complete" && frame.contentDocument.body?.childNodes.length) ready();
+    // Waiting images (interactive) do not hold the fitting: their load fits again.
+    if (frame.contentDocument && frame.contentDocument.readyState !== "loading" && frame.contentDocument.body?.childNodes.length) ready();
 });
 window.addEventListener("resize", () => document.querySelectorAll("iframe.mail-html").forEach(fitFrame));
 // Discussions: the formatted message being written. Whatever comes in (draft, template) is cleaned to a few harmless tags;

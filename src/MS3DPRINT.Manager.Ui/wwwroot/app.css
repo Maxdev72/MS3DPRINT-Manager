@@ -920,8 +920,10 @@ a.cal-row-title:hover { text-decoration: underline; }
 @media (max-width: 640px) { .demandes-row { flex-wrap: wrap; } .demandes-next { justify-content: flex-start; flex-basis: 100%; padding-left: 54px; } .demandes-next-text { align-items: flex-start; text-align: left; } .demandes .btn { height: auto; min-height: 34px; padding-top: 8px; padding-bottom: 8px; white-space: normal; } }
 
 /* Discussions: conversations on the left, the thread and the reply on the right. */
-.discussions-layout { display: grid; grid-template-columns: clamp(300px, 28vw, 420px) minmax(0, 1fr); gap: clamp(24px, 2.5vw, 44px); align-items: start; min-height: 0; }
-.discussions-list { display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 190px); overflow-y: auto; padding-right: 6px; }
+/* The page fills the content area: the list and the thread scroll on their own, the reply bar stays in sight. */
+.page.discussions { height: 100%; min-height: 560px; box-sizing: border-box; }
+.discussions-layout { display: grid; grid-template-columns: clamp(300px, 28vw, 420px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: clamp(24px, 2.5vw, 44px); flex: 1 1 0; min-height: 0; }
+.discussions-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; padding-right: 6px; }
 .discussions-empty { padding: 24px 6px; }
 .discussions-row { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px 12px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background .15s; }
 .discussions-row:hover { background: var(--hover); }
@@ -934,11 +936,12 @@ a.cal-row-title:hover { text-decoration: underline; }
 .discussions-row-sub { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .discussions-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .discussions-tags .badge { height: 20px; font-size: 11.5px; padding: 0 7px; text-decoration: none; }
-.discussions-thread { display: flex; flex-direction: column; gap: 18px; min-width: 0; height: calc(100vh - 190px); min-height: 420px; }
+.discussions-thread { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 0; }
 .discussions-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .discussions-head h2 { margin: 0; font-size: 20px; font-weight: 500; overflow-wrap: anywhere; }
 .discussions-head .row-actions { flex-wrap: wrap; }
-.discussions-feed { flex: 1 1 auto; min-height: 160px; overflow-y: auto; padding-right: 6px; }
+.discussions-feed { flex: 1 1 auto; min-height: 120px; overflow-y: auto; padding-right: 6px; }
+.discussions-thread > .discussions-head, .discussions-thread > .demandes-composer, .discussions-thread > .discussions-replybar { flex: none; }
 .discussions-replybar { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .discussions-more { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .discussions-more:empty { display: none; }
@@ -947,10 +950,12 @@ a.cal-row-title:hover { text-decoration: underline; }
 .discussions-from { min-width: 220px; }
 .discussions-cancel { margin-right: auto; }
 .discussions-html.plain, .mail-html.plain { background: transparent; border-radius: 0; }
+/* A laid-out mail takes the whole width of a bubble (a frame has no width of its own). */
+.demandes-mail:has(.discussions-html:not(.plain)) { width: 88%; }
 .discussions-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .discussions-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .discussions-files .badge { gap: 4px; }
-@media (max-width: 1000px) { .discussions-layout { grid-template-columns: 1fr; } .discussions-list { max-height: 40vh; } .discussions-thread { height: auto; } }
+@media (max-width: 1000px) { .discussions-layout { grid-template-columns: 1fr; } .page.discussions { height: auto; } .discussions-layout { grid-template-rows: auto; } .discussions-list { max-height: 40vh; } }
 .nav-count { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--panel); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
 .discussions-writing { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; }
 .discussions-writing .select { max-width: 220px; }
