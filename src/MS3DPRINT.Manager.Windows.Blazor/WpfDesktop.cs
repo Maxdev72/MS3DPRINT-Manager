@@ -122,6 +122,26 @@ internal sealed class WpfDesktop : IDesktop
     /// <summary>Hides the window behind an icon of the notification area (bottom right of the taskbar).</summary>
     public void MinimizeToTray(Window window)
     {
+        EnsureTray();
+        _tray!.Visible = true;
+        window.Hide();
+    }
+
+    private string? _alertPage;
+
+    public void Alert(string title, string text, string page) => Application.Current.Dispatcher.BeginInvoke(() =>
+    {
+        var main = Application.Current.MainWindow;
+        if (main is null || (main.IsVisible && main.IsActive && main.WindowState != WindowState.Minimized)) return;
+        EnsureTray();
+        _alertPage = page;
+        // The icon is only needed for the notification while the window is shown: it leaves with it.
+        _tray!.Visible = true;
+        _tray.ShowBalloonTip(8000, title, text, System.Windows.Forms.ToolTipIcon.None);
+    });
+
+    private void EnsureTray()
+    {
         if (_tray is null)
         {
             var menu = new System.Windows.Forms.ContextMenuStrip();
@@ -135,9 +155,13 @@ internal sealed class WpfDesktop : IDesktop
                 Text = "MS3DPRINT Manager", ContextMenuStrip = menu
             };
             _tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) RestoreFromTray(); };
+            _tray.BalloonTipClicked += (_, _) =>
+            {
+                RestoreFromTray();
+                if (_alertPage is { } page) PageRequested?.Invoke(page);
+            };
+            _tray.BalloonTipClosed += (_, _) => { if (Application.Current.MainWindow?.IsVisible == true) _tray.Visible = false; };
         }
-        _tray.Visible = true;
-        window.Hide();
     }
 
     private void RestoreFromTray()

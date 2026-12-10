@@ -20,17 +20,20 @@ namespace MS3DPRINT.Manager.Services;
 public sealed partial class MailCenter(string directory, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect) : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const int FirstDays = 90, BatchSize = 200, TextLimit = 20_000;
+    private const int FirstDays = 90, BatchSize = 200, TextLimit = 20_000, KeptDays = 365;
     private readonly SemaphoreSlim gate = new(1);
     private readonly CancellationTokenSource stop = new();
     private List<Account> accounts = [];
     private readonly Dictionary<string, Box> boxes = [];
     private bool loaded;
+    // What the pages read: replaced whole after each change, never modified while a sync runs on another thread.
+    private volatile Snapshot view = new([], []);
+    private sealed record Snapshot(Message[] Messages, Dictionary<string, DateTimeOffset> Closed);
 
     public sealed record Account(string Id, string Kind, string Address, string Password);
     public sealed record Attachment(string Name, long Size);
     public sealed record Message(string Key, string AccountId, string Folder, uint Uid, string MessageId, string FromAddress, string FromName,
-        string[] To, string Subject, string Text, DateTimeOffset At, bool Seen, Attachment[] Attachments, string[] References);
+        string[] To, string Subject, string Text, DateTimeOffset At, bool Seen, Attachment[] Attachments, string[] References, bool Automated = false);
     public sealed class Box
     {
         public uint InboxValidity { get; set; }
@@ -45,7 +48,17 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     {
         public Message Last => Messages[^1];
         public int Unread => Messages.Count(m => m.Folder == "inbox" && !m.Seen);
+        /// <summary>Only newsletters and automatic notices, never answered: shown under « Autres ».</summary>
+        public bool Automated => Messages.All(m => m.Folder == "inbox" && m.Automated);
     }
+    public sealed record Template(string Name, string Text);
+    /// <summary>The signature added to each message sent from Discussions, the models of reply and the review page they can name.</summary>
+    public sealed record Writing(string Signature, string ReviewLink, Template[] Templates);
+    public static readonly Writing DefaultWriting = new("Maxime\nMS3DPRINT · impression 3D\nms3dprint.fr", "", [
+        new("Relance du devis", "Bonjour {prenom},\n\nAvez-vous pu consulter le devis ? Je reste disponible pour toute question ou pour l’ajuster."),
+        new("Commande prête", "Bonjour {prenom},\n\nVotre commande est prête. Dites-moi quand vous souhaitez la récupérer ou si je vous l’envoie."),
+        new("Demande d’avis", "Bonjour {prenom},\n\nMerci encore pour votre confiance. Si vous êtes satisfait, un avis m’aiderait beaucoup : {lien_avis}\n\nBonne journée"),
+    ]);
     private sealed record Server(string Imap, string Smtp, bool KeepsSentCopy, string Label);
 
     public static readonly IReadOnlyDictionary<string, string> Kinds = new Dictionary<string, string> { ["ionos"] = "IONOS", ["gmail"] = "Gmail" };
@@ -56,12 +69,34 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         _ => throw new ArgumentException("Type de boîte inconnu.")
     };
 
+    /// <summary>New messages received since the last pass (never at the first pass of a box), for the alerts.</summary>
+    public event Action<IReadOnlyList<Message>>? Arrived;
     public string? Error { get; private set; }
     public DateTimeOffset? LastSync { get; private set; }
     public event Action? Changed;
     public IReadOnlyList<Account> Accounts { get { EnsureLoaded(); return accounts; } }
     private string AccountsPath => Path.Combine(directory, "comptes");
     private string BoxPath(string id) => Path.Combine(directory, id + ".boite");
+    private string WritingPath => Path.Combine(directory, "redaction");
+
+    public Writing ReadWriting()
+    {
+        try { return File.Exists(WritingPath) ? JsonSerializer.Deserialize<Writing>(unprotect(File.ReadAllBytes(WritingPath)), Json) ?? DefaultWriting : DefaultWriting; }
+        catch (Exception ex) when (ex is IOException or JsonException or CryptographicException or UnauthorizedAccessException) { return DefaultWriting; }
+    }
+
+    public void SaveWriting(Writing writing)
+    {
+        Directory.CreateDirectory(directory);
+        Write(WritingPath, protect(JsonSerializer.SerializeToUtf8Bytes(writing, Json)));
+    }
+
+    /// <summary>Unread messages of the main conversations (newsletters left aside), for the menu.</summary>
+    public int Unread => Conversations().Where(c => !c.Automated).Sum(c => c.Unread);
+
+    private void Publish() => view = new([.. boxes.Values.SelectMany(b => b.Messages)],
+        boxes.Values.SelectMany(b => b.Closed).GroupBy(c => c.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Max(c => c.Value), StringComparer.OrdinalIgnoreCase));
 
     private void EnsureLoaded()
     {
@@ -78,6 +113,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         {
             Error = "La copie locale de la messagerie est illisible : synchronisez de nouveau.";
         }
+        Publish();
     }
 
     /// <summary>The IONOS box set up for the requests comes along the first time, so nothing has to be typed again.</summary>
@@ -112,7 +148,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             Error = null;
             return account;
         }
-        finally { gate.Release(); Changed?.Invoke(); }
+        finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }
 
     /// <summary>Forgets the box on this PC only (password and copy); nothing changes on the server.</summary>
@@ -127,16 +163,15 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             SaveAccounts();
             if (File.Exists(BoxPath(id))) File.Delete(BoxPath(id));
         }
-        finally { gate.Release(); Changed?.Invoke(); }
+        finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }
 
     public IReadOnlyList<Conversation> Conversations()
     {
         EnsureLoaded();
         var own = accounts.Select(a => a.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var closed = boxes.Values.SelectMany(b => b.Closed).GroupBy(c => c.Key, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Max(c => c.Value), StringComparer.OrdinalIgnoreCase);
-        return Group(boxes.Values.SelectMany(b => b.Messages), own)
+        var (messages, closed) = (view.Messages, view.Closed);
+        return Group(messages, own)
             .Where(c => !closed.TryGetValue(c.Address, out var at) || c.Last.At > at)
             .OrderByDescending(c => c.Last.At).ToArray();
     }
@@ -175,6 +210,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     {
         await gate.WaitAsync(stop.Token);
         var problems = new List<string>();
+        var arrived = new List<Message>();
         try
         {
             EnsureLoaded();
@@ -186,8 +222,9 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                     using var imap = new ImapClient();
                     await Connect(imap, ServerOf(account.Kind), account.Address, account.Password, timeout.Token);
                     var box = boxes[account.Id];
-                    await SyncFolder(account, box, imap.Inbox, "inbox", timeout.Token);
-                    await SyncFolder(account, box, SentFolder(imap), "sent", timeout.Token);
+                    await SyncFolder(account, box, imap.Inbox, "inbox", timeout.Token, arrived);
+                    await SyncFolder(account, box, SentFolder(imap), "sent", timeout.Token, arrived);
+                    Prune(box, DateTimeOffset.Now);
                     SaveBox(account.Id);
                 }
                 catch (Exception ex) when (IsMailFailure(ex))
@@ -198,10 +235,18 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             Error = problems.Count == 0 ? null : string.Join(" · ", problems);
             LastSync = DateTimeOffset.Now;
         }
-        finally { gate.Release(); Changed?.Invoke(); }
+        finally { Publish(); gate.Release(); Changed?.Invoke(); }
+        if (arrived.Count > 0) Arrived?.Invoke(arrived);
     }
 
-    private async Task SyncFolder(Account account, Box box, IMailFolder folder, string name, CancellationToken token)
+    /// <summary>The copy keeps a year: older messages stay on the server, the next passes never fetch them again.</summary>
+    public static void Prune(Box box, DateTimeOffset now)
+    {
+        box.Messages.RemoveAll(m => m.At < now.AddDays(-KeptDays));
+        foreach (var old in box.Closed.Where(c => c.Value < now.AddDays(-KeptDays)).Select(c => c.Key).ToArray()) box.Closed.Remove(old);
+    }
+
+    private async Task SyncFolder(Account account, Box box, IMailFolder folder, string name, CancellationToken token, List<Message> arrived)
     {
         await folder.OpenAsync(FolderAccess.ReadOnly, token);
         var inbox = name == "inbox";
@@ -232,16 +277,19 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         for (var start = 0; start < pending.Count && start < BatchSize * 5; start += BatchSize)
         {
             var uids = pending.Skip(start).Take(BatchSize).ToList();
-            await FetchBatch(account, box, folder, name, uids, token);
+            var added = await FetchBatch(account, box, folder, name, uids, token);
+            // The first pass of a box brings its backlog: no alert for it.
+            if (last != 0) arrived.AddRange(added.Where(m => m.Folder == "inbox" && !m.Seen));
             if (inbox) box.InboxLast = uids[^1].Id; else box.SentLast = uids[^1].Id;
         }
     }
 
-    private async Task FetchBatch(Account account, Box box, IMailFolder folder, string name, IList<UniqueId> uids, CancellationToken token)
+    private async Task<List<Message>> FetchBatch(Account account, Box box, IMailFolder folder, string name, IList<UniqueId> uids, CancellationToken token)
     {
         var inbox = name == "inbox";
-        var summaries = await folder.FetchAsync(uids, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags
-            | MessageSummaryItems.References | MessageSummaryItems.BodyStructure, token);
+        var added = new List<Message>();
+        var summaries = await folder.FetchAsync(uids, new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags
+            | MessageSummaryItems.References | MessageSummaryItems.BodyStructure, BulkHeaders), token);
         foreach (var summary in summaries.OrderBy(s => s.UniqueId.Id))
         {
             var envelope = summary.Envelope ?? new Envelope();
@@ -255,11 +303,28 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 envelope.MessageId ?? "", from?.Address ?? "", from?.Name ?? "", [.. envelope.To.Mailboxes.Select(t => t.Address)],
                 envelope.Subject ?? "", Trim(text), envelope.Date ?? DateTimeOffset.UtcNow, !inbox || (summary.Flags?.HasFlag(MessageFlags.Seen) ?? false),
                 [.. summary.Attachments.Select(a => new Attachment(a.FileName ?? "pièce jointe", a.Octets))],
-                [.. (summary.References ?? new MessageIdList()).Append(envelope.InReplyTo ?? "").Where(r => r.Length > 0)]);
+                [.. (summary.References ?? new MessageIdList()).Append(envelope.InReplyTo ?? "").Where(r => r.Length > 0)],
+                inbox && IsAutomated(from?.Address ?? "", summary.Headers));
             // A message sent from here was kept until the Sent folder has it.
             if (!inbox && message.MessageId.Length > 0) box.Messages.RemoveAll(m => m.Uid == 0 && m.MessageId == message.MessageId);
             box.Messages.Add(message);
+            added.Add(message);
         }
+        return added;
+    }
+
+    private static readonly string[] BulkHeaders = ["List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
+    [GeneratedRegex(@"^(no-?reply|ne-?pas-?repondre|donotreply|do-not-reply|newsletter|news|notifications?|mailer-daemon|postmaster|marketing|bounce[s]?)([.+_-].*)?@", RegexOptions.IgnoreCase)]
+    private static partial Regex RobotSender();
+
+    /// <summary>A newsletter or an automatic notice: mailing-list headers, an automatic-reply mark, or a robot sender (no-reply@…).</summary>
+    public static bool IsAutomated(string sender, HeaderList? headers)
+    {
+        if (RobotSender().IsMatch(sender)) return true;
+        if (headers is null) return false;
+        if (headers.Contains("List-Unsubscribe") || headers.Contains("List-Id")) return true;
+        if (headers["Precedence"] is { } precedence && precedence.Trim().ToLowerInvariant() is "bulk" or "list" or "junk") return true;
+        return headers["Auto-Submitted"] is { } auto && !auto.Trim().Equals("no", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Trim(string text)
@@ -336,7 +401,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                     SaveBox(id);
                 }
         }
-        finally { gate.Release(); Changed?.Invoke(); }
+        finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }
 
     private static IMailFolder Destination(ImapClient imap, string kind, bool delete)
@@ -403,7 +468,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 [.. message.References]));
             SaveBox(account.Id);
         }
-        finally { gate.Release(); Changed?.Invoke(); }
+        finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }
 
     /// <summary>Downloads one attachment into a private temporary folder and returns its path, to open it like any file.</summary>

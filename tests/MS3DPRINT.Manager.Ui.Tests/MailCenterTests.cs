@@ -59,5 +59,49 @@ public sealed class MailCenterTests : IDisposable
         Assert.Empty(next.Accounts);
     }
 
+    [Fact]
+    public void NewslettersAndRobotsAreToldApartFromPeople()
+    {
+        var list = new MimeKit.HeaderList { { "List-Unsubscribe", "<mailto:stop@shop.invalid>" } };
+        var bulk = new MimeKit.HeaderList { { "Precedence", "bulk" } };
+        var auto = new MimeKit.HeaderList { { "Auto-Submitted", "auto-replied" } };
+        var person = new MimeKit.HeaderList { { "Auto-Submitted", "no" } };
+        Assert.True(MailCenter.IsAutomated("news@shop.invalid", list));
+        Assert.True(MailCenter.IsAutomated("contact@shop.invalid", bulk));
+        Assert.True(MailCenter.IsAutomated("lea@example.invalid", auto));
+        Assert.True(MailCenter.IsAutomated("no-reply@bank.invalid", null));
+        Assert.True(MailCenter.IsAutomated("notifications+abc@github.invalid", null));
+        Assert.False(MailCenter.IsAutomated("lea@example.invalid", person));
+        Assert.False(MailCenter.IsAutomated("newsroom.dupont@example.invalid", null));
+
+        // A conversation we answered is never filed under « Autres ».
+        var newsletter = Mail("a", "ionos", "inbox", "news@shop.invalid", "contact@ms3dprint.fr", "<1@x>", -30) with { Automated = true };
+        Assert.True(Assert.Single(MailCenter.Group([newsletter], Own)).Automated);
+        var answered = Mail("b", "ionos", "sent", "contact@ms3dprint.fr", "news@shop.invalid", "<2@x>", -20);
+        Assert.False(Assert.Single(MailCenter.Group([newsletter, answered], Own)).Automated);
+    }
+
+    [Fact]
+    public void ModelsTakeTheFirstNameAndTheReviewLink()
+    {
+        Assert.Equal("Bonjour Léa,\nUn avis : https://g.page/r/x", Pages.Discussions.Fill("Bonjour {prenom},\nUn avis : {lien_avis}", "Léa", "https://g.page/r/x"));
+        Assert.Equal("Bonjour,\nUn avis : {lien_avis}", Pages.Discussions.Fill("Bonjour {prenom},\nUn avis : {lien_avis}", "", " "));
+    }
+
+    [Fact]
+    public void TheCopyKeepsOneYear()
+    {
+        var now = DateTimeOffset.Now;
+        var box = new MailCenter.Box
+        {
+            Messages = [Mail("a", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<1@x>", 0) with { At = now.AddDays(-400) },
+                Mail("b", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<2@x>", 0) with { At = now.AddDays(-10) }],
+            Closed = new() { ["old@example.invalid"] = now.AddDays(-400), ["lea@example.invalid"] = now.AddDays(-5) }
+        };
+        MailCenter.Prune(box, now);
+        Assert.Equal("<2@x>", Assert.Single(box.Messages).MessageId);
+        Assert.Equal("lea@example.invalid", Assert.Single(box.Closed).Key);
+    }
+
     public void Dispose() { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
 }

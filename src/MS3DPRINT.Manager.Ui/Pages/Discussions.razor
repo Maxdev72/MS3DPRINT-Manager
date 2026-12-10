@@ -14,7 +14,7 @@
 @implements IDisposable
 
 @* The IONOS and Gmail boxes as conversations, one per correspondent (MailCenter). Boxes are set in Paramètres › Connexions. *@
-<NavigationLock ConfirmExternalNavigation="@HasDraft" />
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigate" ConfirmExternalNavigation="@HasDraft" />
 <div class="page discussions" aria-busy="@busy.ToString().ToLowerInvariant()">
     <header class="proj-head">
         <div class="proj-title">
@@ -24,8 +24,11 @@
         <div class="proj-tools">
             <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, adresse, objet…" data-key="ctrl+f" aria-label="Rechercher une conversation" @bind="search" @bind:event="oninput" /></label>
             <div class="segmented" role="group" aria-label="Afficher">
-                <button type="button" class="@(unreadOnly ? "" : "on")" aria-pressed="@((!unreadOnly).ToString().ToLowerInvariant())" @onclick="() => unreadOnly = false">Toutes</button>
-                <button type="button" class="@(unreadOnly ? "on" : "")" aria-pressed="@unreadOnly.ToString().ToLowerInvariant()" @onclick="() => unreadOnly = true">Non lues</button>
+                @foreach (var (key, label) in Views)
+                {
+                    var count = key == "other" ? 0 : Conversations().Where(c => IsMain(c)).Sum(c => c.Unread);
+                    <button type="button" class="@(view == key ? "on" : "")" aria-pressed="@((view == key).ToString().ToLowerInvariant())" @onclick="() => view = key">@label@if (key == "unread" && count > 0) { <span class="tab-count num">@count</span> }</button>
+                }
             </div>
             <button type="button" class="ibtn" title="Synchroniser" aria-label="Synchroniser" disabled="@(busy || mail is null)" @onclick="Sync"><Icon Name="refresh" Size="15" /></button>
             <button type="button" class="btn primary" data-key="n" disabled="@(busy || mail?.Accounts.Count is null or 0)" @onclick="StartNew"><Icon Name="plus" Size="15" />Nouveau message</button>
@@ -44,7 +47,7 @@
                 @{ var shown = Shown(); }
                 @if (shown.Count == 0)
                 {
-                    <p class="muted discussions-empty">@(search.Length > 0 ? "Aucune conversation ne correspond." : unreadOnly ? "Tout est lu." : mail.LastSync is null ? "Première synchronisation en cours…" : "Aucun message sur les 90 derniers jours.")</p>
+                    <p class="muted discussions-empty">@(search.Length > 0 ? "Aucune conversation ne correspond." : view == "unread" ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première synchronisation en cours…" : "Aucun message sur les 90 derniers jours.")</p>
                 }
                 @foreach (var c in shown.Take(limit))
                 {
@@ -84,6 +87,7 @@
             <datalist id="discussions-addresses">@foreach (var c in Conversations().Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
             <label class="field">Objet <input @bind="newSubject" @bind:event="oninput" maxlength="250" /></label>
             <label class="field">Message <textarea rows="10" @bind="newBody" @bind:event="oninput"></textarea></label>
+            @Writing(null)
             @Attachments(newFiles)
         </fieldset>
     </ChildContent>
@@ -98,8 +102,12 @@
     private QuoteInbox? inbox;
     private IReadOnlyList<ClientSummary> clients = [];
     private string search = "", selected = "", from = "", newTo = "", subject = "", body = "", newSubject = "", newBody = "";
-    private bool unreadOnly, busy, composing, showLast;
+    private bool busy, composing, showLast;
+    // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
+    private string view = "main";
+    private static readonly (string Key, string Label)[] Views = [("main", "Principales"), ("unread", "Non lues"), ("other", "Autres")];
     private int limit = 100;
+    private MailCenter.Writing writing = MailCenter.DefaultWriting;
     // The reply under the thread and the new message in the drawer are two separate drafts.
     private readonly List<string> files = [], newFiles = [];
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
@@ -111,6 +119,7 @@
         inbox = Services.GetService<QuoteInbox>();
         if (mail is null) return;
         mail.Changed += Changed;
+        writing = mail.ReadWriting();
         from = mail.Accounts.FirstOrDefault()?.Id ?? "";
         _ = LoadClients();
         // The loop syncs every three minutes; opening the page brings an old copy up to date at once.
@@ -139,7 +148,7 @@
     private MailCenter.Conversation? Current() => selected.Length == 0 ? null : Conversations().FirstOrDefault(c => c.Address == selected);
 
     private List<MailCenter.Conversation> Shown() => Conversations()
-        .Where(c => !unreadOnly || c.Unread > 0 || c.Address == selected)
+        .Where(c => c.Address == selected || view switch { "other" => !IsMain(c), "unread" => IsMain(c) && c.Unread > 0, _ => IsMain(c) })
         .Where(c => search.Length == 0 || Matches(c.Name) || Matches(c.Address) || c.Messages.Any(m => Matches(m.Subject) || Matches(m.Text)))
         .ToList();
     private bool Matches(string value) => French.CompareInfo.IndexOf(value, search.Trim(), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
@@ -147,10 +156,12 @@
     private string Summary()
     {
         if (mail is null || mail.Accounts.Count == 0) return "Aucune boîte reliée";
-        var unread = Conversations().Sum(c => c.Unread);
+        var unread = Conversations().Where(c => IsMain(c)).Sum(c => c.Unread);
         var boxes = string.Join(" et ", mail.Accounts.Select(a => MailCenter.Kinds.GetValueOrDefault(a.Kind, a.Kind)).Distinct());
         return (unread == 0 ? "Tout est lu" : unread == 1 ? "1 message non lu" : $"{unread} messages non lus") + " · " + boxes;
     }
+
+    private bool IsMain(MailCenter.Conversation c) => !c.Automated || RequestOf(c.Address) is not null || ClientOf(c.Address) is not null;
 
     private QuoteInbox.LocalQuote? RequestOf(string address) => inbox?.Current.Items.Values
         .Where(x => x.Data.Email.Equals(address, StringComparison.OrdinalIgnoreCase)).MaxBy(x => x.Data.CreatedAt);
@@ -224,12 +235,56 @@
                 @if (mail!.Accounts.Count > 1) { <label class="field">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label> }
             </div>
             <textarea rows="6" aria-label="Réponse" placeholder="Votre réponse…" @bind="body" @bind:event="oninput"></textarea>
+            @Writing(c)
             @Attachments(files)
             <div class="row-actions">
                 <button type="button" class="btn primary" disabled="@(busy || body.Trim().Length == 0 || subject.Trim().Length == 0)" @onclick="() => Send(c)"><Icon Name="send" Size="15" />Envoyer</button>
             </div>
         </fieldset>
     };
+
+    /// <summary>The models of reply and the reminder that the signature goes with the message.</summary>
+    private RenderFragment Writing(MailCenter.Conversation? c) => __builder =>
+    {
+        <div class="discussions-writing">
+            @if (writing.Templates.Length > 0)
+            {
+                <select class="select" aria-label="Insérer un modèle" value="" @onchange="e => InsertTemplate(e.Value as string, c)">
+                    <option value="">Modèle…</option>
+                    @foreach (var template in writing.Templates) { <option value="@template.Name">@template.Name</option> }
+                </select>
+            }
+            <span class="faint">@(writing.Signature.Trim().Length > 0 ? "Signature ajoutée à l’envoi" : "Sans signature")
+                · <a class="lnk-btn" href="parametres?section=connexions">régler</a></span>
+        </div>
+    };
+
+    private void InsertTemplate(string? name, MailCenter.Conversation? c)
+    {
+        if (writing.Templates.FirstOrDefault(t => t.Name == name) is not { } template) return;
+        var who = c ?? Conversations().FirstOrDefault(x => x.Address.Equals(newTo.Trim(), StringComparison.OrdinalIgnoreCase));
+        // A known client gives the first name of its contact (a company name is no first name); otherwise the first word of the sender's name.
+        var firstName = who is null ? "" : ClientOf(who.Address)?.Profile?.PrimaryContact?.FirstName?.Trim() is { Length: > 0 } contact ? contact
+            : ClientOf(who.Address) is not null || who.Name == who.Address ? "" : who.Name.Split(' ')[0];
+        var text = Fill(template.Text, firstName, writing.ReviewLink);
+        if (!writing.ReviewLink.Contains("http") && template.Text.Contains("{lien_avis}"))
+            Notifications.Notify("Le lien de votre page d’avis n’est pas encore réglé.", detail: "Ajoutez-le dans Paramètres › Connexions › Boîtes mail, puis remplacez « {lien_avis} » dans le message.");
+        if (c is null) newBody = newBody.Trim().Length == 0 ? text : newBody.TrimEnd() + "\n\n" + text;
+        else body = body.Trim().Length == 0 ? text : body.TrimEnd() + "\n\n" + text;
+    }
+
+    /// <summary>{prenom} and {lien_avis} replaced; without a first name « Bonjour {prenom}, » becomes « Bonjour, ».</summary>
+    public static string Fill(string text, string firstName, string reviewLink) =>
+        (firstName.Length > 0 ? text.Replace("{prenom}", firstName) : text.Replace(" {prenom}", "").Replace("{prenom}", ""))
+            .Replace("{lien_avis}", reviewLink.Trim().Length > 0 ? reviewLink.Trim() : "{lien_avis}");
+
+    private string Signed(string text) => writing.Signature.Trim().Length == 0 ? text : text.TrimEnd() + "\n\n-- \n" + writing.Signature.Trim();
+
+    private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
+    {
+        if (HasDraft && !await Dialogs.Ask(new("Quitter Discussions ?", "Le message en cours de rédaction n’est pas envoyé et sera perdu.", "Quitter sans envoyer", Destructive: true)))
+            context.PreventNavigation();
+    }
 
     private RenderFragment Attachments(List<string> list) => __builder =>
     {
@@ -259,8 +314,8 @@
     {
         var to = c?.Address ?? newTo;
         var replyTo = c?.Messages.LastOrDefault(m => m.Folder == "inbox");
-        if (c is not null) await mail!.SendAsync(from, to, subject, body, replyTo, files.ToArray());
-        else await mail!.SendAsync(from, to, newSubject, newBody, null, newFiles.ToArray());
+        if (c is not null) await mail!.SendAsync(from, to, subject, Signed(body), replyTo, files.ToArray());
+        else await mail!.SendAsync(from, to, newSubject, Signed(newBody), null, newFiles.ToArray());
         if (c is null) { newBody = newSubject = ""; newFiles.Clear(); composing = false; }
         else Reset();
         showLast = c is not null;

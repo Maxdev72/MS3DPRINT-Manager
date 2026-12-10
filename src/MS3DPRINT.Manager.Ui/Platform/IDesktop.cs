@@ -48,6 +48,9 @@ public interface IDesktop
 
     bool OpenMail(string url) => false;
 
+    /// <summary>A Windows notification when the window is not in front (new client message…); a click opens the page.</summary>
+    void Alert(string title, string text, string page) { }
+
     /// <summary>Shows a folder in the Windows Explorer.</summary>
     void OpenFolder(string path);
 

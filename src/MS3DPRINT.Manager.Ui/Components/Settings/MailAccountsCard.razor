@@ -41,6 +41,24 @@
             }
             <div class="row-actions"><button type="button" class="btn primary" disabled="@(address.Length == 0 || password.Length == 0)" @onclick="Add">Tester et ajouter</button></div>
         </fieldset>
+        <h3 class="settings-group">Rédaction</h3>
+        <p class="muted">La signature part avec chaque message écrit dans Discussions. Dans les modèles, {prenom} devient le prénom du correspondant et {lien_avis} le lien de votre page d’avis.</p>
+        <fieldset class="settings-fields">
+            <label class="field">Signature <textarea rows="3" @bind="signature" @bind:event="oninput"></textarea></label>
+            <label class="field">Lien de votre page d’avis (Google…) <input type="url" placeholder="https://g.page/r/…" @bind="reviewLink" @bind:event="oninput" /></label>
+            @foreach (var template in templates)
+            {
+                <div class="mail-template">
+                    <label class="field">Nom du modèle <input @bind="template.Name" @bind:event="oninput" maxlength="60" /></label>
+                    <label class="field">Texte <textarea rows="4" @bind="template.Text" @bind:event="oninput"></textarea></label>
+                    <button type="button" class="btn small" @onclick="() => templates.Remove(template)">Retirer ce modèle</button>
+                </div>
+            }
+            <div class="row-actions">
+                <button type="button" class="btn small" @onclick='() => templates.Add(new() { Name = "Nouveau modèle", Text = "Bonjour {prenom},\n\n" })'><Icon Name="plus" Size="14" />Ajouter un modèle</button>
+                <button type="button" class="btn primary" @onclick="SaveWriting">Enregistrer la rédaction</button>
+            </div>
+        </fieldset>
     </section>
 }
 
@@ -48,11 +66,18 @@
     private MailCenter? mail;
     private string kind = "gmail", address = "", password = "";
     private bool busy;
+    private string signature = "", reviewLink = "";
+    private List<EditableTemplate> templates = [];
+    private sealed class EditableTemplate { public string Name { get; set; } = ""; public string Text { get; set; } = ""; }
 
     protected override void OnInitialized()
     {
         mail = Services.GetService<MailCenter>();
-        if (mail is not null) mail.Changed += Changed;
+        if (mail is null) return;
+        mail.Changed += Changed;
+        var writing = mail.ReadWriting();
+        (signature, reviewLink) = (writing.Signature, writing.ReviewLink);
+        templates = [.. writing.Templates.Select(t => new EditableTemplate { Name = t.Name, Text = t.Text })];
     }
 
     private void Changed() => _ = InvokeAsync(StateHasChanged);
@@ -80,6 +105,20 @@
                 detail: kind == "gmail" ? "Gmail a refusé : utilisez un mot de passe d’application, pas le mot de passe du compte." : "Adresse ou mot de passe refusé.");
         }
         finally { busy = false; }
+    }
+
+    private void SaveWriting()
+    {
+        try
+        {
+            mail!.SaveWriting(new(signature.Trim(), reviewLink.Trim(),
+                [.. templates.Where(t => t.Name.Trim().Length > 0 && t.Text.Trim().Length > 0).Select(t => new MailCenter.Template(t.Name.Trim(), t.Text.Trim()))]));
+            Notifications.Notify("Rédaction enregistrée : elle sert dès le prochain message.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            Notifications.Notify("La rédaction n’a pas pu être enregistrée.", error: true, detail: ex.Message);
+        }
     }
 
     private async Task Remove(MailCenter.Account account)

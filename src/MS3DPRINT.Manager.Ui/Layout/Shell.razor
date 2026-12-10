@@ -3,6 +3,7 @@
 @inject UiPreferences Preferences
 @inject Notifications Notifications
 @inject IDesktop Desktop
+@inject IServiceProvider Services
 @implements IDisposable
 
 <div class="shell" data-theme="@(dark ? "dark" : "light")">
@@ -26,6 +27,7 @@ else
                 {
                     <NavLink class="nav" ActiveClass="on" href="@entry.Route" Match="@(entry.Route == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
                         <Icon Name="@entry.Icon" /><span>@entry.Label</span>
+                        @if (entry.Route == "discussions" && mailUnread > 0) { <span class="nav-count num" aria-label="@mailUnread non lu(s)">@mailUnread</span> }
                     </NavLink>
                 }
             </div>
@@ -88,7 +90,13 @@ else
         Preferences.Changed += OnPreferencesChanged;
         Notifications.Changed += OnPreferencesChanged;
         if (!Separate) Desktop.PageRequested += OnPageRequested;
+        mail = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<MS3DPRINT.Manager.Services.MailCenter>(Services);
+        if (mail is not null && !Separate) { mail.Changed += OnMailChanged; mailUnread = mail.Unread; }
     }
+
+    private MS3DPRINT.Manager.Services.MailCenter? mail;
+    private int mailUnread;
+    private void OnMailChanged() => InvokeAsync(() => { mailUnread = mail!.Unread; StateHasChanged(); });
 
     private void OnPageRequested(string path) => InvokeAsync(() => Nav.NavigateTo(path));
 
@@ -117,5 +125,6 @@ else
         Preferences.Changed -= OnPreferencesChanged;
         Notifications.Changed -= OnPreferencesChanged;
         Desktop.PageRequested -= OnPageRequested;
+        if (mail is not null) mail.Changed -= OnMailChanged;
     }
 }
