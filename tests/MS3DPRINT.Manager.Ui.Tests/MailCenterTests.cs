@@ -211,7 +211,7 @@ public sealed class MailCenterTests : IDisposable
     {
         var center = Open();
         center.SaveWriting(MailCenter.DefaultWriting with { Signature = "<b>Maxime</b><br>MS3DPRINT" });
-        Assert.Equal("Bonjour<br><br><div class=\"signature\"><b>Maxime</b><br>MS3DPRINT</div>", center.SignHtml("Bonjour"));
+        Assert.Equal("Bonjour<br><br><div class=\"signature\" style=\"line-height:normal\"><b>Maxime</b><br>MS3DPRINT</div>", center.SignHtml("Bonjour"));
         // A signature typed as text before keeps its lines, as HTML.
         center.SaveWriting(MailCenter.DefaultWriting with { Signature = "Maxime\nMS3DPRINT & co" });
         Assert.Equal("Maxime<br>MS3DPRINT &amp; co", center.ReadWriting().Signature);
@@ -222,6 +222,10 @@ public sealed class MailCenterTests : IDisposable
         Assert.Contains("logo.png", center.SignHtml("Bonjour"));
         center.SaveWriting(MailCenter.DefaultWriting with { Signature = "<div>&lt;table&gt;&lt;tr&gt;&lt;td&gt;Maxime&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</div>" });
         Assert.Equal("<table><tr><td>Maxime</td></tr></table>", center.ReadWriting().Signature);
+        // Thunderbird's signature is a whole page: only its styles and its body go into the message.
+        Assert.Equal("<style>td{color:red}</style><table><tr><td>Maxime</td></tr></table>",
+            MailCenter.Embeddable("<html>\n<head><style type=\"text/css\">\n</style><style>td{color:red}</style></head>\n<body>\n<table><tr><td>Maxime</td></tr></table>\n</body></html>"));
+        Assert.Equal("<b>Maxime</b>", MailCenter.Embeddable("<b>Maxime</b>"));
     }
 
     public void Dispose() { if (Directory.Exists(folder)) Directory.Delete(folder, true); }

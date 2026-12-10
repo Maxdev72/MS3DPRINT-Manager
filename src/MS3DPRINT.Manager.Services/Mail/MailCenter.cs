@@ -804,9 +804,19 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     /// <summary>The formatted message followed by the HTML signature set in Paramètres.</summary>
     public string SignHtml(string html)
     {
-        var signature = ReadWriting().Signature.Trim();
-        // A signature can be only a logo: no text, still a signature.
-        return signature.Length == 0 ? html : html + "<br><br><div class=\"signature\">" + signature + "</div>";
+        var signature = Embeddable(ReadWriting().Signature.Trim());
+        // A signature can be only a logo: no text, still a signature. Its own layout, not the message's line spacing.
+        return signature.Length == 0 ? html : html + "<br><br><div class=\"signature\" style=\"line-height:normal\">" + signature + "</div>";
+    }
+
+    /// <summary>A whole page (Thunderbird's signature is one: html, head, body) reduced to what fits inside a message: its styles and its body.</summary>
+    public static string Embeddable(string html)
+    {
+        var body = Regex.Match(html, @"<body\b[^>]*>(.*?)(</body>|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!body.Success) return html;
+        var styles = Regex.Matches(html[..body.Index], @"<style\b[^>]*>(.*?)</style>", RegexOptions.IgnoreCase | RegexOptions.Singleline)
+            .Where(s => s.Groups[1].Value.Trim().Length > 0);
+        return string.Concat(styles.Select(s => s.Value)) + body.Groups[1].Value.Trim();
     }
 
     /// <summary>Downloads one attachment into a private temporary folder and returns its path, to open it like any file.</summary>

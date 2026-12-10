@@ -1,6 +1,7 @@
 @using Microsoft.Extensions.DependencyInjection
 @using MS3DPRINT.Manager.Services
 @inject IServiceProvider Services
+@inject IJSRuntime JS
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
 @inject Notifications Notifications
@@ -47,8 +48,9 @@
             <label class="field">Signature (code HTML) <textarea class="signature-code" rows="8" spellcheck="false" placeholder="<table>…</table>, ou simplement votre nom et l’atelier" @bind="signature" @bind:event="oninput"></textarea></label>
             @if (signature.Trim().Length > 0)
             {
-                @* As the client will see it: the HTML on white, scripts and forms shut off. *@
-                <div class="field"><span>Aperçu</span><iframe class="signature-preview" sandbox title="Aperçu de la signature" srcdoc="@(signature.Contains('<') ? signature : MailCenter.TextToHtml(signature.Trim()))"></iframe></div>
+                @* As the client will see it, the way Discussions shows a mail: on white, scripts shut off, fitted to its width and height. *@
+                <div class="field"><span>Aperçu</span><iframe class="mail-html signature-preview" sandbox="allow-same-origin" title="Aperçu de la signature"
+                    srcdoc="@MS3DPRINT.Manager.Ui.Pages.Discussions.Frame(MailCenter.Embeddable(signature.Contains('<') ? signature : MailCenter.TextToHtml(signature.Trim())), images: true)"></iframe></div>
             }
             <label class="field">Lien de votre page d’avis (Google…) <input type="url" placeholder="https://g.page/r/…" @bind="reviewLink" @bind:event="oninput" /></label>
             <div class="row-actions">
@@ -75,6 +77,11 @@
     }
 
     private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (signature.Trim().Length > 0) await JS.InvokeVoidAsync("ms3d.fitFrames");
+    }
     public void Dispose() { if (mail is not null) mail.Changed -= Changed; }
 
     private async Task Add()

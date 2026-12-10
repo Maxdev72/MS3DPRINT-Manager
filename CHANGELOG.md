@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+- La signature collée depuis Thunderbird s'affiche telle quelle : l'aperçu prend toute sa taille (plus de signature coupée avec des barres de défilement), la page HTML complète (html, head, body) est réduite à ses styles et à son contenu dans le message, sans l'interligne du texte. Les images des brouillons s'affichent comme celles des messages envoyés.
+
 ## Version 1.8.8 — 10 décembre 2026
 
 - La signature mail se colle en code HTML (tableau, logo, couleurs) dans Paramètres › Connexions, avec un aperçu tel que le client la verra. Une signature faite d'un seul logo n'est plus effacée, et un code HTML tapé dans l'ancien éditeur redevient du code.

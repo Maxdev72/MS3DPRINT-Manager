@@ -654,7 +654,7 @@
         @if (m.Html is { } html)
         {
             // Your own mails and your clients' show their images; any other sender's wait for a click.
-            var images = imagesShown.Contains(m.Key) || m.Folder == "sent" || client is not null;
+            var images = imagesShown.Contains(m.Key) || m.Folder is "sent" or "drafts" || client is not null;
             var quotes = quotesShown.Contains(m.Key);
             var plain = IsPlain(html);
             <div class="discussions-html @(plain ? "plain" : "")"><iframe class="mail-html @(plain ? "plain" : "")" title="Message de @(m.Folder == "sent" ? "vous" : c.Name)" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="@Frame(html, images, quotes)"></iframe></div>

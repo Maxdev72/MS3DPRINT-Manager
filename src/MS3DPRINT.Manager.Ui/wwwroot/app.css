@@ -1133,4 +1133,4 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 
 /* Signature: its HTML code, and how it will look in the client's mail. */
 .signature-code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; line-height: 1.5; min-height: 140px; resize: vertical; }
-.signature-preview { width: 100%; height: 200px; border: 1px solid var(--line); border-radius: 10px; background: #fff; resize: vertical; }
+.signature-preview { display: block; width: 100%; min-height: 60px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
