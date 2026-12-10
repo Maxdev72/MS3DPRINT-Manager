@@ -353,8 +353,18 @@ use_graphics_card(bpy.context.scene)
 def report_progress(stats):
     # "... | Sample 12/128" during a Cycles render: the page shows it as a percentage.
     match = re.search(r"Sample (\d+)/(\d+)", str(stats))
-    if match:
-        print("MS3D-PROGRESS " + match.group(1) + "/" + match.group(2), flush=True)
+    if not match:
+        return
+    done, samples = int(match.group(1)), int(match.group(2))
+    # A large image is rendered in tiles ("Rendered 1/4 Tiles, Sample 3/512") and the sample count starts again on
+    # each one: counted over the whole image, the bar no longer falls back to 0 % as if the render started over.
+    tiles = re.search(r"Rendered (\d+)/(\d+) Tiles", str(stats))
+    if tiles:
+        rendered, count = int(tiles.group(1)), int(tiles.group(2))
+        # Right after a tile ends, "Sample 512/512" still describes the finished tile.
+        done = rendered * samples + (0 if done == samples and rendered > 0 else done)
+        samples *= count
+    print(f"MS3D-PROGRESS {done}/{samples}", flush=True)
 
 
 bpy.app.handlers.render_stats.append(report_progress)

@@ -937,6 +937,8 @@
     {
         if (finalCancel is not null || live is null || refine is null || stlPath is null || mesh is null) return;
         var quality = Qualities[prefs.Quality];
+        // A finished preview stays as it is after the render: starting it again looked like the render starting over.
+        var (settled, view) = (previews.IsCompleted, generation);
         refineCancel?.Cancel();
         await previews;
         using var cancel = finalCancel = new CancellationTokenSource();
@@ -963,7 +965,7 @@
                 {
                     finalProgress = (start + f * step.Samples) / total;
                     var left = finalProgress > 0.03 ? TimeSpan.FromSeconds(watch.Elapsed.TotalSeconds * (1 - finalProgress) / finalProgress) : (TimeSpan?)null;
-                    finalStatus = $"{label} · {(int)Math.Round(f * step.Samples)}/{step.Samples} échantillons · {finalProgress.ToString("0 %", CultureInfo.GetCultureInfo("fr-FR"))}"
+                    finalStatus = $"{label} · {(int)Math.Round(start + f * step.Samples)}/{total} échantillons · {finalProgress.ToString("0 %", CultureInfo.GetCultureInfo("fr-FR"))}"
                         + (left is { } l ? $" · environ {(l.TotalMinutes >= 1 ? $"{(int)l.TotalMinutes} min {l.Seconds:00}" : $"{Math.Max(1, l.Seconds)} s")} restantes" : "");
                     StateHasChanged();
                 })));
@@ -981,7 +983,7 @@
         finally
         {
             if (ReferenceEquals(finalCancel, cancel)) finalCancel = null;
-            RunPreviews();
+            if (!settled || view != generation) RunPreviews();
         }
     }
 
