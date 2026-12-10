@@ -1068,3 +1068,25 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 .mail-row-n { margin-left: 5px; font-weight: 400; }
 @media (max-width: 1100px) { .mail-layout { grid-template-columns: 180px minmax(250px, 320px) minmax(0, 1fr); } }
 @media (max-width: 900px) { .page.discussions { height: auto; } .mail-layout { grid-template-columns: 1fr; grid-template-rows: auto; } .mail-folders, .mail-list { border-right: 0; border-bottom: 1px solid var(--line); } .mail-rows { max-height: 40vh; } }
+
+/* The new-message window: floats over the page, moved by its bar, resized from its corner, folded or enlarged. */
+.compose-window { position: fixed; right: 28px; bottom: 24px; z-index: 40; width: min(640px, calc(100vw - 40px)); height: min(620px, calc(100vh - 40px)); min-width: 380px; min-height: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .45); overflow: hidden; resize: both; animation: compose-in var(--t-slow, .22s) var(--ease-out, ease-out); }
+/* Folded, it docks at the bottom right like a mail program's draft; reopened, it goes back where it was moved. */
+.compose-window.min { left: auto !important; top: auto !important; right: 28px !important; bottom: 0 !important; height: auto !important; min-height: 0; width: 320px !important; border-radius: 12px 12px 0 0; resize: none; }
+.compose-window.max { inset: 12px !important; width: auto !important; height: auto !important; resize: none; }
+.compose-bar { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: var(--raised, var(--hover)); border-bottom: 1px solid var(--line); cursor: grab; user-select: none; touch-action: none; }
+.compose-window.dragging .compose-bar { cursor: grabbing; }
+.compose-bar strong { flex: 1; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-bar .icon { color: var(--muted); flex: none; }
+.compose-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 4px 16px 12px; border: 0; overflow-y: auto; }
+.compose-fields { display: flex; flex-direction: column; }
+.compose-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.compose-row > span { color: var(--muted); }
+.compose-row input, .compose-row select { width: 100%; min-width: 0; padding: 10px 4px; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
+.compose-row:focus-within { border-bottom-color: var(--accent); }
+.compose-body .rich { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.compose-body .rich-area { max-height: none; min-height: 140px !important; }
+.compose-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.compose-hint { margin-left: auto; font-size: 12px; }
+@keyframes compose-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .compose-window { animation: none; } }

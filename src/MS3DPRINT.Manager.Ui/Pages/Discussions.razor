@@ -118,28 +118,45 @@
     }
 </div>
 
-<Drawer Open="composing" OnClose="() => composing = false" Title="Nouveau message" EnterConfirms="false">
-    <ChildContent>
-        <fieldset class="demandes-fields" disabled="@busy">
-            @if (mail is not null && mail.Accounts.Count > 1)
-            {
-                <label class="field">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label>
-            }
-            <label class="field">À <input id="new-to" type="email" list="discussions-addresses" @bind="newTo" @bind:event="oninput" /></label>
-            <label class="field">Cc <input list="discussions-addresses" @bind="newCc" @bind:event="oninput" placeholder="facultatif, adresses séparées par des virgules" /></label>
-            <datalist id="discussions-addresses">@foreach (var c in (mail?.Conversations() ?? []).DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
-            <label class="field">Objet <input @bind="newSubject" @bind:event="oninput" maxlength="250" /></label>
-            <RichEditor @bind-Value="newBody" Label="Message" Rows="10" />
-            @Writing(null)
-            @Attachments(newFiles)
-        </fieldset>
-    </ChildContent>
-    <Footer>
-        <button type="button" class="btn" @onclick="() => composing = false">Fermer</button>
-        <button type="button" class="btn" disabled="@(busy || Blank(newBody) && newSubject.Trim().Length == 0)" @onclick="() => SaveDraft(null)">Enregistrer le brouillon</button>
-        <button type="button" class="btn primary" disabled="@(busy || newTo.Length == 0 || newSubject.Trim().Length == 0 || Blank(newBody))" @onclick="() => Send(null)"><Icon Name="send" Size="15" />Envoyer</button>
-    </Footer>
-</Drawer>
+@if (composing)
+{
+    @* A window of its own, like Thunderbird's: moved by its title bar, resized from its corner, folded down or enlarged; the page stays usable behind it. *@
+    <section class="compose-window @(composeSize)" role="dialog" aria-modal="false" aria-labelledby="compose-title" @onkeydown="ComposeKey">
+        <header class="compose-bar" data-drag-handle @ondblclick='() => SizeCompose(composeSize == "max" ? "" : "max")'>
+            <Icon Name="edit" Size="15" />
+            <strong id="compose-title">@(newSubject.Trim().Length > 0 ? newSubject : "Nouveau message")</strong>
+            <button type="button" class="ibtn small" title="@(composeSize == "min" ? "Rouvrir" : "Réduire")" aria-label="@(composeSize == "min" ? "Rouvrir la fenêtre" : "Réduire la fenêtre")" @onclick='() => SizeCompose(composeSize == "min" ? "" : "min")'><Icon Name="@(composeSize == "min" ? "chevron-up" : "minus")" Size="15" /></button>
+            <button type="button" class="ibtn small" title="@(composeSize == "max" ? "Taille normale" : "Agrandir")" aria-label="@(composeSize == "max" ? "Remettre à la taille normale" : "Agrandir la fenêtre")" @onclick='() => SizeCompose(composeSize == "max" ? "" : "max")'><Icon Name="@(composeSize == "max" ? "shrink" : "expand")" Size="15" /></button>
+            <button type="button" class="ibtn small" title="Fermer" aria-label="Fermer la fenêtre" @onclick="CloseCompose"><Icon Name="close" Size="15" /></button>
+        </header>
+        @if (composeSize != "min")
+        {
+            <fieldset class="compose-body" disabled="@busy">
+                <legend class="sr-only">Nouveau message</legend>
+                <div class="compose-fields">
+                    @if (mail is not null && mail.Accounts.Count > 1)
+                    {
+                        <label class="compose-row"><span>De</span><select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label>
+                    }
+                    <label class="compose-row"><span>À</span><input id="new-to" type="email" list="discussions-addresses" @bind="newTo" @bind:event="oninput" /></label>
+                    <label class="compose-row"><span>Cc</span><input list="discussions-addresses" @bind="newCc" @bind:event="oninput" placeholder="facultatif, adresses séparées par des virgules" /></label>
+                    <label class="compose-row"><span>Objet</span><input @bind="newSubject" @bind:event="oninput" maxlength="250" /></label>
+                </div>
+                <datalist id="discussions-addresses">@foreach (var c in (mail?.Conversations() ?? []).DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
+                <RichEditor @bind-Value="newBody" Label="Message" Rows="10" />
+                <div class="mail-compose-foot">
+                @Writing(null)
+                @Attachments(newFiles)
+                </div>
+            </fieldset>
+            <footer class="compose-foot">
+                <button type="button" class="btn primary" disabled="@(busy || newTo.Length == 0 || newSubject.Trim().Length == 0 || Blank(newBody))" @onclick="() => Send(null)"><Icon Name="send" Size="15" />Envoyer</button>
+                <button type="button" class="btn" disabled="@(busy || Blank(newBody) && newSubject.Trim().Length == 0)" @onclick="() => SaveDraft(null)">Enregistrer le brouillon</button>
+                <span class="faint compose-hint">Ctrl + Entrée pour envoyer</span>
+            </footer>
+        }
+    </section>
+}
 
 @code {
     private MailCenter? mail;
@@ -159,7 +176,9 @@
     private ElementReference threadMenu, moveMenu;
     // The conversations ticked in the list, for actions on several at once.
     private readonly HashSet<string> picked = [];
-    private bool busy, composing, showLast;
+    private bool busy, composing, showLast, focusCompose;
+    // The new-message window: "" normal, "min" folded down to its title bar, "max" over the whole page.
+    private string composeSize = "";
     // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
     private string view = "main";
     private static readonly (string Key, string Label)[] Views = [("main", "Principales"), ("unread", "Non lues"), ("other", "Autres")];
@@ -203,6 +222,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (Current() is not null) await JS.InvokeVoidAsync("ms3d.fitFrames");
+        if (focusCompose && composing) { focusCompose = false; await JS.InvokeVoidAsync("ms3d.focus", newTo.Length == 0 ? "#new-to" : ".compose-window [contenteditable]"); }
         if (focusReply) { focusReply = false; await JS.InvokeVoidAsync("ms3d.focus", ".reply-compose [contenteditable]"); }
         if (focusRow) { focusRow = false; await JS.InvokeVoidAsync("ms3d.focus", ".mail-row.on .mail-row-main"); }
         if (!showLast || Current() is null) return;
@@ -605,7 +625,18 @@
     {
         if (Blank(newBody)) { newSubject = newCc = ""; newFiles.Clear(); newTo = Current()?.Address ?? ""; newDraft = null; newParent = null; }
         from = mail!.Accounts.FirstOrDefault(a => a.Id == from)?.Id ?? mail.Accounts[0].Id;
-        composing = true;
+        (composing, composeSize, focusCompose) = (true, "", true);
+    }
+
+    private void SizeCompose(string size) => (composeSize, focusCompose) = (size, size != "min");
+
+    /// <summary>Closing keeps what is written (Écrire brings it back); an empty message is simply forgotten.</summary>
+    private void CloseCompose() => composing = false;
+
+    private async Task ComposeKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && e.CtrlKey && !busy && newTo.Length > 0 && newSubject.Trim().Length > 0 && !Blank(newBody)) await Send(null);
+        else if (e.Key == "Escape" && composeSize != "min") SizeCompose("min");
     }
 
     private bool Own(string address) => mail!.Accounts.Any(a => a.Address.Equals(address, StringComparison.OrdinalIgnoreCase));

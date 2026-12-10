@@ -248,3 +248,23 @@ window.ms3d.fitCards = grid => {
     grid._fit = true;
     watch();
 };
+
+// Floating windows (new message): dragged by their [data-drag-handle] bar, kept inside the window; a button in the bar does not drag.
+document.addEventListener("pointerdown", e => {
+    const handle = e.target instanceof Element ? e.target.closest("[data-drag-handle]") : null;
+    if (!handle || e.button !== 0 || e.target.closest("button")) return;
+    const win = handle.parentElement;
+    if (!win || win.classList.contains("max")) return;
+    const box = win.getBoundingClientRect(), dx = e.clientX - box.left, dy = e.clientY - box.top;
+    win.classList.add("dragging");
+    handle.setPointerCapture(e.pointerId);
+    const move = m => {
+        const left = Math.min(Math.max(m.clientX - dx, 0), innerWidth - Math.min(box.width, 120));
+        const top = Math.min(Math.max(m.clientY - dy, 0), innerHeight - 40);
+        Object.assign(win.style, { left: left + "px", top: top + "px", right: "auto", bottom: "auto" });
+    };
+    const up = () => { win.classList.remove("dragging"); handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up); };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+});

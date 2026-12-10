@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+- « Écrire » ouvre une vraie fenêtre de rédaction, comme Thunderbird : déplaçable par sa barre de titre, redimensionnable par son coin, réduite en bas à droite (on continue à lire ses messages) ou agrandie sur toute la page (double-clic sur la barre). Champs De / À / Cc / Objet en lignes, éditeur qui occupe la place, Ctrl + Entrée pour envoyer, Échap pour réduire. Fermer garde le texte commencé.
+
 - Envoyer un message est bien plus rapide : l'envoi n'attend plus la fin d'une relève en cours, et la copie dans Envoyés (IONOS) ainsi que le retrait du brouillon se font ensuite, sans faire patienter.
 
 ## Version 1.8.6 — 10 décembre 2026
