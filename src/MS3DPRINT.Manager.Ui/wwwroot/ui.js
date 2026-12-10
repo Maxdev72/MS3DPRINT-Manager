@@ -62,8 +62,23 @@ const fitFrame = frame => {
         frame.style.height = Math.min(tall + 2, 6000) + "px";
     } catch { }
 };
+// Mouse side buttons: WebView2 does not tie them to the page history as a browser does. Back (3) and forward (4)
+// go through history like the header's arrows; the browser's own handling, if any, is cancelled so as not to go twice.
+const sideButtons = target => {
+    target.addEventListener("mousedown", e => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+    target.addEventListener("mouseup", e => {
+        if (e.button !== 3 && e.button !== 4) return;
+        e.preventDefault();
+        if (e.button === 3) history.back(); else history.forward();
+    });
+};
+sideButtons(window);
 window.ms3d.fitFrames = () => document.querySelectorAll("iframe.mail-html").forEach(frame => {
-    const ready = () => { fitFrame(frame); frame.contentDocument?.querySelectorAll("img").forEach(img => img.complete || img.addEventListener("load", () => fitFrame(frame))); };
+    const ready = () => {
+        // A mail shown is a page of its own: its clicks do not reach the window.
+        const doc = frame.contentDocument;
+        if (doc && !doc.sideButtons) { doc.sideButtons = true; sideButtons(doc); }
+        fitFrame(frame); frame.contentDocument?.querySelectorAll("img").forEach(img => img.complete || img.addEventListener("load", () => fitFrame(frame))); };
     if (!frame.dataset.fit) {
         frame.dataset.fit = "1";
         frame.addEventListener("load", ready);
