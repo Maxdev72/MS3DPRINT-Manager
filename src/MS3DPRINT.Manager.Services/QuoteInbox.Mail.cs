@@ -41,7 +41,7 @@ public sealed partial class QuoteInbox
             subject = subject.Contains($"[{reference}]", StringComparison.OrdinalIgnoreCase) ? subject.Trim() : $"[{reference}] {subject.Trim()}";
             var reply = state.Mail.FirstOrDefault(x => x.Id == replyId && x.Ref == reference && x.State == "received");
             var id = await mailbox.SendAsync(account.Id, quote.Email, subject, body, reply is null ? null : (reply.Id, reply.References ?? []), []);
-            state.Mail.Add(new(id, reference, account.Address, subject, mailbox.Sign(body), DateTimeOffset.Now, "sent"));
+            state.Mail.Add(new(id, reference, account.Address, subject, MailCenter.PlainText(mailbox.SignHtml(MailCenter.TextToHtml(body.Trim()))), DateTimeOffset.Now, "sent"));
             state.Items[reference].Journal.Add(new(DateTimeOffset.Now, $"E-mail envoyé : {subject}"));
             SaveMailState(state);
         }

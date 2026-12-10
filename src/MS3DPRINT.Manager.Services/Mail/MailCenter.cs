@@ -97,8 +97,11 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
 
     public Writing ReadWriting()
     {
-        try { return File.Exists(WritingPath) ? JsonSerializer.Deserialize<Writing>(unprotect(File.ReadAllBytes(WritingPath)), Json) ?? DefaultWriting : DefaultWriting; }
-        catch (Exception ex) when (ex is IOException or JsonException or CryptographicException or UnauthorizedAccessException) { return DefaultWriting; }
+        Writing writing;
+        try { writing = File.Exists(WritingPath) ? JsonSerializer.Deserialize<Writing>(unprotect(File.ReadAllBytes(WritingPath)), Json) ?? DefaultWriting : DefaultWriting; }
+        catch (Exception ex) when (ex is IOException or JsonException or CryptographicException or UnauthorizedAccessException) { writing = DefaultWriting; }
+        // The signature is HTML; one typed as text before 1.8.4 keeps its lines.
+        return writing.Signature.Contains('<') ? writing : writing with { Signature = TextToHtml(writing.Signature.Trim()) };
     }
 
     public void SaveWriting(Writing writing)
@@ -114,11 +117,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     public IReadOnlyList<Message> Received() { EnsureLoaded(); return [.. view.Messages.Where(m => m.Folder == "inbox")]; }
 
     /// <summary>The text followed by the signature set in Paramètres (« -- » line, as mail programs expect).</summary>
-    public string Sign(string body)
-    {
-        var signature = ReadWriting().Signature.Trim();
-        return signature.Length == 0 ? body.Trim() : body.TrimEnd() + "\n\n-- \n" + signature;
-    }
+    /// <summary>A text as HTML, its lines kept.</summary>
+    public static string TextToHtml(string text) => WebUtility.HtmlEncode(text.Replace("\r\n", "\n")).Replace("\n", "<br>");
 
     /// <summary>Unread messages of the main conversations (newsletters left aside), for the menu.</summary>
     public int Unread => Conversations().Where(c => !c.Automated).Sum(c => c.Unread);
@@ -624,7 +624,9 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     {
         if (string.IsNullOrWhiteSpace(subject) || subject.IndexOfAny(['\r', '\n']) >= 0 || string.IsNullOrWhiteSpace(html ? PlainText(body) : body))
             throw new ArgumentException("Indiquez un objet et un texte.");
-        body = html ? SignHtml(body) : Sign(body);
+        // Every message leaves as HTML, so that the signature keeps its formatting; a text written elsewhere (Demandes) keeps its lines.
+        body = SignHtml(html ? body : TextToHtml(body.Trim()));
+        html = true;
         var recipient = Address(to) ?? throw new ArgumentException("L’adresse du destinataire n’est pas valide.");
         var copies = Copies(cc);
         if (files.Sum(f => new FileInfo(f).Length) > 20 * 1024 * 1024) throw new ArgumentException("Les pièces jointes dépassent 20 Mo.");
@@ -762,11 +764,11 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             [.. files.Select(f => new Attachment(Path.GetFileName(f), new FileInfo(f).Length))], [.. message.References],
             Html: html ? body : null, Cc: [.. message.Cc.Mailboxes.Select(c => c.Address)]);
 
-    /// <summary>The formatted message followed by the signature, its lines kept.</summary>
+    /// <summary>The formatted message followed by the HTML signature set in Paramètres.</summary>
     public string SignHtml(string html)
     {
         var signature = ReadWriting().Signature.Trim();
-        return signature.Length == 0 ? html : html + "<br><br>-- <br>" + WebUtility.HtmlEncode(signature).Replace("\n", "<br>");
+        return PlainText(signature).Length == 0 ? html : html + "<br><br><div class=\"signature\">" + signature + "</div>";
     }
 
     /// <summary>Downloads one attachment into a private temporary folder and returns its path, to open it like any file.</summary>
@@ -824,12 +826,18 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
 
     private static async Task Connect(ImapClient client, Server server, string address, string password, CancellationToken token)
     {
+        // The revocation lists of the certificate authorities are often out of reach (antivirus filtering, network): checking them
+        // refused the box. The certificate and the server's name are still checked, as in Thunderbird.
+        client.CheckCertificateRevocation = false;
         await client.ConnectAsync(server.Imap, 993, SecureSocketOptions.SslOnConnect, token);
         await client.AuthenticateAsync(address, password, token);
     }
 
     private static async Task Connect(SmtpClient client, Server server, string address, string password, CancellationToken token)
     {
+        // The revocation lists of the certificate authorities are often out of reach (antivirus filtering, network): checking them
+        // refused the box. The certificate and the server's name are still checked, as in Thunderbird.
+        client.CheckCertificateRevocation = false;
         await client.ConnectAsync(server.Smtp, 465, SecureSocketOptions.SslOnConnect, token);
         await client.AuthenticateAsync(address, password, token);
     }

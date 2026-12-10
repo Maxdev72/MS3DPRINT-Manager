@@ -42,9 +42,9 @@
             <div class="row-actions"><button type="button" class="btn primary" disabled="@(address.Length == 0 || password.Length == 0)" @onclick="Add">Tester et ajouter</button></div>
         </fieldset>
         <h3 class="settings-group">Rédaction</h3>
-        <p class="muted">La signature part avec chaque message écrit dans Discussions. Dans les modèles, {prenom} devient le prénom du correspondant et {lien_avis} le lien de votre page d’avis.</p>
+        <p class="muted">La signature, mise en forme comme vous le souhaitez, part en HTML avec chaque message (Discussions et Demandes). Dans les modèles, {prenom} devient le prénom du correspondant et {lien_avis} le lien de votre page d’avis.</p>
         <fieldset class="settings-fields">
-            <label class="field">Signature <textarea rows="3" @bind="signature" @bind:event="oninput"></textarea></label>
+            <div class="field"><span>Signature</span><RichEditor @bind-Value="signature" Label="Signature" Rows="3" Placeholder="Votre nom, l’atelier, le site…" /></div>
             <label class="field">Lien de votre page d’avis (Google…) <input type="url" placeholder="https://g.page/r/…" @bind="reviewLink" @bind:event="oninput" /></label>
             @foreach (var template in templates)
             {
@@ -111,7 +111,7 @@
     {
         try
         {
-            mail!.SaveWriting(new(signature.Trim(), reviewLink.Trim(),
+            mail!.SaveWriting(new(MailCenter.PlainText(signature).Trim().Length == 0 ? "" : signature.Trim(), reviewLink.Trim(),
                 [.. templates.Where(t => t.Name.Trim().Length > 0 && t.Text.Trim().Length > 0).Select(t => new MailCenter.Template(t.Name.Trim(), t.Text.Trim()))]));
             Notifications.Notify("Rédaction enregistrée : elle sert dès le prochain message.");
         }

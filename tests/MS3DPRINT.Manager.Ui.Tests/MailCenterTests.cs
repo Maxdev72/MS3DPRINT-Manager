@@ -189,10 +189,13 @@ public sealed class MailCenterTests : IDisposable
     public void TheSignatureFollowsTheText()
     {
         var center = Open();
-        center.SaveWriting(MailCenter.DefaultWriting with { Signature = "Maxime" });
-        Assert.Equal("Bonjour\n\n-- \nMaxime", center.Sign("Bonjour  \n"));
-        center.SaveWriting(MailCenter.DefaultWriting with { Signature = " " });
-        Assert.Equal("Bonjour", center.Sign(" Bonjour "));
+        center.SaveWriting(MailCenter.DefaultWriting with { Signature = "<b>Maxime</b><br>MS3DPRINT" });
+        Assert.Equal("Bonjour<br><br><div class=\"signature\"><b>Maxime</b><br>MS3DPRINT</div>", center.SignHtml("Bonjour"));
+        // A signature typed as text before keeps its lines, as HTML.
+        center.SaveWriting(MailCenter.DefaultWriting with { Signature = "Maxime\nMS3DPRINT & co" });
+        Assert.Equal("Maxime<br>MS3DPRINT &amp; co", center.ReadWriting().Signature);
+        center.SaveWriting(MailCenter.DefaultWriting with { Signature = "" });
+        Assert.Equal("Bonjour", center.SignHtml("Bonjour"));
     }
 
     public void Dispose() { if (Directory.Exists(folder)) Directory.Delete(folder, true); }

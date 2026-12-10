@@ -2,6 +2,9 @@
 
 ## Prochaine version (non publiée)
 
+- Boîtes mail : la connexion n'échoue plus sur « La fonction de révocation n'a pas pu vérifier la révocation du certificat » (listes de révocation injoignables) ; le certificat et le nom du serveur restent vérifiés, comme dans Thunderbird.
+- Signature mail en HTML : elle se met en forme dans Paramètres (gras, liens…) et part en HTML avec chaque message, de Discussions comme de Demandes. Une signature déjà saisie garde ses lignes.
+
 ## Version 1.8.3 — 10 décembre 2026
 
 - Rangement des fichiers de projet par famille : maillages (STL, OBJ, PLY, AMF) dans 03_STL, CAO d'échange (STEP, IGES, Parasolid) dans 02_STEP, CAO source (Fusion, SolidWorks, Blender, FreeCAD, OpenSCAD, Rhino…) dans 01_MASTER, 3MF dans 02_3MF, documents (PDF, Word, Excel) dans les devis ; le reste dans les fichiers client.
