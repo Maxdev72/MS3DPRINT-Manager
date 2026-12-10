@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.9.0 — 10 décembre 2026
+
 - Demandes et Discussions ne font plus de doublons : les mails restent dans Discussions, une demande n'en garde que le lien et affiche leur texte depuis Discussions. « Créer une demande » depuis un mail y rattache toute la conversation (et ses réponses à venir) ; un expéditeur qui a déjà une demande en cours se voit proposer « Rattacher à D-… », et le formulaire prévient quand l'adresse a déjà une demande en cours. « E-mail à trier » disparaît de Demandes. « Écrire » et « Répondre » dans une demande ouvrent la fenêtre de rédaction de Discussions (modèles, signature, pièces jointes), la référence dans l'objet ; « Ouvrir dans Discussions » sur chaque mail. Les textes copiés par les anciennes versions restent affichés.
 
 - Les boutons latéraux de la souris (précédent / suivant) changent de page comme les flèches de l'en-tête, y compris quand le pointeur est sur un mail affiché.
