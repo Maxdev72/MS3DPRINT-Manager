@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+- « Répondre » et « Répondre à tous » ouvrent la même fenêtre que « Écrire », déjà adressée : déplaçable, redimensionnable, réduite ou agrandie, Ctrl + Entrée pour envoyer. La réponse commencée reste gardée pour sa conversation ; ouvrir l'autre fenêtre réduit la première à côté, sans cacher ses boutons.
+
 ## Version 1.8.9 — 10 décembre 2026
 
 - La signature collée depuis Thunderbird s'affiche telle quelle : l'aperçu prend toute sa taille (plus de signature coupée avec des barres de défilement), la page HTML complète (html, head, body) est réduite à ses styles et à son contenu dans le message, sans l'interligne du texte. Les images des brouillons s'affichent comme celles des messages envoyés.

@@ -199,6 +199,45 @@
     </section>
 }
 
+@if (replying && Current() is { } rc && folder is not ("drafts" or "junk" or "trash"))
+{
+    @* Répondre opens the same window as Écrire, already addressed; the message answered stays readable behind it. *@
+    <section class="compose-window reply-compose @(replySize)" role="dialog" aria-modal="false" aria-labelledby="reply-title" @onkeydown="e => ReplyKey(e, rc)">
+        <header class="compose-bar" data-drag-handle @ondblclick='() => SizeReply(replySize == "max" ? "" : "max")'>
+            <Icon Name="reply" Size="15" />
+            <strong id="reply-title">@(subject.Trim().Length > 0 ? subject : "Réponse à " + rc.Name)</strong>
+            <button type="button" class="ibtn small" title="@(replySize == "min" ? "Rouvrir" : "Réduire")" aria-label="@(replySize == "min" ? "Rouvrir la fenêtre" : "Réduire la fenêtre")" @onclick='() => SizeReply(replySize == "min" ? "" : "min")'><Icon Name="@(replySize == "min" ? "chevron-up" : "minus")" Size="15" /></button>
+            <button type="button" class="ibtn small" title="@(replySize == "max" ? "Taille normale" : "Agrandir")" aria-label="@(replySize == "max" ? "Remettre à la taille normale" : "Agrandir la fenêtre")" @onclick='() => SizeReply(replySize == "max" ? "" : "max")'><Icon Name="@(replySize == "max" ? "shrink" : "expand")" Size="15" /></button>
+            <button type="button" class="ibtn small" title="Annuler la réponse" aria-label="Annuler la réponse" @onclick="CancelReply"><Icon Name="close" Size="15" /></button>
+        </header>
+        @if (replySize != "min")
+        {
+            <fieldset class="compose-body">
+                <legend class="sr-only">Répondre à @rc.Name</legend>
+                <div class="compose-fields">
+                    @if (mail!.Accounts.Count > 1)
+                    {
+                        <label class="compose-row"><span>De</span><select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label>
+                    }
+                    <div class="compose-row"><span>À</span><span class="compose-to"><strong>@rc.Name</strong> <span class="faint">@rc.Address</span></span></div>
+                    <label class="compose-row"><span>Cc</span><input list="discussions-addresses" @bind="replyCc" @bind:event="oninput" placeholder="facultatif, adresses séparées par des virgules" /></label>
+                    <label class="compose-row"><span>Objet</span><input id="reply-subject" @bind="subject" @bind:event="oninput" maxlength="250" /></label>
+                </div>
+                <RichEditor @ref="replyEditor" @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="10" />
+                <div class="mail-compose-foot">
+                @Writing(rc)
+                @Attachments(files)
+                </div>
+            </fieldset>
+            <footer class="compose-foot">
+                <button type="button" class="btn primary" disabled="@(busy || Blank(body) || subject.Trim().Length == 0)" @onclick="() => Send(rc)"><Icon Name="send" Size="15" />Envoyer</button>
+                <button type="button" class="btn" disabled="@(busy || Blank(body))" @onclick="() => SaveDraft(rc)">Enregistrer le brouillon</button>
+                <span class="faint compose-hint">Ctrl + Entrée pour envoyer</span>
+            </footer>
+        }
+    </section>
+}
+
 @code {
     private MailCenter? mail;
     private QuoteInbox? inbox;
@@ -219,7 +258,7 @@
     private readonly HashSet<string> picked = [];
     private bool busy, composing, showLast, focusCompose;
     // The new-message window: "" normal, "min" folded down to its title bar, "max" over the whole page.
-    private string composeSize = "";
+    private string composeSize = "", replySize = "";
     // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
     private string view = "main";
     private static readonly (string Key, string Label)[] Views = [("main", "Principales"), ("unread", "Non lues"), ("other", "Autres")];
@@ -300,6 +339,8 @@
     {
         if (!Replies.Remove(id, out var r)) return;
         (body, subject, replyCc, showCc, replyDraft, replying) = (r.Body, r.Subject, r.Cc, r.ShowCc, r.Draft, true);
+        // Back on its conversation, a reply begun waits folded down, out of the way of the reading.
+        replySize = "min";
         files.Clear(); files.AddRange(r.Files);
     }
 
@@ -474,7 +515,9 @@
     private void StartReply(string[]? everyone)
     {
         if (everyone is not null) ReplyAll(everyone);
-        (replying, focusReply) = (true, true);
+        (replying, focusReply, replySize) = (true, true, "");
+        // One window in front at a time: the new message folds down beside.
+        if (composing) composeSize = "min";
     }
 
     /// <summary>The reply cleared, and « Rétablir » for a while in case it was a slip.</summary>
@@ -487,7 +530,7 @@
         Notifications.Notify("Réponse effacée.", action: ("Rétablir", () => _ = InvokeAsync(() =>
         {
             Replies[id] = kept;
-            if (selected == id) Restore(id);
+            if (selected == id) { Restore(id); replySize = ""; }
             StateHasChanged();
         })));
     }
@@ -603,30 +646,6 @@
                 </article>
             }
         </div>
-        @if ((replying || !Blank(body)) && folder is not ("drafts" or "junk" or "trash"))
-        {
-            @* The reply under the message, as in Outlook: the original stays in sight while writing. *@
-            <fieldset class="mail-compose reply-compose">
-                <legend class="sr-only">Répondre à @c.Name</legend>
-                <div class="mail-compose-head">
-                    <span><Icon Name="reply" Size="14" /> À : <strong>@c.Name</strong> <span class="faint">@c.Address</span>@if (replyCc.Length > 0 || showCc) { <text> · Cc</text> }</span>
-                    @if (!showCc && replyCc.Length == 0) { <button type="button" class="lnk-btn" @onclick="() => showCc = true">Ajouter un Cc</button> }
-                    @if (mail!.Accounts.Count > 1) { <select class="select mail-from" aria-label="Depuis" @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select> }
-                </div>
-                @if (showCc || replyCc.Length > 0) { <input class="mail-compose-input" aria-label="Cc" @bind="replyCc" @bind:event="oninput" placeholder="Cc : adresses séparées par des virgules" /> }
-                <input id="reply-subject" class="mail-compose-input" aria-label="Objet" @bind="subject" @bind:event="oninput" maxlength="250" />
-                <RichEditor @ref="replyEditor" @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="6" />
-                <div class="mail-compose-foot">
-                @Writing(c)
-                @Attachments(files)
-                </div>
-                <div class="row-actions">
-                    <button type="button" class="btn small discussions-cancel" @onclick="CancelReply">Annuler</button>
-                    <button type="button" class="btn" disabled="@(busy || Blank(body))" @onclick="() => SaveDraft(c)">Enregistrer le brouillon</button>
-                    <button type="button" class="btn primary" disabled="@(busy || Blank(body) || subject.Trim().Length == 0)" @onclick="() => Send(c)"><Icon Name="send" Size="15" />Envoyer</button>
-                </div>
-            </fieldset>
-        }
     };
 
     private RenderFragment MessageHead(MailCenter.Message m, MailCenter.Conversation c, bool open) => __builder =>
@@ -942,9 +961,17 @@
         if (Blank(newBody)) { newSubject = newCc = ""; newFiles.Clear(); newTo = Current()?.Address ?? ""; newDraft = null; newParent = null; }
         from = mail!.Accounts.FirstOrDefault(a => a.Id == from)?.Id ?? mail.Accounts[0].Id;
         (composing, composeSize, focusCompose) = (true, "", true);
+        if (replying) replySize = "min";
     }
 
     private void SizeCompose(string size) => (composeSize, focusCompose) = (size, size != "min");
+    private void SizeReply(string size) => (replySize, focusReply) = (size, size != "min");
+
+    private async Task ReplyKey(KeyboardEventArgs e, MailCenter.Conversation c)
+    {
+        if (e.Key == "Enter" && e.CtrlKey && !busy && !Blank(body) && subject.Trim().Length > 0) await Send(c);
+        else if (e.Key == "Escape" && replySize != "min") SizeReply("min");
+    }
 
     /// <summary>Closing keeps what is written (Écrire brings it back); an empty message is simply forgotten.</summary>
     private void CloseCompose() => composing = false;
