@@ -20,7 +20,8 @@ namespace MS3DPRINT.Manager.Services;
 public sealed partial class MailCenter(string directory, Func<byte[], byte[]> protect, Func<byte[], byte[]> unprotect) : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const int FirstDays = 90, BatchSize = 200, TextLimit = 20_000, KeptDays = 365;
+    // shortcut: an HTML body over 200 Ko is shown as text only (huge newsletters), raise HtmlLimit if real mails need it.
+    private const int FirstDays = 90, BatchSize = 200, TextLimit = 20_000, KeptDays = 365, HtmlLimit = 200_000;
     private readonly SemaphoreSlim gate = new(1);
     private readonly CancellationTokenSource stop = new();
     private List<Account> accounts = [];
@@ -33,7 +34,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     public sealed record Account(string Id, string Kind, string Address, string Password);
     public sealed record Attachment(string Name, long Size);
     public sealed record Message(string Key, string AccountId, string Folder, uint Uid, string MessageId, string FromAddress, string FromName,
-        string[] To, string Subject, string Text, DateTimeOffset At, bool Seen, Attachment[] Attachments, string[] References, bool Automated = false);
+        string[] To, string Subject, string Text, DateTimeOffset At, bool Seen, Attachment[] Attachments, string[] References, bool Automated = false,
+        string? Html = null, string[]? Cc = null);
     public sealed class Box
     {
         public uint InboxValidity { get; set; }
@@ -159,6 +161,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             else { accounts.Add(account); boxes[account.Id] = new(); }
             SaveAccounts();
             Error = null;
+            if (wake.CurrentCount == 0) wake.Release(); // its watch starts at once
             return account;
         }
         finally { Publish(); gate.Release(); Changed?.Invoke(); }
@@ -212,10 +215,64 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         {
             try
             {
+                Watch();
                 await SyncAsync();
-                await Task.Delay(TimeSpan.FromMinutes(Error is null ? 3 : 10), stop.Token);
+                // A pass every three minutes, or at once when a box announces a new message.
+                await wake.WaitAsync(TimeSpan.FromMinutes(Error is null ? 3 : 10), stop.Token);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+        }
+    }
+
+    private readonly SemaphoreSlim wake = new(0);
+    private readonly Dictionary<Account, CancellationTokenSource> watchers = [];
+
+    /// <summary>One open connection per box, waiting for the server to announce a new message (IMAP IDLE); a box removed or changed gets a new one.</summary>
+    private void Watch()
+    {
+        EnsureLoaded();
+        var current = accounts.ToArray();
+        foreach (var (account, cancel) in watchers.Where(w => !current.Contains(w.Key)).ToArray())
+        {
+            cancel.Cancel();
+            watchers.Remove(account);
+        }
+        foreach (var account in current.Where(a => !watchers.ContainsKey(a)))
+        {
+            var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            watchers[account] = cancel;
+            _ = Task.Run(() => WatchAsync(account, cancel.Token));
+        }
+    }
+
+    private async Task WatchAsync(Account account, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                using var imap = new ImapClient();
+                await Connect(imap, ServerOf(account.Kind), account.Address, account.Password, token);
+                if (!imap.Capabilities.HasFlag(ImapCapabilities.Idle)) return; // the passes every three minutes do the work
+                await imap.Inbox.OpenAsync(FolderAccess.ReadOnly, token);
+                while (!token.IsCancellationRequested)
+                {
+                    // Servers drop an idle connection after about half an hour: it is renewed every nine minutes.
+                    using var done = new CancellationTokenSource(TimeSpan.FromMinutes(9));
+                    var announced = false;
+                    void Arrival(object? sender, EventArgs e) { announced = true; done.Cancel(); }
+                    imap.Inbox.CountChanged += Arrival;
+                    try { await imap.IdleAsync(done.Token, token); }
+                    finally { imap.Inbox.CountChanged -= Arrival; }
+                    if (announced && wake.CurrentCount == 0) wake.Release();
+                }
+            }
+            catch (Exception ex) when (IsMailFailure(ex) && !token.IsCancellationRequested)
+            {
+                // Network lost or password refused: the passes report it; try again a little later.
+                try { await Task.Delay(TimeSpan.FromMinutes(2), token); } catch (OperationCanceledException) { return; }
+            }
+            catch (OperationCanceledException) { return; }
         }
     }
 
@@ -307,17 +364,20 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         {
             var envelope = summary.Envelope ?? new Envelope();
             var from = envelope.From.Mailboxes.FirstOrDefault();
-            var text = "";
-            // Only the text part is downloaded, never the attachments.
-            if ((summary.TextBody ?? summary.HtmlBody) is { Octets: < 1_000_000 } body
-                && await folder.GetBodyPartAsync(summary.UniqueId, body, token) is TextPart content)
-                text = content.IsHtml ? PlainText(content.Text) : content.Text ?? "";
+            // Only the text parts are downloaded, never the attachments: the HTML for the display, the plain text for lists and search.
+            string text = "", html = "";
+            if (summary.HtmlBody is { Octets: < 1_000_000 } htmlPart && await folder.GetBodyPartAsync(summary.UniqueId, htmlPart, token) is TextPart htmlContent)
+                html = htmlContent.Text ?? "";
+            if (summary.TextBody is { Octets: < 1_000_000 } textPart && await folder.GetBodyPartAsync(summary.UniqueId, textPart, token) is TextPart textContent)
+                text = textContent.Text ?? "";
+            if (text.Length == 0) text = PlainText(html);
             var message = new Message($"{account.Id}:{name}:{folder.UidValidity}:{summary.UniqueId.Id}", account.Id, name, summary.UniqueId.Id,
                 envelope.MessageId ?? "", from?.Address ?? "", from?.Name ?? "", [.. envelope.To.Mailboxes.Select(t => t.Address)],
                 envelope.Subject ?? "", Trim(text), envelope.Date ?? DateTimeOffset.UtcNow, !inbox || (summary.Flags?.HasFlag(MessageFlags.Seen) ?? false),
                 [.. summary.Attachments.Select(a => new Attachment(a.FileName ?? "pièce jointe", a.Octets))],
                 [.. (summary.References ?? new MessageIdList()).Append(envelope.InReplyTo ?? "").Where(r => r.Length > 0)],
-                inbox && IsAutomated(from?.Address ?? "", summary.Headers));
+                inbox && IsAutomated(from?.Address ?? "", summary.Headers),
+                html.Length is > 0 and <= HtmlLimit ? html : null, [.. envelope.Cc.Mailboxes.Select(c => c.Address)]);
             // A message sent from here was kept until the Sent folder has it.
             if (!inbox && message.MessageId.Length > 0) box.Messages.RemoveAll(m => m.Uid == 0 && m.MessageId == message.MessageId);
             box.Messages.Add(message);
@@ -431,13 +491,18 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     /// <summary>Sends from one of the boxes; in reply to a message it stays in the same thread. Attachments: 20 Mo at most.</summary>
     /// <param name="parent">The message answered (its Message-ID and its own references), to stay in the same thread.</param>
     /// <returns>The Message-ID of the message sent.</returns>
-    public async Task<string> SendAsync(string accountId, string to, string subject, string body, (string Id, string[] References)? parent, IReadOnlyList<string> files)
+    public async Task<string> SendAsync(string accountId, string to, string subject, string body, (string Id, string[] References)? parent, IReadOnlyList<string> files,
+        IReadOnlyList<string>? cc = null)
     {
         if (string.IsNullOrWhiteSpace(subject) || subject.IndexOfAny(['\r', '\n']) >= 0 || string.IsNullOrWhiteSpace(body))
             throw new ArgumentException("Indiquez un objet et un texte.");
         body = Sign(body);
         if (!MailboxAddress.TryParse(to.Trim(), out var recipient) || recipient.Address.IndexOf('@') <= 0)
             throw new ArgumentException("L’adresse du destinataire n’est pas valide.");
+        var copies = new List<MailboxAddress>();
+        foreach (var address in (cc ?? []).Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+            copies.Add(MailboxAddress.TryParse(address, out var copy) && copy.Address.IndexOf('@') > 0
+                ? copy : throw new ArgumentException($"L’adresse en copie « {address} » n’est pas valide."));
         if (files.Sum(f => new FileInfo(f).Length) > 20 * 1024 * 1024) throw new ArgumentException("Les pièces jointes dépassent 20 Mo.");
         await gate.WaitAsync(stop.Token);
         try
@@ -451,6 +516,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             var message = new MimeMessage();
             message.From.Add(MailboxAddress.Parse(account.Address));
             message.To.Add(recipient);
+            message.Cc.AddRange(copies);
             message.Subject = subject.Trim();
             message.Date = DateTimeOffset.Now;
             message.MessageId = MimeKit.Utils.MimeUtils.GenerateMessageId(account.Address.Split('@')[1]);
@@ -481,7 +547,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 catch (Exception ex) when (IsMailFailure(ex)) { Error = "Message envoyé, mais sa copie n’a pas pu être rangée dans Envoyés : " + Describe(ex); }
             box.Messages.Add(new($"{account.Id}:sent:0:{message.MessageId}", account.Id, "sent", 0, message.MessageId, account.Address, "",
                 [recipient.Address], message.Subject, Trim(body), message.Date, true, [.. files.Select(f => new Attachment(Path.GetFileName(f), new FileInfo(f).Length))],
-                [.. message.References]));
+                [.. message.References], Cc: [.. copies.Select(c => c.Address)]));
             SaveBox(account.Id);
             return message.MessageId;
         }

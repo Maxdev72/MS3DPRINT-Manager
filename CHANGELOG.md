@@ -2,6 +2,7 @@
 
 ## Prochaine version (non publiée)
 
+- Discussions comme une vraie boîte mail : les e-mails HTML s'affichent avec leur mise en forme (images distantes seulement sur demande, aucun script), « Répondre à tous », Cc, et « Transférer » avec les pièces jointes. Les nouveaux messages arrivent tout de suite, sans attendre le passage des trois minutes.
 - Une seule messagerie : Demandes écrit et lit ses e-mails par les boîtes de Discussions. La boîte IONOS envoie, avec votre signature, et les réponses arrivent toutes seules dans chaque demande. Le réglage « Messagerie IONOS » en double disparaît de Paramètres › Connexions ; la boîte déjà réglée est reprise d'elle-même dans Boîtes mail.
 - Discussions plus pratique :
   - **Prévenu sans ouvrir la page :** compteur des messages non lus à côté de « Discussions » dans le menu. Une notification dans le logiciel, et dans Windows quand la fenêtre est derrière, signale un nouveau message écrit par une personne (pas les newsletters). Un clic ouvre Discussions.

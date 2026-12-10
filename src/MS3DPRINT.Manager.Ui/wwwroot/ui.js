@@ -41,6 +41,13 @@ window.ms3d.popover = (el, anchorId) => {
 window.ms3d.hidePopover = el => { if (el?.matches(":popover-open")) el.hidePopover(); };
 window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: "center", behavior: "smooth" });
 window.ms3d.focus = selector => document.querySelector(selector)?.focus();
+// Discussions: an HTML message takes the height of its content (frame of the same origin, without scripts).
+window.ms3d.fitFrames = () => document.querySelectorAll("iframe.mail-html:not([data-fit])").forEach(frame => {
+    frame.dataset.fit = "1";
+    const fit = () => { try { frame.style.height = Math.min(frame.contentDocument.documentElement.scrollHeight + 2, 4000) + "px"; } catch { } };
+    frame.addEventListener("load", () => { fit(); frame.contentDocument?.querySelectorAll("img").forEach(img => img.addEventListener("load", fit)); });
+    fit();
+});
 window.ms3d.scrollEnd = selector => { const el = document.querySelector(selector); if (el) el.scrollTop = el.scrollHeight; };
 window.ms3d.select = el => { el?.focus(); el?.select?.(); };
 

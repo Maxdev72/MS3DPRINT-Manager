@@ -142,6 +142,18 @@ public sealed class MailCenterTests : IDisposable
     }
 
     [Fact]
+    public void AnHtmlMessageIsShownWithoutScriptRedirectOrDistantImages()
+    {
+        var html = "<meta http-equiv=\"refresh\" content=\"0;url=https://x.invalid\"><p>Bonjour</p><img src=\"https://x.invalid/a.png\">";
+        var frame = Pages.Discussions.Frame(html, images: false);
+        Assert.DoesNotContain("refresh", frame);
+        Assert.Contains("default-src 'none'", frame);
+        Assert.Contains("img-src data:\"", frame);
+        Assert.Contains("<p>Bonjour</p>", frame);
+        Assert.Contains("img-src data: https: http:", Pages.Discussions.Frame(html, images: true));
+    }
+
+    [Fact]
     public void TheSignatureFollowsTheText()
     {
         var center = Open();

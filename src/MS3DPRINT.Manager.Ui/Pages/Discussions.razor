@@ -84,6 +84,7 @@
                 <label class="field">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label>
             }
             <label class="field">À <input id="new-to" type="email" list="discussions-addresses" @bind="newTo" @bind:event="oninput" /></label>
+            <label class="field">Cc <input list="discussions-addresses" @bind="newCc" @bind:event="oninput" placeholder="facultatif, adresses séparées par des virgules" /></label>
             <datalist id="discussions-addresses">@foreach (var c in Conversations().Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
             <label class="field">Objet <input @bind="newSubject" @bind:event="oninput" maxlength="250" /></label>
             <label class="field">Message <textarea rows="10" @bind="newBody" @bind:event="oninput"></textarea></label>
@@ -101,7 +102,9 @@
     private MailCenter? mail;
     private QuoteInbox? inbox;
     private IReadOnlyList<ClientSummary> clients = [];
-    private string search = "", selected = "", from = "", newTo = "", subject = "", body = "", newSubject = "", newBody = "";
+    private string search = "", selected = "", from = "", newTo = "", subject = "", body = "", newSubject = "", newBody = "", replyCc = "", newCc = "";
+    private bool showCc;
+    private readonly HashSet<string> imagesShown = [];
     private bool busy, composing, showLast;
     // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
     private string view = "main";
@@ -138,6 +141,7 @@
     // The thread opens on its latest message, like any conversation.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (Current() is not null) await JS.InvokeVoidAsync("ms3d.fitFrames");
         if (!showLast || Current() is null) return;
         showLast = false;
         await JS.InvokeVoidAsync("ms3d.scrollEnd", ".discussions-feed");
@@ -180,7 +184,7 @@
         if (conversation.Unread > 0) await Run(() => mail!.MarkAsync(conversation, true), null);
     }
 
-    private void Reset() { body = ""; files.Clear(); }
+    private void Reset() { body = replyCc = ""; showCc = false; files.Clear(); }
 
     private static string ReplySubject(MailCenter.Conversation c)
     {
@@ -212,9 +216,25 @@
             @foreach (var m in c.Messages.TakeLast(60))
             {
                 <li class="demandes-mail @(m.Folder == "sent" ? "mine" : "")">
-                    <div class="demandes-mail-head"><strong>@(m.Folder == "sent" ? "Vous" : c.Name)</strong><span class="faint">@(m.At.ToLocalTime().Date == DateTime.Today ? "aujourd’hui" : When(m.At)) à @m.At.ToLocalTime().ToString("HH:mm")</span></div>
+                    <div class="demandes-mail-head">
+                        <strong>@(m.Folder == "sent" ? "Vous" : c.Name)</strong><span class="faint">@(m.At.ToLocalTime().Date == DateTime.Today ? "aujourd’hui" : When(m.At)) à @m.At.ToLocalTime().ToString("HH:mm")</span>
+                        <button type="button" class="lnk-btn discussions-forward" disabled="@busy" @onclick="() => Forward(m, c)">Transférer</button>
+                    </div>
                     @if (m.Subject.Length > 0) { <div class="demandes-mail-subject">@m.Subject</div> }
-                    <p class="discussions-text">@(m.Text.Length > 0 ? m.Text : "(message sans texte)")</p>
+                    @if (Others(m, c).Length > 0) { <div class="faint discussions-copies">Aussi à : @(string.Join(", ", Others(m, c)))</div> }
+                    @if (m.Html is { } html)
+                    {
+                        var images = imagesShown.Contains(m.Key);
+                        <div class="discussions-html"><iframe class="mail-html" title="Message de @(m.Folder == "sent" ? "vous" : c.Name)" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="@Frame(html, images)"></iframe></div>
+                        @if (!images && html.Contains("<img", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <button type="button" class="lnk-btn" @onclick="() => imagesShown.Add(m.Key)">Afficher les images</button>
+                        }
+                    }
+                    else
+                    {
+                        <p class="discussions-text">@(m.Text.Length > 0 ? m.Text : "(message sans texte)")</p>
+                    }
                     @if (m.Attachments.Length > 0)
                     {
                         <div class="discussions-files">
@@ -234,10 +254,22 @@
                 <label class="field">Objet <input id="reply-subject" @bind="subject" @bind:event="oninput" maxlength="250" /></label>
                 @if (mail!.Accounts.Count > 1) { <label class="field">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label> }
             </div>
+            @if (showCc || replyCc.Length > 0)
+            {
+                <label class="field">Cc <input @bind="replyCc" @bind:event="oninput" placeholder="adresses séparées par des virgules" /></label>
+            }
             <textarea rows="6" aria-label="Réponse" placeholder="Votre réponse…" @bind="body" @bind:event="oninput"></textarea>
             @Writing(c)
             @Attachments(files)
             <div class="row-actions">
+                @if (AllRecipients(c) is { Length: > 0 } everyone && replyCc.Length == 0)
+                {
+                    <button type="button" class="btn small" @onclick="() => ReplyAll(everyone)">Répondre à tous (@(everyone.Length + 1))</button>
+                }
+                else if (!showCc && replyCc.Length == 0)
+                {
+                    <button type="button" class="btn small" @onclick="() => showCc = true">Ajouter un Cc</button>
+                }
                 <button type="button" class="btn primary" disabled="@(busy || body.Trim().Length == 0 || subject.Trim().Length == 0)" @onclick="() => Send(c)"><Icon Name="send" Size="15" />Envoyer</button>
             </div>
         </fieldset>
@@ -303,19 +335,59 @@
 
     private void StartNew()
     {
-        if (newBody.Trim().Length == 0) { newSubject = ""; newFiles.Clear(); newTo = selected; }
+        if (newBody.Trim().Length == 0) { newSubject = newCc = ""; newFiles.Clear(); newTo = selected; }
         from = mail!.Accounts.FirstOrDefault(a => a.Id == from)?.Id ?? mail.Accounts[0].Id;
         composing = true;
     }
+
+    private bool Own(string address) => mail!.Accounts.Any(a => a.Address.Equals(address, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The other people the message went to (besides us and the correspondent).</summary>
+    private string[] Others(MailCenter.Message m, MailCenter.Conversation c) =>
+        [.. m.To.Concat(m.Cc ?? []).Where(a => !Own(a) && !a.Equals(c.Address, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>« Répondre à tous »: everyone on the last message received, besides us and the correspondent.</summary>
+    private string[] AllRecipients(MailCenter.Conversation c) => c.Messages.LastOrDefault(m => m.Folder == "inbox") is { } last ? Others(last, c) : [];
+
+    private void ReplyAll(string[] everyone) => replyCc = string.Join(", ", everyone);
+
+    private static string[] Addresses(string list) => list.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>The message in the drawer, original text quoted and its attachments added (downloaded from the box).</summary>
+    private async Task Forward(MailCenter.Message m, MailCenter.Conversation c)
+    {
+        if (newBody.Trim().Length > 0 && !await Dialogs.Ask(new("Remplacer le message en cours ?", "Le nouveau message commencé sera remplacé par le transfert.", "Remplacer", Destructive: true))) return;
+        var sender = m.Folder == "sent" ? mail!.Accounts.FirstOrDefault(a => a.Id == m.AccountId)?.Address ?? "" : $"{c.Name} <{m.FromAddress}>";
+        newTo = newCc = "";
+        newSubject = m.Subject.StartsWith("Tr:", StringComparison.OrdinalIgnoreCase) ? m.Subject : "Tr: " + m.Subject;
+        newBody = $"\n\n---------- Message transféré ----------\nDe : {sender}\nDate : {m.At.ToLocalTime().ToString("dddd d MMMM yyyy à HH:mm", French)}\nObjet : {m.Subject}\nÀ : {string.Join(", ", m.To)}\n\n{m.Text}";
+        newFiles.Clear();
+        from = m.Folder == "inbox" ? m.AccountId : from;
+        composing = true;
+        if (m.Attachments.Length > 0)
+            await Run(async () => { for (var i = 0; i < m.Attachments.Length; i++) newFiles.Add(await mail!.SaveAttachmentAsync(m, i)); }, null);
+    }
+
+    /// <summary>The HTML of a message for a sandboxed frame: no script, no form, links open in the browser, distant images only when asked.</summary>
+    public static string Frame(string html, bool images) =>
+        "<!doctype html><html><head><meta charset=\"utf-8\"><base target=\"_blank\">"
+        + $"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:{(images ? " https: http:" : "")}\">"
+        + "<style>html,body{margin:0;padding:0;background:#fff;color:#1d1d1f;font:14px/1.55 'Segoe UI',system-ui,sans-serif;overflow-wrap:anywhere}"
+        + "body{padding:14px 16px}img{max-width:100%;height:auto}table{max-width:100%}a{color:#2563eb}</style></head><body>"
+        + RefreshTag().Replace(html, "") + "</body></html>";
+
+    private static readonly System.Text.RegularExpressions.Regex Refresh = new(@"<meta[^>]+http-equiv\s*=\s*[""']?refresh[^>]*>",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static System.Text.RegularExpressions.Regex RefreshTag() => Refresh;
 
     private Task Send(MailCenter.Conversation? c) => Run(async () =>
     {
         var to = c?.Address ?? newTo;
         var replyTo = c?.Messages.LastOrDefault(m => m.Folder == "inbox");
-        if (c is not null) await mail!.SendAsync(from, to, subject, body, replyTo is null ? null : (replyTo.MessageId, replyTo.References), files.ToArray());
-        else await mail!.SendAsync(from, to, newSubject, newBody, null, newFiles.ToArray());
-        if (c is null) { newBody = newSubject = ""; newFiles.Clear(); composing = false; }
-        else Reset();
+        if (c is not null) await mail!.SendAsync(from, to, subject, body, replyTo is null ? null : (replyTo.MessageId, replyTo.References), files.ToArray(), Addresses(replyCc));
+        else await mail!.SendAsync(from, to, newSubject, newBody, null, newFiles.ToArray(), Addresses(newCc));
+        if (c is null) { newBody = newSubject = newCc = ""; newFiles.Clear(); composing = false; }
+        else { Reset(); replyCc = ""; showCc = false; }
         showLast = c is not null;
     }, "Message envoyé.");
 
