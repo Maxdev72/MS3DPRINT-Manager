@@ -88,6 +88,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     /// <summary>New messages received since the last pass (never at the first pass of a box), for the alerts.</summary>
     public event Action<IReadOnlyList<Message>>? Arrived;
     public string? Error { get; private set; }
+    /// <summary>The last sync's failure of each box (account id → reason), shown beside the box.</summary>
+    public IReadOnlyDictionary<string, string> BoxErrors { get; private set; } = new Dictionary<string, string>();
     public DateTimeOffset? LastSync { get; private set; }
     public event Action? Changed;
     public IReadOnlyList<Account> Accounts { get { EnsureLoaded(); return accounts; } }
@@ -220,10 +222,10 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     {
         EnsureLoaded();
         var messages = view.Messages.Where(m => accountId is null || m.AccountId == accountId).ToArray();
-        var order = new[] { "drafts", "junk", "archive" };
+        var order = new[] { "drafts", "archive", "junk", "trash" };
         return [.. boxes.Where(b => accountId is null || b.Key == accountId).SelectMany(b => b.Value.Folders).Where(f => f.Key is not ("inbox" or "sent"))
             .GroupBy(f => f.Key).Select(g => (g.Key, g.First().Value.Label, messages.Count(m => m.Folder == g.Key && IsReceived(m) && !m.Seen)))
-            .OrderBy(f => Array.IndexOf(order, f.Key) is var i and >= 0 ? i : 9).ThenBy(f => f.Label, StringComparer.CurrentCultureIgnoreCase)];
+            .OrderBy(f => f.Key == "trash" ? 99 : Array.IndexOf(order, f.Key) is var i and >= 0 ? i : 9).ThenBy(f => f.Label, StringComparer.CurrentCultureIgnoreCase)];
     }
 
     /// <summary>
@@ -338,6 +340,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     {
         await gate.WaitAsync(stop.Token);
         var problems = new List<string>();
+        var boxErrors = new Dictionary<string, string>();
         var arrived = new List<Message>();
         try
         {
@@ -372,9 +375,11 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 catch (Exception ex) when (IsMailFailure(ex))
                 {
                     problems.Add($"{ServerOf(account.Kind).Label} ({account.Address}) : {Describe(ex)}");
+                    boxErrors[account.Id] = Describe(ex);
                 }
             }
             Error = problems.Count == 0 ? null : string.Join(" · ", problems);
+            BoxErrors = boxErrors;
             LastSync = DateTimeOffset.Now;
         }
         finally { Publish(); gate.Release(); Changed?.Invoke(); }
@@ -496,8 +501,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         ArchiveNames = ["Archives", "Archive"];
 
     /// <summary>
-    /// The folders shown besides the inbox and the sent messages: drafts, spam, archives and the folders of filters.
-    /// The bin is left aside, and Gmail's « Tous les messages », « Important » and « Suivis », which repeat the inbox.
+    /// The folders shown besides the inbox and the sent messages: drafts, spam, archives, the bin and the folders of filters.
+    /// Gmail's « Tous les messages », « Important » and « Suivis », which repeat the inbox, are left aside.
     /// </summary>
     private static async Task<List<(string Id, IMailFolder Folder, string Label)>> OtherFolders(ImapClient imap, string kind, CancellationToken token)
     {
@@ -508,10 +513,11 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             var a = folder.Attributes;
             if (a.HasFlag(FolderAttributes.NoSelect) || a.HasFlag(FolderAttributes.NonExistent) || folder.FullName == sent
                 || folder.FullName.Equals(imap.Inbox.FullName, StringComparison.OrdinalIgnoreCase)
-                || a.HasFlag(FolderAttributes.Sent) || a.HasFlag(FolderAttributes.Trash) || a.HasFlag(FolderAttributes.All)
+                || a.HasFlag(FolderAttributes.Sent) || a.HasFlag(FolderAttributes.All)
                 || a.HasFlag(FolderAttributes.Flagged) || a.HasFlag(FolderAttributes.Important)
-                || SentNames.Contains(folder.Name) || TrashNames.Contains(folder.Name)) continue;
-            var (id, label) = a.HasFlag(FolderAttributes.Drafts) || DraftNames.Contains(folder.Name) ? ("drafts", "Brouillons")
+                || SentNames.Contains(folder.Name)) continue;
+            var (id, label) = a.HasFlag(FolderAttributes.Trash) || TrashNames.Contains(folder.Name) ? ("trash", "Corbeille")
+                : a.HasFlag(FolderAttributes.Drafts) || DraftNames.Contains(folder.Name) ? ("drafts", "Brouillons")
                 : a.HasFlag(FolderAttributes.Junk) || JunkNames.Contains(folder.Name) ? ("junk", "Spam")
                 : a.HasFlag(FolderAttributes.Archive) || ArchiveNames.Contains(folder.Name) ? ("archive", "Archives")
                 : ("dir:" + folder.FullName, folder.Name);
@@ -557,7 +563,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     /// <summary>Archive: the received messages leave the inbox (Gmail: « Tous les messages », IONOS: Archives). Delete: they go to the bin, recoverable there.</summary>
     public Task CloseAsync(Conversation conversation, bool delete) => MoveAsync(conversation, delete ? "trash" : "archive");
 
-    /// <summary>The received messages of a conversation to « inbox », « archive » or « trash » (spam put back, archives taken out…).</summary>
+    /// <summary>The received messages of a conversation to « inbox », « archive », « trash » or another folder of their box (« junk », « dir:… »).</summary>
     public Task MoveAsync(Conversation conversation, string target) => OnServer(conversation.Messages.Where(m => IsReceived(m) && m.Uid != 0 && m.Folder != target),
         (_, _, _) => Task.CompletedTask, (box, message) => box.Messages.Remove(message), moving: (conversation, target));
 
@@ -583,7 +589,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 var uids = mine.Select(m => new UniqueId(m.Uid)).ToList();
                 if (uids.Count > 0)
                 {
-                    if (moving is { } move) await folder.MoveToAsync(uids, Destination(imap, account.Kind, move.Target), timeout.Token);
+                    if (moving is { } move) await folder.MoveToAsync(uids, Destination(imap, box, account.Kind, move.Target), timeout.Token);
                     else await act(folder, uids, timeout.Token);
                 }
                 foreach (var message in mine) local(box, message);
@@ -601,9 +607,12 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }
 
-    private static IMailFolder Destination(ImapClient imap, string kind, string target)
+    private static IMailFolder Destination(ImapClient imap, Box box, string kind, string target)
     {
         if (target == "inbox") return imap.Inbox;
+        if (target is not ("trash" or "archive"))
+            return box.Folders.TryGetValue(target, out var cursor) && cursor.Path.Length > 0 ? imap.GetFolder(cursor.Path)
+                : throw new InvalidOperationException("Ce dossier n’existe pas dans cette boîte.");
         var delete = target == "trash";
         var special = delete ? SpecialFolder.Trash : kind == "gmail" ? SpecialFolder.All : SpecialFolder.Archive;
         if (imap.Capabilities.HasFlag(ImapCapabilities.SpecialUse) && imap.GetFolder(special) is { } folder) return folder;

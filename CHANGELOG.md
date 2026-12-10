@@ -2,6 +2,13 @@
 
 ## Prochaine version (non publiée)
 
+- Discussions occupe toute la largeur et commence tout en haut : « Écrire » et la relève en tête des dossiers, la recherche en tête de la liste.
+- « Toutes les boîtes » réunit la Réception IONOS et Gmail ; une boîte en défaut montre un point rouge, la raison au survol, au lieu d'un long bandeau.
+- La réponse s'écrit sous le message, l'original reste sous les yeux.
+- « Déplacer vers… » un dossier, sélection de plusieurs conversations (marquer lues, archiver, déplacer, supprimer d'un coup), « Tout marquer comme lu », et la Corbeille de chaque boîte apparaît.
+- Liste plus compacte (deux lignes par message), filtre Principales / Non lues / Autres en petit menu, icônes dans la barre d'actions et devant chaque dossier, brouillons et messages envoyés reconnaissables à leur icône.
+- Composant web Blazor passé en 10.0.16 (correctif de sécurité ASP.NET Core).
+
 ## Version 1.8.5 — 10 décembre 2026
 
 - Discussions devient un vrai logiciel de mail, en trois colonnes comme Thunderbird : à gauche chaque boîte (IONOS, Gmail) avec ses dossiers et ses non-lus (Réception, Envoyés, Brouillons, Spam, Archives, dossiers de filtres) ; au milieu la liste des messages (trombone pour les pièces jointes, flèches pour passer de l'un à l'autre, Suppr pour la corbeille) ; à droite le message lu comme un document (De, À, Cc, date ; Répondre, Répondre à tous, Transférer, Archiver, Supprimer), les messages précédents du fil repliés. Répondre s'ouvre dans un panneau. Les pièces jointes d'un client se rangent dans un de ses projets, chacune dans le dossier de son type.
