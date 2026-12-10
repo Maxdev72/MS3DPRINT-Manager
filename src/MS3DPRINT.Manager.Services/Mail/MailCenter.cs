@@ -67,7 +67,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     }
     /// <summary>A message someone wrote to us (inbox, spam, archives, a folder), not one of ours (sent, drafts).</summary>
     public static bool IsReceived(Message m) => m.Folder is not ("sent" or "drafts");
-    public sealed record Template(string Name, string Text);
+    /// <summary>A ready-made message: its text is HTML with {variables}; its subject serves a new message.</summary>
+    public sealed record Template(string Name, string Text, string Subject = "");
     /// <summary>The signature added to each message sent from Discussions, the models of reply and the review page they can name.</summary>
     public sealed record Writing(string Signature, string ReviewLink, Template[] Templates);
     public static readonly Writing DefaultWriting = new("Maxime\nMS3DPRINT · impression 3D\nms3dprint.fr", "", [
@@ -102,8 +103,12 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         Writing writing;
         try { writing = File.Exists(WritingPath) ? JsonSerializer.Deserialize<Writing>(unprotect(File.ReadAllBytes(WritingPath)), Json) ?? DefaultWriting : DefaultWriting; }
         catch (Exception ex) when (ex is IOException or JsonException or CryptographicException or UnauthorizedAccessException) { writing = DefaultWriting; }
-        // The signature is HTML; one typed as text before 1.8.4 keeps its lines.
-        return writing.Signature.Contains('<') ? writing : writing with { Signature = TextToHtml(writing.Signature.Trim()) };
+        // Signature and models are HTML; ones typed as text before (1.8.4, 1.8.8) keep their lines.
+        return writing with
+        {
+            Signature = writing.Signature.Contains('<') ? writing.Signature : TextToHtml(writing.Signature.Trim()),
+            Templates = [.. (writing.Templates ?? []).Select(t => t.Text.Contains('<') ? t : t with { Text = TextToHtml(t.Text.Trim()) })]
+        };
     }
 
     public void SaveWriting(Writing writing)

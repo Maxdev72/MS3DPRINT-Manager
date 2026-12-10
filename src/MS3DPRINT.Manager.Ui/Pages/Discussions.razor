@@ -54,7 +54,41 @@
                     @FolderLink(a.Id, "sent", "Envoyés", 0)
                     @foreach (var f in mail.Folders(a.Id)) { @FolderLink(a.Id, f.Id, f.Label, f.Id is "trash" or "junk" ? 0 : f.Unread) }
                 }
+                <div class="mail-account all">Rédaction</div>
+                @FolderLink("", "templates", "Modèles", 0)
             </nav>
+            @if (folder == "templates")
+            {
+                var models = ShownTemplates();
+                <section class="mail-list" aria-label="Modèles">
+                    <div class="mail-list-head">
+                        <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher" aria-label="Rechercher un modèle" @bind="search" @bind:event="oninput" /></label>
+                        <div class="mail-list-tools">
+                            <strong>Modèles</strong>
+                            <button type="button" class="btn small" @onclick="NewTemplate"><Icon Name="plus" Size="14" />Nouveau modèle</button>
+                        </div>
+                    </div>
+                    <div class="mail-rows">
+                        @if (models.Count == 0) { <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun modèle ne correspond." : "Aucun modèle. Créez-en un pour les réponses que vous écrivez souvent.")</p> }
+                        @foreach (var (model, index) in models)
+                        {
+                            var on = index == tpl;
+                            <div class="mail-row @(on ? "on" : "")">
+                                <button type="button" class="mail-row-main tpl-row" aria-current="@(on ? "true" : null)" @onclick="() => OpenTemplate(index)">
+                                    <span class="mail-row-top"><span class="li-title">@model.Name</span></span>
+                                    <span class="mail-row-line"><span class="mail-row-sub">@(model.Subject.Length > 0 ? "Objet : " + model.Subject + " — " : "")@Short(MailCenter.PlainText(model.Text), 110)</span></span>
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </section>
+                <section class="mail-read" aria-label="Modèle">
+                    @if (tpl >= 0 && tpl < templates.Count) { @TemplateEditor() }
+                    else if (templates.Count > 0) { <div class="mail-read-empty"><Icon Name="copy" Size="22" /><strong>Aucun modèle ouvert</strong><p class="muted">Choisissez un modèle pour le modifier. Il sert ensuite dans le menu Modèles de chaque réponse.</p></div> }
+                </section>
+            }
+            else
+            {
             <section class="mail-list" aria-label="Messages">
                 @{ var shown = Shown(); }
                 <div class="mail-list-head">
@@ -120,6 +154,7 @@
                 @if (Current() is { } conversation) { @Reader(conversation) }
                 else if (shown.Count > 0) { <div class="mail-read-empty"><Icon Name="mail" Size="22" /><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Les flèches passent d’un message à l’autre, Suppr le met à la corbeille, N écrit un nouveau message.</p></div> }
             </section>
+            }
         </div>
     }
 </div>
@@ -149,7 +184,7 @@
                     <label class="compose-row"><span>Objet</span><input @bind="newSubject" @bind:event="oninput" maxlength="250" /></label>
                 </div>
                 <datalist id="discussions-addresses">@foreach (var c in (mail?.Conversations() ?? []).DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
-                <RichEditor @bind-Value="newBody" Label="Message" Rows="10" />
+                <RichEditor @ref="composeEditor" @bind-Value="newBody" Label="Message" Rows="10" />
                 <div class="mail-compose-foot">
                 @Writing(null)
                 @Attachments(newFiles)
@@ -212,9 +247,12 @@
         if (mail is null) return;
         mail.Changed += Changed;
         writing = mail.ReadWriting();
+        LoadTemplates();
         from = mail.Accounts.FirstOrDefault()?.Id ?? "";
         // Two boxes: their inboxes together first, as « Toutes les boîtes ».
         account = mail.Accounts.Count > 1 ? "" : from;
+        // Paramètres › « Gérer les modèles » opens the models.
+        if (new Uri(Nav.Uri).Query.Contains("modeles=1")) folder = "templates";
         _ = LoadClients();
         // The loop syncs every three minutes; opening the page brings an old copy up to date at once.
         if (mail.Accounts.Count > 0 && (mail.LastSync is not { } last || last < DateTimeOffset.Now.AddMinutes(-1))) _ = Task.Run(mail.SyncAsync);
@@ -237,6 +275,7 @@
         if (Current() is not null) await JS.InvokeVoidAsync("ms3d.fitFrames");
         if (focusCompose && composing) { focusCompose = false; await JS.InvokeVoidAsync("ms3d.focus", newTo.Length == 0 ? "#new-to" : ".compose-window [contenteditable]"); }
         if (focusReply) { focusReply = false; await JS.InvokeVoidAsync("ms3d.focus", ".reply-compose [contenteditable]"); }
+        if (focusTemplate) { focusTemplate = false; await JS.InvokeVoidAsync("ms3d.select", "#tpl-name"); }
         if (focusRow) { focusRow = false; await JS.InvokeVoidAsync("ms3d.focus", ".mail-row.on .mail-row-main"); }
         if (!showLast || Current() is null) return;
         showLast = false;
@@ -304,6 +343,7 @@
     {
         "inbox" => "Réception",
         "sent" => "Envoyés",
+        "templates" => "Modèles",
         _ => mail?.Folders(account).FirstOrDefault(f => f.Id == folder).Label ?? ""
     } + (mail?.Accounts.Count > 1 ? " · " + (account.Length == 0 ? "toutes les boîtes" : MailCenter.Kinds.GetValueOrDefault(mail.Accounts.FirstOrDefault(a => a.Id == account)?.Kind ?? "", "")) : "");
 
@@ -480,7 +520,7 @@
 
     private static string FolderIcon(string id) => id switch
     {
-        "inbox" => "inbox", "sent" => "send", "drafts" => "edit", "archive" => "archive", "junk" => "spam", "trash" => "trash", _ => "folder"
+        "inbox" => "inbox", "sent" => "send", "drafts" => "edit", "archive" => "archive", "junk" => "spam", "trash" => "trash", "templates" => "copy", _ => "folder"
     };
 
     /// <summary>The open conversation read like a mail: actions, subject, the last message open, the earlier ones folded, the reply beneath.</summary>
@@ -575,7 +615,7 @@
                 </div>
                 @if (showCc || replyCc.Length > 0) { <input class="mail-compose-input" aria-label="Cc" @bind="replyCc" @bind:event="oninput" placeholder="Cc : adresses séparées par des virgules" /> }
                 <input id="reply-subject" class="mail-compose-input" aria-label="Objet" @bind="subject" @bind:event="oninput" maxlength="250" />
-                <RichEditor @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="6" />
+                <RichEditor @ref="replyEditor" @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="6" />
                 <div class="mail-compose-foot">
                 @Writing(c)
                 @Attachments(files)
@@ -652,40 +692,227 @@
         }
     };
 
-    /// <summary>The models of reply and the reminder that the signature goes with the message.</summary>
+    /// <summary>The models menu (searched, each with the start of its text) and the reminder that the signature goes with the message.</summary>
     private RenderFragment Writing(MailCenter.Conversation? c) => __builder =>
     {
+        var anchor = c is null ? "tpl-new" : "tpl-reply";
         <div class="discussions-writing">
-            @if (writing.Templates.Length > 0)
-            {
-                <select class="select" aria-label="Insérer un modèle" value="" @onchange="e => InsertTemplate(e.Value as string, c)">
-                    <option value="">Modèle…</option>
-                    @foreach (var template in writing.Templates) { <option value="@template.Name">@template.Name</option> }
-                </select>
-            }
+            <button type="button" id="@anchor" class="btn small" aria-haspopup="menu" @onclick="() => OpenTemplateMenu(c is null)"><Icon Name="copy" Size="14" />Modèles</button>
+            <div class="pop tpl-menu" popover="auto" @ref="TemplateMenu(c is null)">
+                <label class="search-box"><Icon Name="search" Size="14" /><input type="search" autofocus placeholder="Chercher un modèle" aria-label="Chercher un modèle" @bind="tplSearch" @bind:event="oninput" /></label>
+                <div class="pop-list" role="menu" aria-label="Modèles">
+                    @foreach (var (model, _) in ShownTemplates(tplSearch))
+                    {
+                        <button type="button" class="pop-item tpl-item" role="menuitem" title="@Short(MailCenter.PlainText(model.Text), 400)" @onclick="() => InsertTemplate(model, c)">
+                            <strong>@model.Name</strong>
+                            <span class="faint">@Short(MailCenter.PlainText(model.Text), 90)</span>
+                        </button>
+                    }
+                    @if (templates.Count == 0) { <p class="faint tpl-none">Aucun modèle pour l’instant.</p> }
+                </div>
+                <button type="button" class="lnk-btn tpl-manage" @onclick="ManageTemplates"><Icon Name="edit" Size="13" />Gérer les modèles…</button>
+            </div>
             <span class="faint">@(writing.Signature.Trim().Length > 0 ? "Signature ajoutée à l’envoi" : "Sans signature")
                 · <a class="lnk-btn" href="parametres?section=connexions">régler</a></span>
         </div>
     };
 
-    private void InsertTemplate(string? name, MailCenter.Conversation? c)
+    // The models, edited in Discussions › Modèles and saved at once with the signature (MailCenter.SaveWriting).
+    private List<MailCenter.Template> templates = [];
+    private int tpl = -1;
+    private string tName = "", tSubject = "", tText = "", tplSearch = "";
+    private ElementReference tplMenuReply, tplMenuNew;
+    private RichEditor? replyEditor, composeEditor, templateEditor;
+    private bool focusTemplate;
+    private static readonly (string Key, string Label)[] Variables =
+        [("prenom", "Prénom"), ("client", "Client"), ("reference", "Référence"), ("date", "Date du jour"), ("lien_avis", "Lien d’avis")];
+
+    private ref ElementReference TemplateMenu(bool forNew) => ref forNew ? ref tplMenuNew : ref tplMenuReply;
+
+    private List<(MailCenter.Template Model, int Index)> ShownTemplates(string? query = null)
     {
-        if (writing.Templates.FirstOrDefault(t => t.Name == name) is not { } template) return;
-        var who = c ?? Conversations().FirstOrDefault(x => x.Address.Equals(newTo.Trim(), StringComparison.OrdinalIgnoreCase));
-        // A known client gives the first name of its contact (a company name is no first name); otherwise the first word of the sender's name.
-        var firstName = who is null ? "" : ClientOf(who.Address)?.Profile?.PrimaryContact?.FirstName?.Trim() is { Length: > 0 } contact ? contact
-            : ClientOf(who.Address) is not null || who.Name == who.Address ? "" : who.Name.Split(' ')[0];
-        var text = Html(Fill(template.Text, firstName, writing.ReviewLink));
-        if (!writing.ReviewLink.Contains("http") && template.Text.Contains("{lien_avis}"))
-            Notifications.Notify("Le lien de votre page d’avis n’est pas encore réglé.", detail: "Ajoutez-le dans Paramètres › Connexions › Boîtes mail, puis remplacez « {lien_avis} » dans le message.");
-        if (c is null) newBody = Blank(newBody) ? text : newBody + "<br><br>" + text;
-        else body = Blank(body) ? text : body + "<br><br>" + text;
+        var q = (query ?? search).Trim();
+        return [.. templates.Select((m, i) => (m, i)).Where(x => q.Length == 0
+            || French.CompareInfo.IndexOf(x.m.Name + " " + x.m.Subject + " " + MailCenter.PlainText(x.m.Text), q, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0)];
     }
 
-    /// <summary>{prenom} and {lien_avis} replaced; without a first name « Bonjour {prenom}, » becomes « Bonjour, ».</summary>
-    public static string Fill(string text, string firstName, string reviewLink) =>
-        (firstName.Length > 0 ? text.Replace("{prenom}", firstName) : text.Replace(" {prenom}", "").Replace("{prenom}", ""))
-            .Replace("{lien_avis}", reviewLink.Trim().Length > 0 ? reviewLink.Trim() : "{lien_avis}");
+    private static string Short(string text, int max)
+    {
+        var line = string.Join(' ', text.Split((char[])['\n', '\r', '\t', ' '], StringSplitOptions.RemoveEmptyEntries));
+        return line.Length > max ? line[..max] + "…" : line;
+    }
+
+    private async Task OpenTemplateMenu(bool forNew)
+    {
+        tplSearch = "";
+        await JS.InvokeVoidAsync("ms3d.popover", TemplateMenu(forNew), forNew ? "tpl-new" : "tpl-reply");
+    }
+
+    private async Task ManageTemplates()
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", tplMenuReply);
+        await JS.InvokeVoidAsync("ms3d.hidePopover", tplMenuNew);
+        if (composing) composeSize = "min";
+        ChangeFolder("", "templates");
+    }
+
+    /// <summary>What the variables become for a correspondent (an address): first name, client, reference of its request or last project, today, review page.</summary>
+    private Dictionary<string, string> Values(string address, string name)
+    {
+        var client = ClientOf(address);
+        var firstName = client?.Profile?.PrimaryContact?.FirstName?.Trim() is { Length: > 0 } contact ? contact
+            : client is not null || name.Length == 0 || name.Equals(address, StringComparison.OrdinalIgnoreCase) ? "" : name.Split(' ')[0];
+        var reference = RequestOf(address)?.Data.Ref ?? (client is null ? null : ProjectsOf(client).FirstOrDefault()?.Reference) ?? "";
+        var values = new Dictionary<string, string>
+        {
+            ["prenom"] = firstName,
+            ["client"] = client?.DisplayName ?? (name.Equals(address, StringComparison.OrdinalIgnoreCase) ? "" : name),
+            ["reference"] = reference,
+            ["date"] = DateTime.Today.ToString("d MMMM yyyy", French)
+        };
+        // Without a page set, {lien_avis} stays visible so the message is not sent with a hole.
+        if (writing.ReviewLink.Contains("http")) values["lien_avis"] = writing.ReviewLink.Trim();
+        return values;
+    }
+
+    private static readonly Dictionary<string, string> Sample = new()
+    {
+        ["prenom"] = "Marie", ["client"] = "Garage Dupont", ["reference"] = "D-2026-042", ["date"] = DateTime.Today.ToString("d MMMM yyyy", new System.Globalization.CultureInfo("fr-FR"))
+    };
+
+    /// <summary>The model where the caret is; in a new message its subject fills an empty Objet.</summary>
+    private async Task InsertTemplate(MailCenter.Template model, MailCenter.Conversation? c)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", c is null ? tplMenuNew : tplMenuReply);
+        var who = c ?? Conversations().FirstOrDefault(x => x.Address.Equals(newTo.Trim(), StringComparison.OrdinalIgnoreCase));
+        var values = Values(who?.Address ?? newTo.Trim(), who?.Name ?? "");
+        if (!values.ContainsKey("lien_avis") && model.Text.Contains("{lien_avis}"))
+            Notifications.Notify("Le lien de votre page d’avis n’est pas encore réglé.", detail: "Ajoutez-le dans Paramètres › Connexions › Boîtes mail, puis remplacez « {lien_avis} » dans le message.");
+        var html = Fill(model.Text, values);
+        if (c is null && newSubject.Trim().Length == 0 && model.Subject.Length > 0) newSubject = Fill(model.Subject, values, html: false);
+        var editor = c is null ? composeEditor : replyEditor;
+        if (editor is not null) await editor.Insert(html);
+        else if (c is null) newBody = Blank(newBody) ? html : newBody + "<br><br>" + html;
+        else body = Blank(body) ? html : body + "<br><br>" + html;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Variable = new(@"( ?)\{([a-z_]+)\}", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// The {variables} of a model replaced. Without a value a variable leaves with the space before it (« Bonjour {prenom}, » becomes « Bonjour, »);
+    /// one not known stays as typed. In HTML the values are encoded.
+    /// </summary>
+    public static string Fill(string text, IReadOnlyDictionary<string, string> values, bool html = true) =>
+        Variable.Replace(text, m => !values.TryGetValue(m.Groups[2].Value, out var value) ? m.Value
+            : value.Trim().Length == 0 ? "" : m.Groups[1].Value + (html ? value.Trim().Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;") : value.Trim()));
+
+    private void LoadTemplates() => templates = [.. writing.Templates];
+
+    private void OpenTemplate(int index)
+    {
+        tpl = index;
+        (tName, tSubject, tText) = (templates[index].Name, templates[index].Subject, templates[index].Text);
+    }
+
+    private void SaveTemplates()
+    {
+        try
+        {
+            // Read again: the signature may have changed in Paramètres meanwhile.
+            writing = mail!.ReadWriting() with { Templates = [.. templates] };
+            mail.SaveWriting(writing);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            Notifications.Notify("Les modèles n’ont pas pu être enregistrés.", error: true, detail: ex.Message);
+        }
+    }
+
+    private void SaveTemplate()
+    {
+        if (tpl < 0 || tpl >= templates.Count) return;
+        templates[tpl] = new(tName.Trim().Length > 0 ? tName.Trim() : "Sans nom", tText, tSubject.Trim());
+        SaveTemplates();
+    }
+
+    private void NewTemplate()
+    {
+        search = "";
+        templates.Add(new("Nouveau modèle", "Bonjour {prenom},<br><br>"));
+        SaveTemplates();
+        OpenTemplate(templates.Count - 1);
+        focusTemplate = true;
+    }
+
+    private void DuplicateTemplate()
+    {
+        var copy = templates[tpl] with { Name = templates[tpl].Name + " (copie)" };
+        templates.Insert(tpl + 1, copy);
+        SaveTemplates();
+        OpenTemplate(tpl + 1);
+        focusTemplate = true;
+    }
+
+    private void MoveTemplate(int by)
+    {
+        var to = tpl + by;
+        if (to < 0 || to >= templates.Count) return;
+        (templates[tpl], templates[to]) = (templates[to], templates[tpl]);
+        SaveTemplates();
+        tpl = to;
+    }
+
+    /// <summary>Removed at once, « Annuler » puts it back in its place.</summary>
+    private void DeleteTemplate()
+    {
+        var (removed, at) = (templates[tpl], tpl);
+        templates.RemoveAt(at);
+        SaveTemplates();
+        tpl = -1;
+        Notifications.Notify($"Modèle « {removed.Name} » supprimé.", action: ("Annuler", () => _ = InvokeAsync(() =>
+        {
+            templates.Insert(Math.Min(at, templates.Count), removed);
+            SaveTemplates();
+            OpenTemplate(Math.Min(at, templates.Count - 1));
+            StateHasChanged();
+        })));
+    }
+
+    private Task InsertVariable(string key) => templateEditor?.Insert("{" + key + "}") ?? Task.CompletedTask;
+
+    /// <summary>The model open: its name, the subject of a new message, the text with its variables, and how it reads once filled.</summary>
+    private RenderFragment TemplateEditor() => __builder =>
+    {
+        <header class="mail-read-head">
+            <div class="mail-actions" role="toolbar" aria-label="Actions sur le modèle">
+                <button type="button" class="btn small" @onclick="DuplicateTemplate"><Icon Name="copy" Size="14" />Dupliquer</button>
+                <span class="mail-actions-gap"></span>
+                <button type="button" class="ibtn small" title="Monter (ordre du menu Modèles)" aria-label="Monter le modèle" disabled="@(tpl == 0)" @onclick="() => MoveTemplate(-1)"><Icon Name="chevron-up" Size="15" /></button>
+                <button type="button" class="ibtn small" title="Descendre" aria-label="Descendre le modèle" disabled="@(tpl == templates.Count - 1)" @onclick="() => MoveTemplate(1)"><Icon Name="chevron" Size="15" /></button>
+                <button type="button" class="ibtn small" title="Supprimer le modèle" aria-label="Supprimer le modèle" @onclick="DeleteTemplate"><Icon Name="trash" Size="15" /></button>
+            </div>
+            <h2>@(tName.Trim().Length > 0 ? tName : "Sans nom")</h2>
+        </header>
+        <div class="tpl-edit">
+            <label class="field">Nom <input id="tpl-name" @bind="tName" @bind:event="oninput" @bind:after="SaveTemplate" maxlength="60" /></label>
+            <label class="field">Objet <span class="faint">(utilisé pour un nouveau message, facultatif)</span><input @bind="tSubject" @bind:event="oninput" @bind:after="SaveTemplate" maxlength="200" placeholder="Votre commande {reference} est prête" /></label>
+            <div class="field">
+                <span>Texte</span>
+                <div class="tpl-vars" role="group" aria-label="Insérer une variable">
+                    <span class="faint">Insérer :</span>
+                    @foreach (var (key, label) in Variables) { <button type="button" class="chip" title="@("{" + key + "}")" @onmousedown:preventDefault @onclick="() => InsertVariable(key)">@label</button> }
+                </div>
+                <RichEditor @ref="templateEditor" @key="tpl" @bind-Value="tText" @bind-Value:after="SaveTemplate" Label="Texte du modèle" Rows="8" />
+            </div>
+            <section class="tpl-preview" aria-label="Aperçu">
+                <h3>Aperçu <span class="faint">avec un exemple</span></h3>
+                @if (tSubject.Trim().Length > 0) { <p class="tpl-preview-subject">Objet : @Fill(tSubject, Sample, html: false)</p> }
+                <div class="discussions-text">@((MarkupString)Fill(tText, writing.ReviewLink.Contains("http") ? new Dictionary<string, string>(Sample) { ["lien_avis"] = writing.ReviewLink.Trim() } : Sample))</div>
+            </section>
+            <p class="faint tpl-saved"><Icon Name="ok" Size="13" />Enregistré automatiquement · @templates.Count modèle(s)</p>
+        </div>
+    };
+
 
     private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
     {

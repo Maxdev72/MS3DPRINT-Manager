@@ -2,6 +2,9 @@
 
 ## Prochaine version (non publiée)
 
+- Les modèles de mail se gèrent dans Discussions › Modèles : liste avec recherche, création, duplication, ordre, suppression avec « Annuler », éditeur mis en forme avec boutons de variables ({prenom}, {client}, {reference}, {date}, {lien_avis}), objet pour un nouveau message et aperçu rempli d'un exemple. Enregistrement automatique.
+- Le menu « Modèles » d'une réponse ou d'un nouveau message a une recherche et montre le début de chaque modèle ; le modèle choisi s'insère là où se trouve le curseur, et son objet remplit un Objet vide. Les anciens modèles sont repris.
+
 ## Version 1.8.7 — 10 décembre 2026
 
 - Discussions ne perd plus une réponse commencée : elle est gardée pour sa conversation (étiquette « Brouillon » dans la liste) quand on change de message, de dossier ou de page ; « Annuler » l'efface avec « Rétablir » pendant quelques secondes. Plus de question « Abandonner ? ».

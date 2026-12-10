@@ -959,8 +959,6 @@ a.cal-row-title:hover { text-decoration: underline; }
 .nav-count { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--panel); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
 .discussions-writing { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; }
 .discussions-writing .select { max-width: 220px; }
-.mail-template { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
-.mail-template .btn { align-self: flex-start; }
 .settings-fields textarea { min-height: 72px; padding: 10px 12px; line-height: 1.5; resize: vertical; }
 .discussions-html { border-radius: 10px; overflow: hidden; background: #fff; }
 .mail-html { display: block; width: 100%; height: 120px; border: 0; background: #fff; }
@@ -1106,3 +1104,22 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .compose-window { animation: none; } }
 /* Placeholders readable on the dark surfaces (the browser grey is 3.6:1). */
 ::placeholder { color: var(--faint); opacity: 1; }
+/* Discussions › Modèles: the model edited beside its list, and the menu that inserts one. */
+.tpl-edit { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 22px 22px; }
+.tpl-edit .field .faint { font-size: 12px; }
+.tpl-vars { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tpl-vars .chip { height: 26px; font-size: 12.5px; }
+.tpl-preview { padding: 14px 16px; border-radius: 10px; background: var(--hover); }
+.tpl-preview h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.tpl-preview h3 .faint { font-weight: 400; }
+.tpl-preview-subject { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+.tpl-preview .discussions-text { margin: 0; }
+.tpl-saved { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; }
+.tpl-menu { width: 340px; padding: 8px; }
+.tpl-menu .search-box { margin-bottom: 6px; }
+.tpl-menu .search-box input { width: 100%; }
+.tpl-menu .pop-list { max-height: 300px; overflow-y: auto; }
+.tpl-item { flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding-top: 8px; padding-bottom: 8px; text-align: left; }
+.tpl-item .faint { font-size: 12.5px; line-height: 1.4; white-space: normal; }
+.tpl-none { margin: 6px 10px; font-size: 13px; }
+.tpl-manage { display: flex; align-items: center; gap: 6px; margin: 6px 10px 2px; font-size: 13px; }

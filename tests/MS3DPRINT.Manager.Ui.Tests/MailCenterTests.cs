@@ -116,8 +116,11 @@ public sealed class MailCenterTests : IDisposable
     [Fact]
     public void ModelsTakeTheFirstNameAndTheReviewLink()
     {
-        Assert.Equal("Bonjour Léa,\nUn avis : https://g.page/r/x", Pages.Discussions.Fill("Bonjour {prenom},\nUn avis : {lien_avis}", "Léa", "https://g.page/r/x"));
-        Assert.Equal("Bonjour,\nUn avis : {lien_avis}", Pages.Discussions.Fill("Bonjour {prenom},\nUn avis : {lien_avis}", "", " "));
+        var values = new Dictionary<string, string> { ["prenom"] = "Léa", ["lien_avis"] = "https://g.page/r/x", ["client"] = "Garage <Dupont>" };
+        Assert.Equal("Bonjour Léa,<br>Un avis : https://g.page/r/x", Pages.Discussions.Fill("Bonjour {prenom},<br>Un avis : {lien_avis}", values));
+        // Without a value the variable leaves with its space; an unknown one stays as typed; values are encoded in HTML, not in a subject.
+        Assert.Equal("Bonjour, réf. pour Garage &lt;Dupont&gt; {inconnue}", Pages.Discussions.Fill("Bonjour {prenom}, réf.{reference} pour {client} {inconnue}", new Dictionary<string, string> { ["prenom"] = "", ["reference"] = "", ["client"] = "Garage <Dupont>" }));
+        Assert.Equal("Commande Garage <Dupont>", Pages.Discussions.Fill("Commande {client}", values, html: false));
     }
 
     [Fact]

@@ -97,7 +97,11 @@ window.ms3d.rich = (() => {
     return {
         sanitize,
         attach(el, ref) {
-            const onInput = () => notify(el);
+            const onInput = () => { notify(el); remember(); };
+            // Where the caret was last in the editor: a model chosen from a menu goes there.
+            const remember = () => { const sel = getSelection(), s = state.get(el); if (s && sel.rangeCount && el.contains(sel.anchorNode)) s.caret = sel.getRangeAt(0).cloneRange(); };
+            el.addEventListener("keyup", remember);
+            el.addEventListener("mouseup", remember);
             const onPaste = e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
             el.addEventListener("input", onInput);
             el.addEventListener("paste", onPaste);
@@ -105,6 +109,15 @@ window.ms3d.rich = (() => {
         },
         detach(el) { const s = state.get(el); if (!s) return; el.removeEventListener("input", s.onInput); el.removeEventListener("paste", s.onPaste); state.delete(el); },
         set(el, html) { el.innerHTML = sanitize(html); },
+        insert(el, html) {
+            const s = state.get(el); el.focus();
+            const sel = getSelection();
+            if (s?.caret && el.contains(s.caret.startContainer)) { sel.removeAllRanges(); sel.addRange(s.caret); }
+            else { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
+            document.execCommand("insertHTML", false, sanitize(html));
+            if (s && sel.rangeCount) s.caret = sel.getRangeAt(0).cloneRange();
+            notify(el);
+        },
         exec(el, command, value) { el.focus(); document.execCommand(command, false, value); notify(el); },
         // The selection is kept while the address of a link is typed elsewhere.
         keep(el) { const s = state.get(el), sel = getSelection(); if (s) s.range = sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null; },
@@ -121,7 +134,7 @@ window.ms3d.rich = (() => {
     };
 })();
 window.ms3d.scrollEnd = selector => { const el = document.querySelector(selector); if (el) el.scrollTop = el.scrollHeight; };
-window.ms3d.select = el => { el?.focus(); el?.select?.(); };
+window.ms3d.select = el => { if (typeof el === "string") el = document.querySelector(el); el?.focus(); el?.select?.(); };
 
 // Page shortcuts, outside text fields: N → [data-key="n"], Ctrl+F → [data-key="ctrl+f"], Échap → [data-key="escape"].
 document.addEventListener("keydown", e => {

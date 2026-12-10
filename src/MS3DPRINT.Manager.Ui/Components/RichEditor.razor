@@ -59,6 +59,9 @@
         return ValueChanged.InvokeAsync(html);
     }
 
+    /// <summary>HTML put where the caret was last (a model, a variable), or at the end.</summary>
+    public Task Insert(string html) => JS.InvokeVoidAsync("ms3d.rich.insert", editor, html).AsTask();
+
     private Task Exec(string command) => JS.InvokeVoidAsync("ms3d.rich.exec", editor, command, null).AsTask();
 
     private async Task StartLink()
