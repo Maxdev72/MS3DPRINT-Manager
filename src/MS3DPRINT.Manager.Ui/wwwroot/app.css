@@ -357,7 +357,7 @@ tr:hover .quiet-row, .quiet-row:focus-visible { opacity: 1; }
 .file-texts { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .file-texts strong { font-weight: 500; overflow-wrap: anywhere; }
 .file-texts .faint { font-size: 12px; }
-.import-row { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.import-row { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 10px; transition: background .15s, border-color .15s; }
 
 /* Preview of an image or a PDF */
 .preview { width: min(1100px, calc(100vw - 48px)); height: calc(100vh - 48px); max-height: none; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); display: flex; flex-direction: column; }
@@ -988,8 +988,13 @@ a.cal-row-title:hover { text-decoration: underline; }
 .import-group:first-of-type { border-top: 0; padding-top: 0; }
 .import-group .select { max-width: 55%; }
 .import-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: var(--accent-soft); }
-.import-row.on { background: var(--accent-soft); border-radius: 8px; }
-.import-row .clip-line input[type=checkbox] { vertical-align: middle; margin-right: 6px; }
+.import-row.on { background: var(--accent-soft); border-color: transparent; }
+.import-row-head { font-size: 13.5px; min-width: 0; }
+.import-row-head .clip-line { min-width: 0; max-width: 100%; }
+.import-foot-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-right: auto; min-width: 0; max-width: 45%; }
+.import-foot-links .lnk-btn { font-size: 13px; text-align: left; max-width: 100%; }
+.drawer-foot { align-items: center; }
+.drawer-foot > .btn { white-space: nowrap; }
 
 /* Discussions as a mail program: boxes and folders | messages | the message read, over the whole width. */
 .page.discussions { max-width: none; padding: 14px 18px 16px; gap: 10px; }

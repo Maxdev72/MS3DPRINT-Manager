@@ -22,7 +22,8 @@
                     <strong>@count sélectionné@(count > 1 ? "s" : "")</strong>
                     @if (Plan.Folders is { Count: > 0 } barFolders)
                     {
-                        <select class="select" aria-label="Destination de la sélection" value="" @onchange="e => SetDirectory(rows.Where(r => r.Selected), e.Value as string)">
+                        @* Back to « Déplacer vers… » after each choice: the menu is an action, not the state of the selection. *@
+                        <select @key="barKey" class="select" aria-label="Destination de la sélection" value="" @onchange="e => { SetDirectory(rows.Where(r => r.Selected), e.Value as string); barKey++; }">
                             <option value="">Déplacer vers…</option>
                             @foreach (var folder in barFolders) { <option value="@folder.Path">@folder.Label</option> }
                         </select>
@@ -54,10 +55,15 @@
                 @foreach (var row in group)
                 {
                     <div class="import-row @(row.Selected ? "on" : "")">
-                        <span class="faint clip-line" title="@row.Source">
-                            @if (rows.Count > 1) { <input type="checkbox" checked="@row.Selected" @onchange="e => row.Selected = e.Value is true" aria-label="@("Sélectionner " + Path.GetFileName(row.Source))" /> }
-                            Nom d’origine : @Path.GetFileName(row.Source)
-                        </span>
+                        @if (rows.Count > 1)
+                        {
+                            <label class="check import-row-head" title="@row.Source"><input type="checkbox" checked="@row.Selected" @onchange="e => row.Selected = e.Value is true" />
+                                <span class="clip-line"><span class="faint">Nom d’origine :</span> @Path.GetFileName(row.Source)</span></label>
+                        }
+                        else
+                        {
+                            <span class="import-row-head clip-line" title="@row.Source"><span class="faint">Nom d’origine :</span> @Path.GetFileName(row.Source)</span>
+                        }
                         <label class="field"><span>Nom à l’import</span><input @bind="row.FileName" @bind:event="oninput" aria-label="@("Nom à l’import de " + Path.GetFileName(row.Source))" /></label>
                         @if (Plan.Folders is { Count: > 0 } folders)
                         {
@@ -87,11 +93,14 @@
             }
         </ChildContent>
         <Footer>
-            @if (Plan.Here is { } here)
-            {
-                <button class="btn" @onclick="() => SetDirectory(rows, here)" title="@here">Tout mettre dans « @Path.GetFileName(Path.TrimEndingDirectorySeparator(here)) »</button>
-            }
-            <button class="btn" @onclick="KeepNames">@(rows.Count == 1 ? "Garder le nom d’origine" : "Garder tous les noms d’origine")</button>
+            @* The quick choices on the left, as links: the buttons on the right stay on one line. *@
+            <div class="import-foot-links">
+                @if (Plan.Here is { } here)
+                {
+                    <button type="button" class="lnk-btn clip-line" @onclick="() => SetDirectory(rows, here)" title="@here">Tout mettre dans « @Path.GetFileName(Path.TrimEndingDirectorySeparator(here)) »</button>
+                }
+                <button type="button" class="lnk-btn" @onclick="KeepNames">@(rows.Count == 1 ? "Garder le nom d’origine" : "Garder les noms d’origine")</button>
+            </div>
             <button class="btn" @onclick="() => OnNames.InvokeAsync(null)">Annuler</button>
             <button class="btn primary" data-primary @onclick="Accept">@(rows.Count == 1 ? "Importer avec ce nom" : $"Importer les {rows.Count} fichiers")</button>
         </Footer>
@@ -120,6 +129,7 @@ else
 }
 
 @code {
+    private int barKey;
     public sealed record Copy(string Source, string Imported);
 
     private sealed class Row(ImportItem item)
