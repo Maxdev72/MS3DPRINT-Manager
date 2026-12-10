@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.5 — 10 décembre 2026
+
 - Discussions devient un vrai logiciel de mail, en trois colonnes comme Thunderbird : à gauche chaque boîte (IONOS, Gmail) avec ses dossiers et ses non-lus (Réception, Envoyés, Brouillons, Spam, Archives, dossiers de filtres) ; au milieu la liste des messages (trombone pour les pièces jointes, flèches pour passer de l'un à l'autre, Suppr pour la corbeille) ; à droite le message lu comme un document (De, À, Cc, date ; Répondre, Répondre à tous, Transférer, Archiver, Supprimer), les messages précédents du fil repliés. Répondre s'ouvre dans un panneau. Les pièces jointes d'un client se rangent dans un de ses projets, chacune dans le dossier de son type.
 
 - Discussions plus lisible : le fil prend toute la hauteur, la réponse s'ouvre par « Répondre », « Répondre à tous » ou « Transférer » (objet repliable), l'historique cité est replié derrière « Afficher le message cité », les mails simples prennent les couleurs du thème au lieu d'un bloc blanc, un mail large est réduit à la largeur de la bulle.
