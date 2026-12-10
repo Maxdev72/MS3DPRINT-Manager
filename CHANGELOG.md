@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.3 — 10 décembre 2026
+
 - Rangement des fichiers de projet par famille : maillages (STL, OBJ, PLY, AMF) dans 03_STL, CAO d'échange (STEP, IGES, Parasolid) dans 02_STEP, CAO source (Fusion, SolidWorks, Blender, FreeCAD, OpenSCAD, Rhino…) dans 01_MASTER, 3MF dans 02_3MF, documents (PDF, Word, Excel) dans les devis ; le reste dans les fichiers client.
 - « Fichiers à classer » propose aussi les fichiers posés à la racine du projet ou rangés dans le dossier d'un autre type, avec « Tout classer » et « Tout ignorer ». Les fichiers client et les dossiers sans type ne sont jamais touchés.
 - Import : les fichiers sont regroupés par famille ; un groupe ou une sélection change de destination ou de nom d'un coup, chaque fichier reste réglable. Déposés dans un dossier de type, les fichiers d'un autre type sont proposés dans le leur, avec « Tout mettre ici ».
