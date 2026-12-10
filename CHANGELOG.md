@@ -2,6 +2,7 @@
 
 ## Prochaine version (non publiée)
 
+- Une seule messagerie : Demandes écrit et lit ses e-mails par les boîtes de Discussions. La boîte IONOS envoie, avec votre signature, et les réponses arrivent toutes seules dans chaque demande. Le réglage « Messagerie IONOS » en double disparaît de Paramètres › Connexions ; la boîte déjà réglée est reprise d'elle-même dans Boîtes mail.
 - Discussions plus pratique :
   - **Prévenu sans ouvrir la page :** compteur des messages non lus à côté de « Discussions » dans le menu. Une notification dans le logiciel, et dans Windows quand la fenêtre est derrière, signale un nouveau message écrit par une personne (pas les newsletters). Un clic ouvre Discussions.
   - **Tri automatique :** onglets **Principales**, **Non lues** et **Autres**. Les newsletters, notifications et expéditeurs « no-reply » vont dans Autres ; un client, une demande ou une conversation à laquelle vous avez répondu reste dans Principales.

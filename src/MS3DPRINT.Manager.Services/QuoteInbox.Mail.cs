@@ -1,208 +1,87 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using MailKit;
-using MailKit.Net.Imap;
-using MailKit.Net.Smtp;
-using MailKit.Search;
-using MailKit.Security;
-using MimeKit;
 
 namespace MS3DPRINT.Manager.Services;
 
+/// <summary>
+/// The e-mails of the requests go through the boxes of Discussions (MailCenter): the professional box sends, with the signature,
+/// and the answers are picked from the copy Discussions keeps. No connection of its own any more.
+/// </summary>
 public sealed partial class QuoteInbox
 {
     private string MailSettingsPath => Path.Combine(root, "demandes-messagerie");
-    public string? MailError { get; private set; }
     public sealed record MailSettings(string Address, string Password, bool ReadReplies);
     public sealed record QuoteMail(string Id, string? Ref, string Sender, string Subject, string Text, DateTimeOffset At,
         string State, string? Mime = null, string? SuggestedRef = null, string[]? References = null);
 
+    /// <summary>The boxes of Discussions; set once at start.</summary>
+    public MailCenter? Mailbox { get; set; }
+
+    /// <summary>The address that answers the requests, or null when no box is linked.</summary>
+    public string? MailAddress => Mailbox?.ProAccount?.Address;
+
+    public string? MailError => Mailbox?.Error;
+
+    /// <summary>The IONOS box set before Discussions existed: only read to bring it into Discussions.</summary>
     public MailSettings? ReadMailSettings() => File.Exists(MailSettingsPath)
         ? JsonSerializer.Deserialize<MailSettings>(unprotect(File.ReadAllBytes(MailSettingsPath)), Json) : null;
-
-    public async Task ConfigureMailAsync(string address, string password, bool readReplies)
-    {
-        address = MailboxAddress.Parse(address).Address;
-        if (password.Length == 0) throw new ArgumentException("Indiquez le mot de passe de la boîte.");
-        await gate.WaitAsync(stop.Token);
-        try
-        {
-            var settings = new MailSettings(address, password, readReplies);
-            using var timeout = MailDeadline();
-            using var smtp = new SmtpClient();
-            await ConnectSmtp(smtp, settings, timeout.Token);
-            using var imap = new ImapClient();
-            await ConnectImap(imap, settings, timeout.Token);
-            _ = imap.GetFolder(SpecialFolder.Sent) ?? throw new InvalidOperationException("Le dossier Envoyés est introuvable.");
-            var state = Load();
-            if (!string.Equals(ReadMailSettings()?.Address, address, StringComparison.OrdinalIgnoreCase))
-            {
-                state.MailLastUid = 0;
-                state.MailUidValidity = 0;
-            }
-            state.MailBlocked = false;
-            SaveMailState(state);
-            Write(MailSettingsPath, protect(JsonSerializer.SerializeToUtf8Bytes(settings, Json)));
-            MailError = null;
-        }
-        finally { gate.Release(); Changed?.Invoke(); }
-    }
 
     public async Task SendMailAsync(string reference, string subject, string body, string? replyId)
     {
         if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(body) || subject.IndexOfAny(['\r', '\n']) >= 0)
             throw new ArgumentException("Indiquez un objet et un texte valides.");
+        var mailbox = Mailbox ?? throw new InvalidOperationException("Reliez une boîte mail dans Paramètres › Connexions.");
+        var account = mailbox.ProAccount ?? throw new InvalidOperationException("Reliez une boîte mail dans Paramètres › Connexions.");
         await gate.WaitAsync(stop.Token);
         try
         {
-            var settings = ReadMailSettings() ?? throw new InvalidOperationException("Configurez la messagerie IONOS.");
             var state = Load();
             var quote = state.Items[reference].Data;
             if (quote.Status == "spam") throw new InvalidOperationException("Cette demande est classée comme spam.");
-            if (state.Mail.Any(x => x.Ref == reference && x.State == "uncertain" && x.Text == body.Trim()))
-                throw new InvalidOperationException("Vérifiez la boîte Envoyés avant de retenter cet envoi incertain avec un nouveau brouillon.");
-            if (state.MailBlocked) throw new InvalidOperationException("La connexion IONOS est bloquée. Vérifiez le mot de passe dans les réglages.");
-            if (state.Mail.Count(x => (x.State is "sent" or "sent_pending_copy" or "uncertain" or "rejected") && x.At > DateTimeOffset.UtcNow.AddHours(-1)) >= 20)
-                throw new InvalidOperationException("La limite d’envoi de 20 messages par heure est atteinte.");
-            var message = new MimeMessage();
-            message.From.Add(MailboxAddress.Parse(settings.Address));
-            message.To.Add(MailboxAddress.Parse(quote.Email));
-            message.Subject = subject.Contains($"[{reference}]", StringComparison.OrdinalIgnoreCase) ? subject.Trim() : $"[{reference}] {subject.Trim()}";
-            message.Date = DateTimeOffset.UtcNow;
-            message.MessageId = $"{reference}.{Guid.NewGuid():N}@ms3dprint.fr";
-            message.Body = new TextPart("plain") { Text = body.Trim() };
+            subject = subject.Contains($"[{reference}]", StringComparison.OrdinalIgnoreCase) ? subject.Trim() : $"[{reference}] {subject.Trim()}";
             var reply = state.Mail.FirstOrDefault(x => x.Id == replyId && x.Ref == reference && x.State == "received");
-            if (reply is not null)
-            {
-                message.InReplyTo = reply.Id;
-                foreach (var parent in (reply.References ?? []).Append(reply.Id).Distinct().TakeLast(20))
-                    message.References.Add(parent);
-            }
-            using var raw = new MemoryStream();
-            await message.WriteToAsync(raw, stop.Token);
-            var entry = new QuoteMail(message.MessageId, reference, settings.Address, message.Subject, body.Trim(), message.Date,
-                "uncertain", Convert.ToBase64String(raw.ToArray()));
-
-            using var timeout = MailDeadline();
-            using var smtp = new SmtpClient();
-            try { await ConnectSmtp(smtp, settings, timeout.Token); }
-            catch (MailKit.Security.AuthenticationException)
-            {
-                state.MailBlocked = true;
-                SaveMailState(state);
-                throw;
-            }
-            state.Mail.Add(entry);
-            SaveMailState(state);
-            try { await smtp.SendAsync(message, timeout.Token); }
-            catch (SmtpCommandException exception) when (exception.ErrorCode is SmtpErrorCode.SenderNotAccepted or SmtpErrorCode.RecipientNotAccepted or SmtpErrorCode.MessageNotAccepted)
-            {
-                state.Mail[^1] = entry with { State = "rejected", Mime = null };
-                SaveMailState(state);
-                throw;
-            }
-            state.Mail[^1] = entry with { State = "sent_pending_copy" };
-            state.Items[reference].Journal.Add(new(DateTimeOffset.Now, $"E-mail envoyé : {message.Subject}"));
+            var id = await mailbox.SendAsync(account.Id, quote.Email, subject, body, reply is null ? null : (reply.Id, reply.References ?? []), []);
+            state.Mail.Add(new(id, reference, account.Address, subject, mailbox.Sign(body), DateTimeOffset.Now, "sent"));
+            state.Items[reference].Journal.Add(new(DateTimeOffset.Now, $"E-mail envoyé : {subject}"));
             SaveMailState(state);
         }
         finally { gate.Release(); Changed?.Invoke(); }
-        await SyncMailAsync();
     }
 
+    /// <summary>Takes from the copy of Discussions the messages that concern a request: answer in a thread, [reference] in the subject,
+    /// sender of a request, or a delivery failure. Local work only, no network.</summary>
     public async Task SyncMailAsync()
     {
+        if (Mailbox is not { } mailbox) return;
+        var received = mailbox.Received();
         await gate.WaitAsync(stop.Token);
         try
         {
-            var settings = ReadMailSettings();
-            if (settings is null) return;
             var state = Load();
-            if (state.MailBlocked || (!settings.ReadReplies && !state.Mail.Any(x => x.State == "sent_pending_copy"))) return;
-            using var timeout = MailDeadline();
-            using var imap = new ImapClient();
-            try { await ConnectImap(imap, settings, timeout.Token); }
-            catch (MailKit.Security.AuthenticationException)
+            var changed = false;
+            // Sent by a former version and waiting for their copy in Envoyés: they did leave.
+            for (var i = 0; i < state.Mail.Count; i++)
+                if (state.Mail[i].State is "sent_pending_copy") { state.Mail[i] = state.Mail[i] with { State = "sent", Mime = null }; changed = true; }
+            var known = state.Mail.Select(x => x.Id).ToHashSet();
+            foreach (var message in received.OrderBy(m => m.At))
             {
-                state.MailBlocked = true;
-                SaveMailState(state);
-                throw;
+                var id = message.MessageId.Length > 0 ? message.MessageId : message.Key;
+                if (known.Contains(id)) continue;
+                var sender = message.FromAddress;
+                var reference = MatchMail(state, message.Subject, message.References);
+                var candidates = state.Items.Values.Where(x => sender.Length > 0 && x.Data.Email.Equals(sender, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                var failure = sender.StartsWith("mailer-daemon@", StringComparison.OrdinalIgnoreCase) || sender.StartsWith("postmaster@", StringComparison.OrdinalIgnoreCase);
+                if (failure && reference is null)
+                    reference = MatchMail(state, message.Subject, state.Mail.Where(x => message.Text.Contains(x.Id, StringComparison.OrdinalIgnoreCase)).Select(x => x.Id));
+                if (reference is null && candidates.Length == 0 && !message.Subject.Contains("[MS3-", StringComparison.OrdinalIgnoreCase)) continue;
+                state.Mail.Add(new(id, reference, sender, message.Subject, message.Text, message.At, failure ? "undelivered" : "received",
+                    SuggestedRef: reference is null && candidates.Length == 1 ? candidates[0].Data.Ref : null, References: message.References));
+                if (reference is not null)
+                    state.Items[reference].Journal.Add(new(DateTimeOffset.Now, failure ? $"Avis de non-remise : {message.Subject}" : $"Réponse reçue : {message.Subject}"));
+                known.Add(id);
+                changed = true;
             }
-
-            var pending = state.Mail.FindAll(x => x.State == "sent_pending_copy");
-            if (pending.Count > 0)
-            {
-                var sent = imap.GetFolder(SpecialFolder.Sent) ?? throw new InvalidOperationException("Le dossier Envoyés est introuvable.");
-                await sent.OpenAsync(FolderAccess.ReadOnly, timeout.Token);
-                foreach (var item in pending)
-                {
-                    if ((await sent.SearchAsync(SearchQuery.HeaderContains("Message-ID", item.Id), timeout.Token)).Count == 0)
-                    {
-                        using var raw = new MemoryStream(Convert.FromBase64String(item.Mime!));
-                        var message = await MimeMessage.LoadAsync(raw, timeout.Token);
-                        await sent.AppendAsync(message, MessageFlags.Seen, timeout.Token);
-                    }
-                    state.Mail[state.Mail.IndexOf(item)] = item with { State = "sent", Mime = null };
-                    SaveMailState(state);
-                }
-            }
-
-            if (settings.ReadReplies)
-            {
-                var inbox = imap.Inbox;
-                await inbox.OpenAsync(FolderAccess.ReadOnly, timeout.Token);
-                if (state.MailUidValidity != inbox.UidValidity)
-                {
-                    state.MailUidValidity = inbox.UidValidity;
-                    state.MailLastUid = 0;
-                    SaveMailState(state);
-                }
-                SearchQuery scope = SearchQuery.Uids(new UniqueIdRange(new UniqueId(state.MailLastUid + 1), UniqueId.MaxValue));
-                if (state.MailLastUid == 0) scope = scope.And(SearchQuery.DeliveredAfter(DateTime.UtcNow.AddDays(-30)));
-                var uids = await inbox.SearchAsync(scope, timeout.Token);
-                var batch = uids.Where(x => x.Id > state.MailLastUid).OrderBy(x => x.Id).Take(100).ToArray();
-                var summaries = batch.Length == 0 ? [] : await inbox.FetchAsync(batch,
-                    MessageSummaryItems.Envelope | MessageSummaryItems.References | MessageSummaryItems.Size, timeout.Token);
-                foreach (var summary in summaries.OrderBy(x => x.UniqueId.Id))
-                {
-                    var envelope = summary.Envelope ?? new Envelope();
-                    var id = envelope.MessageId ?? $"{inbox.UidValidity}:{summary.UniqueId.Id}";
-                    var sender = envelope.From.Mailboxes.FirstOrDefault()?.Address ?? "";
-                    var subject = envelope.Subject ?? "";
-                    var parents = (summary.References ?? new MessageIdList()).Append(envelope.InReplyTo ?? "").ToArray();
-                    var reference = MatchMail(state, subject, parents);
-                    var candidates = state.Items.Values.Where(x => sender.Length > 0 && x.Data.Email.Equals(sender, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-                    var possibleFailure = sender.StartsWith("mailer-daemon@", StringComparison.OrdinalIgnoreCase) ||
-                        sender.StartsWith("postmaster@", StringComparison.OrdinalIgnoreCase);
-                    if (!state.Mail.Any(x => x.Id == id) &&
-                        (reference is not null || candidates.Length > 0 || possibleFailure || subject.Contains("[MS3-", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        MimeMessage? message = summary.Size is <= 2_000_000 ? await inbox.GetMessageAsync(summary.UniqueId, timeout.Token) : null;
-                        var text = message?.TextBody ?? (message is null ? "Message volumineux. Ouvrez-le dans Thunderbird." : "");
-                        var deliveryFailure = message?.Body is MultipartReport report &&
-                            string.Equals(report.ReportType, "delivery-status", StringComparison.OrdinalIgnoreCase);
-                        if (deliveryFailure && reference is null && message?.Body is MultipartReport deliveryReport)
-                            reference = MatchMail(state, subject, deliveryReport.OfType<MessagePart>().Select(part => part.Message?.MessageId ?? "")
-                                .Concat(state.Mail.Where(x => text.Contains(x.Id, StringComparison.OrdinalIgnoreCase)).Select(x => x.Id)));
-                        if (reference is not null || candidates.Length > 0 || subject.Contains("[MS3-", StringComparison.OrdinalIgnoreCase))
-                        {
-                            state.Mail.Add(new(id, reference, sender, subject, text[..Math.Min(text.Length, 20000)],
-                                envelope.Date ?? DateTimeOffset.UtcNow, deliveryFailure ? "undelivered" : "received",
-                                SuggestedRef: reference is null && candidates.Length == 1 ? candidates[0].Data.Ref : null, References: parents));
-                            if (reference is not null)
-                                state.Items[reference].Journal.Add(new(DateTimeOffset.Now,
-                                    deliveryFailure ? $"Avis de non-remise : {subject}" : $"Réponse reçue : {subject}"));
-                        }
-                    }
-                    state.MailLastUid = summary.UniqueId.Id;
-                    SaveMailState(state);
-                }
-            }
-            MailError = null;
-        }
-        catch (Exception ex) when (ex is IOException or MailKit.ProtocolException or MailKit.CommandException or MailKit.Security.AuthenticationException
-            or OperationCanceledException or InvalidOperationException or NotSupportedException)
-        {
-            MailError = ex is OperationCanceledException ? "Délai de connexion à IONOS dépassé." : ex.Message;
+            if (changed) SaveMailState(state);
         }
         finally { gate.Release(); Changed?.Invoke(); }
     }
@@ -241,24 +120,5 @@ public sealed partial class QuoteInbox
     {
         Save(state);
         Current = state;
-    }
-
-    private CancellationTokenSource MailDeadline()
-    {
-        var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        return timeout;
-    }
-
-    private static async Task ConnectSmtp(SmtpClient client, MailSettings settings, CancellationToken token)
-    {
-        await client.ConnectAsync("smtp.ionos.fr", 465, SecureSocketOptions.SslOnConnect, token);
-        await client.AuthenticateAsync(settings.Address, settings.Password, token);
-    }
-
-    private static async Task ConnectImap(ImapClient client, MailSettings settings, CancellationToken token)
-    {
-        await client.ConnectAsync("imap.ionos.fr", 993, SecureSocketOptions.SslOnConnect, token);
-        await client.AuthenticateAsync(settings.Address, settings.Password, token);
     }
 }

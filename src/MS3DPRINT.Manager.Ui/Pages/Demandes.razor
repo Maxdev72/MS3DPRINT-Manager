@@ -291,7 +291,7 @@
                     }
                     else if (mailAddress.Length == 0 && data.Email.Length > 0)
                     {
-                        <p class="faint">Pour écrire d’ici et voir les réponses, configurez la messagerie dans <a class="lnk-btn" href="parametres?section=connexions">Paramètres › Connexions</a>.</p>
+                        <p class="faint">Pour écrire d’ici et voir les réponses, reliez votre boîte dans <a class="lnk-btn" href="parametres?section=connexions">Paramètres › Connexions › Boîtes mail</a>.</p>
                     }
                 </section>
             </div>
@@ -598,7 +598,7 @@
         inbox.Changed += Changed;
         try
         {
-            mailAddress = inbox.ReadMailSettings()?.Address ?? "";
+            mailAddress = inbox.MailAddress ?? "";
             configured = inbox.ReadSettings() is not null;
         }
         catch (Exception ex) { Notifications.Notify("Les réglages des demandes ne peuvent pas être lus.", error: true, detail: ex.Message); }
@@ -811,7 +811,7 @@
             "perdu" => "Je reviens vers vous au sujet de votre demande et reste disponible si le projet reprend.",
             _ => "Merci pour votre demande. Je reviens vers vous au sujet de votre projet."
         };
-        mailBody = $"Bonjour {quote.FullName},\n\n{template}\n\nCordialement,\nMS3DPRINT";
+        mailBody = $"Bonjour {quote.FullName},\n\n{template}\n\nCordialement,";
     }
 
     private Task SendMail(QuoteInbox.Quote quote) => Run(async () =>
@@ -820,7 +820,7 @@
         mailSubject = mailBody = "";
         replyId = null;
         mailBaseline = MailSnapshot();
-        Notifications.Notify(inbox.MailError is null ? "E-mail envoyé." : "E-mail envoyé, mais la messagerie signale un problème : " + inbox.MailError);
+        Notifications.Notify("E-mail envoyé.");
     });
 
     private static string MailStatus(string state) => state switch

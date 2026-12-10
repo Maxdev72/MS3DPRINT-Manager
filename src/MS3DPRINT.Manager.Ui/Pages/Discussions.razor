@@ -278,8 +278,6 @@
         (firstName.Length > 0 ? text.Replace("{prenom}", firstName) : text.Replace(" {prenom}", "").Replace("{prenom}", ""))
             .Replace("{lien_avis}", reviewLink.Trim().Length > 0 ? reviewLink.Trim() : "{lien_avis}");
 
-    private string Signed(string text) => writing.Signature.Trim().Length == 0 ? text : text.TrimEnd() + "\n\n-- \n" + writing.Signature.Trim();
-
     private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
     {
         if (HasDraft && !await Dialogs.Ask(new("Quitter Discussions ?", "Le message en cours de rédaction n’est pas envoyé et sera perdu.", "Quitter sans envoyer", Destructive: true)))
@@ -314,8 +312,8 @@
     {
         var to = c?.Address ?? newTo;
         var replyTo = c?.Messages.LastOrDefault(m => m.Folder == "inbox");
-        if (c is not null) await mail!.SendAsync(from, to, subject, Signed(body), replyTo, files.ToArray());
-        else await mail!.SendAsync(from, to, newSubject, Signed(newBody), null, newFiles.ToArray());
+        if (c is not null) await mail!.SendAsync(from, to, subject, body, replyTo is null ? null : (replyTo.MessageId, replyTo.References), files.ToArray());
+        else await mail!.SendAsync(from, to, newSubject, newBody, null, newFiles.ToArray());
         if (c is null) { newBody = newSubject = ""; newFiles.Clear(); composing = false; }
         else Reset();
         showLast = c is not null;

@@ -26,6 +26,15 @@ public sealed class DemandesTests : BunitContext, IDisposable
         }
     }
 
+    /// <summary>A box linked in Discussions: Demandes writes through it (no server reached by these tests).</summary>
+    private void LinkMailbox()
+    {
+        var folder = Path.Combine(root, "messagerie");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "comptes"), "[{\"id\":\"b\",\"kind\":\"ionos\",\"address\":\"atelier@example.invalid\",\"password\":\"fictif\"}]");
+        inbox.Mailbox = new MailCenter(folder, bytes => bytes, bytes => bytes);
+    }
+
     [Fact]
     public void SearchFindsRequestAndEmptyResultCanBeReset()
     {
@@ -130,8 +139,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
     public async Task SavingFollowupKeepsEmailDraftAndPersistsNoteOffline()
     {
         PersistState();
-        File.WriteAllText(Path.Combine(root, "demandes-messagerie"),
-            "{\"address\":\"atelier@example.invalid\",\"password\":\"fictif\",\"read_replies\":false}");
+        LinkMailbox();
         var page = Render<Demandes>();
         page.Find(".demandes-row").Click();
         page.Find("textarea[rows='8']").Input("Brouillon à conserver");
@@ -158,8 +166,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
     public void EmailTemplateUsesTheStageCurrentlySelected()
     {
         PersistState();
-        File.WriteAllText(Path.Combine(root, "demandes-messagerie"),
-            "{\"address\":\"atelier@example.invalid\",\"password\":\"fictif\",\"read_replies\":false}");
+        LinkMailbox();
         var page = Render<Demandes>();
         page.Find(".demandes-row").Click();
         page.Find(".col-side select").Change("devis_envoye");
@@ -263,8 +270,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
     public void EmailDraftDoesNotMarkTheFollowupAsUnsaved()
     {
         PersistState();
-        File.WriteAllText(Path.Combine(root, "demandes-messagerie"),
-            "{\"address\":\"atelier@example.invalid\",\"password\":\"fictif\",\"read_replies\":false}");
+        LinkMailbox();
         var page = Render<Demandes>();
         page.Find(".demandes-row").Click();
         page.Find("textarea[rows='8']").Input("Brouillon indépendant");

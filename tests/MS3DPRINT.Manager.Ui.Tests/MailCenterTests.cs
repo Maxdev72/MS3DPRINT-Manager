@@ -103,5 +103,53 @@ public sealed class MailCenterTests : IDisposable
         Assert.Equal("lea@example.invalid", Assert.Single(box.Closed).Key);
     }
 
+    [Fact]
+    public async Task RequestsTakeTheirAnswersFromTheBoxesOfDiscussions()
+    {
+        // A box as Discussions keeps it: an answer to a request, a mail from its sender, a newsletter.
+        Directory.CreateDirectory(folder);
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        File.WriteAllBytes(Path.Combine(folder, "comptes"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new[] { new MailCenter.Account("box", "ionos", "contact@ms3dprint.fr", "x") }, options));
+        var box = new MailCenter.Box { Messages = [
+            Mail("a", "box", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<1@x>", -30) with { Subject = "Re: [MS3-2412-001] Votre demande" },
+            Mail("b", "box", "inbox", "lucas@example.invalid", "contact@ms3dprint.fr", "<2@x>", -20) with { Subject = "Une question" },
+            Mail("c", "box", "inbox", "news@shop.invalid", "contact@ms3dprint.fr", "<3@x>", -10) with { Automated = true } ] };
+        File.WriteAllBytes(Path.Combine(folder, "box.boite"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(box, options));
+
+        var root = Path.Combine(folder, "demandes");
+        Directory.CreateDirectory(root);
+        var state = new QuoteInbox.State();
+        state.Items["MS3-2412-001"] = new(new("MS3-2412-001", DateTimeOffset.Now.ToUnixTimeSeconds(), "Figurine", "Léa Martin", "autre@example.invalid", "",
+            "Une figurine", "", "devis_envoye", "", 0, "", 3, []), []);
+        state.Items["MS3-2412-002"] = new(new("MS3-2412-002", DateTimeOffset.Now.ToUnixTimeSeconds(), "Support", "Lucas Petit", "lucas@example.invalid", "",
+            "Un support", "", "nouveau", "", 0, "", 3, []), []);
+        File.WriteAllBytes(Path.Combine(root, "demandes.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(state, MS3DPRINT.Manager.Core.Workshop.Requests.Json));
+        using var quotes = new QuoteInbox(root, b => b, b => b) { Mailbox = new MailCenter(folder, b => b, b => b) };
+
+        await quotes.SyncMailAsync();
+        await quotes.SyncMailAsync(); // nothing taken twice
+
+        var mails = quotes.Current.Mail;
+        Assert.Equal(2, mails.Count);
+        Assert.Equal("MS3-2412-001", mails.Single(m => m.Id == "<1@x>").Ref);
+        Assert.Contains(quotes.Current.Items["MS3-2412-001"].Journal, j => j.Text.StartsWith("Réponse reçue"));
+        // The sender of a request without reference: waits in « À traiter », its request suggested.
+        var loose = mails.Single(m => m.Id == "<2@x>");
+        Assert.Null(loose.Ref);
+        Assert.Equal("MS3-2412-002", loose.SuggestedRef);
+        Assert.Equal("contact@ms3dprint.fr", quotes.MailAddress);
+    }
+
+    [Fact]
+    public void TheSignatureFollowsTheText()
+    {
+        var center = Open();
+        center.SaveWriting(MailCenter.DefaultWriting with { Signature = "Maxime" });
+        Assert.Equal("Bonjour\n\n-- \nMaxime", center.Sign("Bonjour  \n"));
+        center.SaveWriting(MailCenter.DefaultWriting with { Signature = " " });
+        Assert.Equal("Bonjour", center.Sign(" Bonjour "));
+    }
+
     public void Dispose() { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
 }

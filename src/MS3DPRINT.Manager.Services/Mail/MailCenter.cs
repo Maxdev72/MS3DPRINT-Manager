@@ -91,6 +91,19 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         Write(WritingPath, protect(JsonSerializer.SerializeToUtf8Bytes(writing, Json)));
     }
 
+    /// <summary>The box that answers the requests: the professional IONOS one when there is one.</summary>
+    public Account? ProAccount => Accounts.FirstOrDefault(a => a.Kind == "ionos") ?? Accounts.FirstOrDefault();
+
+    /// <summary>The messages received, as last synced (all boxes): Demandes picks the answers to its requests there.</summary>
+    public IReadOnlyList<Message> Received() { EnsureLoaded(); return [.. view.Messages.Where(m => m.Folder == "inbox")]; }
+
+    /// <summary>The text followed by the signature set in Paramètres (« -- » line, as mail programs expect).</summary>
+    public string Sign(string body)
+    {
+        var signature = ReadWriting().Signature.Trim();
+        return signature.Length == 0 ? body.Trim() : body.TrimEnd() + "\n\n-- \n" + signature;
+    }
+
     /// <summary>Unread messages of the main conversations (newsletters left aside), for the menu.</summary>
     public int Unread => Conversations().Where(c => !c.Automated).Sum(c => c.Unread);
 
@@ -416,10 +429,13 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     }
 
     /// <summary>Sends from one of the boxes; in reply to a message it stays in the same thread. Attachments: 20 Mo at most.</summary>
-    public async Task SendAsync(string accountId, string to, string subject, string body, Message? replyTo, IReadOnlyList<string> files)
+    /// <param name="parent">The message answered (its Message-ID and its own references), to stay in the same thread.</param>
+    /// <returns>The Message-ID of the message sent.</returns>
+    public async Task<string> SendAsync(string accountId, string to, string subject, string body, (string Id, string[] References)? parent, IReadOnlyList<string> files)
     {
         if (string.IsNullOrWhiteSpace(subject) || subject.IndexOfAny(['\r', '\n']) >= 0 || string.IsNullOrWhiteSpace(body))
             throw new ArgumentException("Indiquez un objet et un texte.");
+        body = Sign(body);
         if (!MailboxAddress.TryParse(to.Trim(), out var recipient) || recipient.Address.IndexOf('@') <= 0)
             throw new ArgumentException("L’adresse du destinataire n’est pas valide.");
         if (files.Sum(f => new FileInfo(f).Length) > 20 * 1024 * 1024) throw new ArgumentException("Les pièces jointes dépassent 20 Mo.");
@@ -438,10 +454,10 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             message.Subject = subject.Trim();
             message.Date = DateTimeOffset.Now;
             message.MessageId = MimeKit.Utils.MimeUtils.GenerateMessageId(account.Address.Split('@')[1]);
-            if (replyTo is not null && replyTo.MessageId.Length > 0)
+            if (parent is { Id.Length: > 0 } answered)
             {
-                message.InReplyTo = replyTo.MessageId;
-                foreach (var parent in replyTo.References.Append(replyTo.MessageId).Distinct().TakeLast(20)) message.References.Add(parent);
+                message.InReplyTo = answered.Id;
+                foreach (var id in answered.References.Append(answered.Id).Distinct().TakeLast(20)) message.References.Add(id);
             }
             var builder = new BodyBuilder { TextBody = body.Trim() };
             foreach (var file in files) await builder.Attachments.AddAsync(file, stop.Token);
@@ -467,6 +483,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 [recipient.Address], message.Subject, Trim(body), message.Date, true, [.. files.Select(f => new Attachment(Path.GetFileName(f), new FileInfo(f).Length))],
                 [.. message.References]));
             SaveBox(account.Id);
+            return message.MessageId;
         }
         finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }

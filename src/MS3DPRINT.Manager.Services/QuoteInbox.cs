@@ -44,9 +44,6 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
     public sealed record State
     {
         public List<QuoteMail> Mail { get; init; } = [];
-        public uint MailUidValidity { get; set; }
-        public uint MailLastUid { get; set; }
-        public bool MailBlocked { get; set; }
         public long Cursor { get; set; }
         public string? Source { get; set; }
         public DateTimeOffset? LastSync { get; set; }

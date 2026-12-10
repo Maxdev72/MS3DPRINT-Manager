@@ -3,7 +3,7 @@
 @inject IServiceProvider Services
 @inject Notifications Notifications
 
-@* Settings › Connexions: the site that receives quote requests and the IONOS mailbox used to answer them (moved from the Demandes page). *@
+@* Settings › Connexions: the site that receives quote requests. Their e-mails go through the boxes of Discussions (MailAccountsCard). *@
 @if (inbox is not null)
 {
     <section class="card" id="demandes-site">
@@ -18,22 +18,15 @@
             @if (inbox.Error is { } error) { <p class="warn" role="status">Dernière synchronisation à reprendre · @error</p> }
             else if (inbox.Current.LastSync is { } at) { <p class="faint">Synchronisé le @at.ToLocalTime().ToString("d MMMM à HH:mm", French)</p> }
         </fieldset>
-        <h3 class="settings-group">Messagerie IONOS</h3>
-        <p class="muted">Pour écrire aux demandeurs et lire leurs réponses directement dans la fiche. Les devis restent préparés dans Indy.</p>
-        <fieldset class="settings-fields" disabled="@busy">
-            <div class="form-row"><label class="field">Adresse de la boîte <input type="email" @bind="mailAddress" /></label><label class="field">Mot de passe <input type="password" @bind="mailPassword" autocomplete="off" placeholder="@(mailConfigured ? "Mot de passe enregistré conservé si vide" : "")" /></label></div>
-            <label class="demandes-check"><input type="checkbox" @bind="readReplies" /> Lire les réponses dans la boîte de réception</label>
-            <div class="row-actions"><button type="button" class="btn" disabled="@(mailAddress.Length == 0)" @onclick="ConfigureMail">Tester et enregistrer</button></div>
-            @if (inbox.MailError is { } mailError) { <p class="warn" role="status">@mailError</p> }
-        </fieldset>
+        <p class="faint">Les e-mails des demandes partent de votre boîte IONOS reliée dans <strong>Boîtes mail</strong> ci-dessous ; les réponses arrivent seules dans chaque demande.</p>
     </section>
 }
 
 @code {
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
     private QuoteInbox? inbox;
-    private string url = "https://ms3dprint.fr", token = "", mailAddress = "", mailPassword = "";
-    private bool configured, mailConfigured, readReplies, busy;
+    private string url = "https://ms3dprint.fr", token = "";
+    private bool configured, busy;
 
     protected override void OnInitialized()
     {
@@ -42,7 +35,6 @@
         try
         {
             if (inbox.ReadSettings() is { } settings) { url = settings.Url; configured = true; }
-            if (inbox.ReadMailSettings() is { } mail) { mailAddress = mail.Address; readReplies = mail.ReadReplies; mailConfigured = true; }
         }
         catch (Exception ex) { Notifications.Notify("Les réglages des demandes ne peuvent pas être lus.", error: true, detail: ex.Message); }
     }
@@ -65,11 +57,4 @@
         configured = true;
         await inbox.SyncAsync();
     }, save ? "Site relié : les demandes arrivent dans Demandes." : "Connexion au site réussie.");
-
-    private Task ConfigureMail() => Run(async () =>
-    {
-        await inbox!.ConfigureMailAsync(mailAddress, mailPassword.Length == 0 ? inbox.ReadMailSettings()?.Password ?? "" : mailPassword, readReplies);
-        mailPassword = "";
-        mailConfigured = true;
-    }, "Messagerie enregistrée.");
 }

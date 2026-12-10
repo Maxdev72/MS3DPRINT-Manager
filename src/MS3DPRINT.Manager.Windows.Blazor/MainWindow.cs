@@ -172,8 +172,11 @@ internal sealed class MainWindow : Window
         ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
         provider.GetRequiredService<MS3DPRINT.Manager.Desktop.Agenda.GoogleAgenda>().StartAutoSync(() => new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve());
         var quotes = provider.GetRequiredService<MS3DPRINT.Manager.Services.QuoteInbox>();
-        _ = quotes.RunAsync();
         var mail = provider.GetRequiredService<MS3DPRINT.Manager.Services.MailCenter>();
+        // Demandes writes and reads its e-mails through the boxes of Discussions.
+        quotes.Mailbox = mail;
+        mail.Arrived += arrived => _ = quotes.SyncMailAsync();
+        _ = quotes.RunAsync();
         // The IONOS box already set up for the requests becomes the first one of Discussions.
         try { if (quotes.ReadMailSettings() is { } ionos) mail.Adopt("ionos", ionos.Address, ionos.Password); }
         catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException) { ErrorLog.Write(exception); }
