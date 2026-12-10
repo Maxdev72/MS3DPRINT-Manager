@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.7 — 10 décembre 2026
+
 - Discussions ne perd plus une réponse commencée : elle est gardée pour sa conversation (étiquette « Brouillon » dans la liste) quand on change de message, de dossier ou de page ; « Annuler » l'efface avec « Rétablir » pendant quelques secondes. Plus de question « Abandonner ? ».
 - Supprimer (bouton ou Suppr) ne demande plus confirmation : la conversation quitte la liste, le message suivant s'ouvre, et « Annuler » reste proposé 8 s avant le passage en corbeille.
 - Un message passe en lu après 1,5 s dessus : parcourir la liste aux flèches ne marque plus tout comme lu. La relève ne grise plus l'écran, la réponse en cours reste modifiable pendant un envoi.
