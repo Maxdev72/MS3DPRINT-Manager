@@ -12,7 +12,8 @@ namespace MS3DPRINT.Manager.Desktop.Viewer;
 public static class ModelThumbnailFiles
 {
     public const int Size = 112;
-    private const long MaxFileBytes = 40L * 1024 * 1024;
+    // The same limit as the 3D viewer: a model it opens also gets its picture (made once, then cached).
+    private const long MaxFileBytes = MeshLoader.MaxFileBytes;
     private const uint Background = 0xFF0E1522;
     private static readonly SemaphoreSlim Gate = new(Math.Max(1, MS3DPRINT.Estimator.Parallelism.ThumbnailSlots));
 

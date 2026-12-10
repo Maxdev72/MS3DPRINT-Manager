@@ -2,6 +2,7 @@
 
 ## Prochaine version (non publiée)
 
+- Fichiers : les modèles 3D de plus de 40 Mo ont de nouveau leur vignette (jusqu'à 400 Mo, comme la visionneuse) ; un aperçu impossible montre l'icône du fichier au lieu d'une image cassée.
 - Discussions va plus loin : les conversations sont regroupées par sujet (réponses reliées entre elles), les autres dossiers des boîtes s'ouvrent (Spam, Archives, Brouillons et dossiers de filtres), les brouillons s'enregistrent dans la boîte et se reprennent ici ou dans Thunderbird, et les messages s'écrivent avec mise en forme (gras, italique, souligné, listes, liens).
 - Discussions comme une vraie boîte mail : les e-mails HTML s'affichent avec leur mise en forme (images distantes seulement sur demande, aucun script), « Répondre à tous », Cc, et « Transférer » avec les pièces jointes. Les nouveaux messages arrivent tout de suite, sans attendre le passage des trois minutes.
 - Une seule messagerie : Demandes écrit et lit ses e-mails par les boîtes de Discussions. La boîte IONOS envoie, avec votre signature, et les réponses arrivent toutes seules dans chaque demande. Le réglage « Messagerie IONOS » en double disparaît de Paramètres › Connexions ; la boîte déjà réglée est reprise d'elle-même dans Boîtes mail.

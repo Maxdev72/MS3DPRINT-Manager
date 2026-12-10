@@ -970,3 +970,6 @@ a.cal-row-title:hover { text-decoration: underline; }
 .discussions-row-subject { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussions-row.unread .discussions-row-subject { color: var(--text, inherit); }
 .discussions-draft { margin-left: auto; display: inline-flex; gap: 10px; }
+.thumb-fallback { display: none; }
+.thumb-none .thumb-fallback { display: inline-flex; }
+.thumb-none img { display: none; }
