@@ -42,12 +42,25 @@ window.ms3d.hidePopover = el => { if (el?.matches(":popover-open")) el.hidePopov
 window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: "center", behavior: "smooth" });
 window.ms3d.focus = selector => document.querySelector(selector)?.focus();
 // Discussions: an HTML message takes the height of its content (frame of the same origin, without scripts).
-window.ms3d.fitFrames = () => document.querySelectorAll("iframe.mail-html:not([data-fit])").forEach(frame => {
-    frame.dataset.fit = "1";
-    const fit = () => { try { frame.style.height = Math.min(frame.contentDocument.documentElement.scrollHeight + 2, 4000) + "px"; } catch { } };
-    frame.addEventListener("load", () => { fit(); frame.contentDocument?.querySelectorAll("img").forEach(img => img.addEventListener("load", fit)); });
-    fit();
+// A received mail: as tall as its content (no scrollbar of its own) and, when it is laid out wider than the bubble (signatures
+// in fixed-width tables), scaled down to fit it.
+const fitFrame = frame => {
+    try {
+        const doc = frame.contentDocument;
+        if (!doc?.body) return;
+        doc.body.style.zoom = "";
+        const wide = doc.documentElement.scrollWidth, room = frame.clientWidth;
+        if (room > 0 && wide > room + 2) doc.body.style.zoom = Math.max(room / wide, .5);
+        frame.style.height = Math.min(doc.documentElement.scrollHeight + 2, 6000) + "px";
+    } catch { }
+};
+window.ms3d.fitFrames = () => document.querySelectorAll("iframe.mail-html").forEach(frame => {
+    const ready = () => { fitFrame(frame); frame.contentDocument?.querySelectorAll("img").forEach(img => img.complete || img.addEventListener("load", () => fitFrame(frame))); };
+    if (!frame.dataset.fit) { frame.dataset.fit = "1"; frame.addEventListener("load", ready); }
+    // srcdoc is often loaded before this runs: its load event is already gone.
+    if (frame.contentDocument?.readyState === "complete" && frame.contentDocument.body?.childNodes.length) ready();
 });
+window.addEventListener("resize", () => document.querySelectorAll("iframe.mail-html").forEach(fitFrame));
 // Discussions: the formatted message being written. Whatever comes in (draft, template) is cleaned to a few harmless tags;
 // a paste comes in as plain text, so no outside style or script ever reaches the page.
 window.ms3d.rich = (() => {
