@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.8 — 10 décembre 2026
+
 - La signature mail se colle en code HTML (tableau, logo, couleurs) dans Paramètres › Connexions, avec un aperçu tel que le client la verra. Une signature faite d'un seul logo n'est plus effacée, et un code HTML tapé dans l'ancien éditeur redevient du code.
 
 - Les modèles de mail se gèrent dans Discussions › Modèles : liste avec recherche, création, duplication, ordre, suppression avec « Annuler », éditeur mis en forme avec boutons de variables ({prenom}, {client}, {reference}, {date}, {lien_avis}), objet pour un nouveau message et aperçu rempli d'un exemple. Enregistrement automatique.
