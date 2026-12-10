@@ -26,34 +26,14 @@ public sealed partial class QuoteInbox
     public MailSettings? ReadMailSettings() => File.Exists(MailSettingsPath)
         ? JsonSerializer.Deserialize<MailSettings>(unprotect(File.ReadAllBytes(MailSettingsPath)), Json) : null;
 
-    public async Task SendMailAsync(string reference, string subject, string body, string? replyId)
-    {
-        if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(body) || subject.IndexOfAny(['\r', '\n']) >= 0)
-            throw new ArgumentException("Indiquez un objet et un texte valides.");
-        var mailbox = Mailbox ?? throw new InvalidOperationException("Reliez une boîte mail dans Paramètres › Connexions.");
-        var account = mailbox.ProAccount ?? throw new InvalidOperationException("Reliez une boîte mail dans Paramètres › Connexions.");
-        await gate.WaitAsync(stop.Token);
-        try
-        {
-            var state = Load();
-            var quote = state.Items[reference].Data;
-            if (quote.Status == "spam") throw new InvalidOperationException("Cette demande est classée comme spam.");
-            subject = subject.Contains($"[{reference}]", StringComparison.OrdinalIgnoreCase) ? subject.Trim() : $"[{reference}] {subject.Trim()}";
-            var reply = state.Mail.FirstOrDefault(x => x.Id == replyId && x.Ref == reference && x.State == "received");
-            var id = await mailbox.SendAsync(account.Id, quote.Email, subject, body, reply is null ? null : (reply.Id, reply.References ?? []), []);
-            state.Mail.Add(new(id, reference, account.Address, subject, MailCenter.PlainText(mailbox.SignHtml(MailCenter.TextToHtml(body.Trim()))), DateTimeOffset.Now, "sent"));
-            state.Items[reference].Journal.Add(new(DateTimeOffset.Now, $"E-mail envoyé : {subject}"));
-            SaveMailState(state);
-        }
-        finally { gate.Release(); Changed?.Invoke(); }
-    }
-
-    /// <summary>Takes from the copy of Discussions the messages that concern a request: answer in a thread, [reference] in the subject,
-    /// sender of a request, or a delivery failure. Local work only, no network.</summary>
+    /// <summary>
+    /// Links to a request the messages of Discussions that concern it: an answer in a thread, [reference] in the subject, a delivery
+    /// failure, or what was sent with the reference. Only the link is kept here: the text stays in Discussions. Local work, no network.
+    /// </summary>
     public async Task SyncMailAsync()
     {
         if (Mailbox is not { } mailbox) return;
-        var received = mailbox.Received();
+        var messages = mailbox.Kept();
         await gate.WaitAsync(stop.Token);
         try
         {
@@ -62,22 +42,21 @@ public sealed partial class QuoteInbox
             // Sent by a former version and waiting for their copy in Envoyés: they did leave.
             for (var i = 0; i < state.Mail.Count; i++)
                 if (state.Mail[i].State is "sent_pending_copy") { state.Mail[i] = state.Mail[i] with { State = "sent", Mime = null }; changed = true; }
-            var known = state.Mail.Select(x => x.Id).ToHashSet();
-            foreach (var message in received.OrderBy(m => m.At))
+            var known = state.Mail.Where(x => x.Ref is not null).Select(x => x.Id).ToHashSet();
+            foreach (var message in messages.OrderBy(m => m.At))
             {
-                var id = message.MessageId.Length > 0 ? message.MessageId : message.Key;
+                var id = MailId(message);
                 if (known.Contains(id)) continue;
+                var received = MailCenter.IsReceived(message);
                 var sender = message.FromAddress;
                 var reference = MatchMail(state, message.Subject, message.References);
-                var candidates = state.Items.Values.Where(x => sender.Length > 0 && x.Data.Email.Equals(sender, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-                var failure = sender.StartsWith("mailer-daemon@", StringComparison.OrdinalIgnoreCase) || sender.StartsWith("postmaster@", StringComparison.OrdinalIgnoreCase);
+                var failure = received && (sender.StartsWith("mailer-daemon@", StringComparison.OrdinalIgnoreCase) || sender.StartsWith("postmaster@", StringComparison.OrdinalIgnoreCase));
                 if (failure && reference is null)
                     reference = MatchMail(state, message.Subject, state.Mail.Where(x => message.Text.Contains(x.Id, StringComparison.OrdinalIgnoreCase)).Select(x => x.Id));
-                if (reference is null && candidates.Length == 0 && !message.Subject.Contains("[MS3-", StringComparison.OrdinalIgnoreCase)) continue;
-                state.Mail.Add(new(id, reference, sender, message.Subject, message.Text, message.At, failure ? "undelivered" : "received",
-                    SuggestedRef: reference is null && candidates.Length == 1 ? candidates[0].Data.Ref : null, References: message.References));
-                if (reference is not null)
-                    state.Items[reference].Journal.Add(new(DateTimeOffset.Now, failure ? $"Avis de non-remise : {message.Subject}" : $"Réponse reçue : {message.Subject}"));
+                if (reference is null) continue;
+                Link(state, reference, message, failure ? "undelivered" : null);
+                state.Items[reference].Journal.Add(new(DateTimeOffset.Now, failure ? $"Avis de non-remise : {message.Subject}"
+                    : received ? $"Réponse reçue : {message.Subject}" : $"E-mail envoyé : {message.Subject}"));
                 known.Add(id);
                 changed = true;
             }
@@ -86,19 +65,49 @@ public sealed partial class QuoteInbox
         finally { gate.Release(); Changed?.Invoke(); }
     }
 
-    public async Task AttachMailAsync(string id, string reference)
+    /// <summary>A conversation of Discussions joined to a request: its messages, and the answers that will follow them in the thread.</summary>
+    public async Task LinkAsync(string reference, IEnumerable<MailCenter.Message> messages)
     {
         await gate.WaitAsync(stop.Token);
         try
         {
             var state = Load();
-            var index = state.Mail.FindIndex(x => x.Id == id && x.State == "received" && x.Ref is null);
-            if (index < 0 || !state.Items.TryGetValue(reference, out var item)) return;
-            state.Mail[index] = state.Mail[index] with { Ref = reference };
-            item.Journal.Add(new(DateTimeOffset.Now, $"Réponse rattachée : {state.Mail[index].Subject}"));
+            if (!state.Items.TryGetValue(reference, out var item)) throw new InvalidOperationException("Cette demande n’existe plus.");
+            var linked = messages.Where(m => m.Folder is not ("drafts" or "junk" or "trash")).Count(m => Link(state, reference, m, null));
+            if (linked == 0) return;
+            item.Journal.Add(new(DateTimeOffset.Now, linked == 1 ? "1 e-mail rattaché depuis Discussions" : $"{linked} e-mails rattachés depuis Discussions"));
             SaveMailState(state);
         }
         finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>The request a conversation is joined to, if any.</summary>
+    public string? LinkedRequest(IEnumerable<MailCenter.Message> messages)
+    {
+        var ids = messages.Select(MailId).ToHashSet();
+        return Current.Mail.FirstOrDefault(x => x.Ref is not null && ids.Contains(x.Id) && Current.Items.ContainsKey(x.Ref))?.Ref;
+    }
+
+    /// <summary>The request still in progress for an address (neither won, lost nor spam): a new mail of it belongs there rather than to a new request.</summary>
+    public LocalQuote? OpenRequest(string email) => email.Trim().Length == 0 ? null : Current.Items.Values
+        .Where(x => x.Data.Email.Equals(email.Trim(), StringComparison.OrdinalIgnoreCase)
+            && (x.Pending?.Update.Status ?? x.Data.Status) is "nouveau" or "infos_demandees" or "a_chiffrer" or "devis_envoye")
+        .MaxBy(x => x.Data.CreatedAt);
+
+    public static string MailId(MailCenter.Message message) => message.MessageId.Length > 0 ? message.MessageId : message.Key;
+
+    /// <summary>Records the link of one message, never its text; false when it already belongs to a request.</summary>
+    private static bool Link(State state, string reference, MailCenter.Message message, string? stateOverride)
+    {
+        var id = MailId(message);
+        var index = state.Mail.FindIndex(x => x.Id == id);
+        if (index >= 0 && state.Mail[index].Ref is not null) return false;
+        var entry = new QuoteMail(id, reference, message.FromAddress, message.Subject, "", message.At,
+            stateOverride ?? (MailCenter.IsReceived(message) ? "received" : "sent"), References: message.References);
+        // A mail once waiting « à trier » keeps the text copied then.
+        if (index >= 0) state.Mail[index] = entry with { Text = state.Mail[index].Text };
+        else state.Mail.Add(entry);
+        return true;
     }
 
     internal static string? MatchMail(State state, string subject, IEnumerable<string> parents)

@@ -73,16 +73,6 @@ public sealed class DemandesTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void ChoosingMailRequestDoesNotPersistUntilConfirmed()
-    {
-        inbox.Current.Mail.Add(new("reply", null, "client@example.invalid", "Question", "Bonjour", DateTimeOffset.Now, "received"));
-        var page = Render<Demandes>();
-        page.Find("select[aria-label='Demande à rattacher']").Change("MS3-001");
-        Assert.Null(inbox.Current.Mail.Single().Ref);
-        Assert.False(page.Find("button[data-attach-mail]").HasAttribute("disabled"));
-    }
-
-    [Fact]
     public void TodayFilterUsesPendingStatusAndDueDate()
     {
         inbox.Current.Items.Clear();
@@ -136,17 +126,14 @@ public sealed class DemandesTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public async Task SavingFollowupKeepsEmailDraftAndPersistsNoteOffline()
+    public async Task SavingFollowupPersistsNoteOffline()
     {
         PersistState();
-        LinkMailbox();
         var page = Render<Demandes>();
         page.Find(".demandes-row").Click();
-        page.Find("textarea[rows='8']").Input("Brouillon à conserver");
         page.Find("textarea[aria-label='Note au journal']").Input("Note enregistrée");
         page.Find("input[type=date]").Change(DateTime.Today.ToString("yyyy-MM-dd"));
         await page.FindAll("button").Single(x => x.TextContent.Contains("Enregistrer le suivi")).ClickAsync(new());
-        Assert.Contains("Brouillon à conserver", page.Markup);
         Assert.Contains(inbox.Current.Items["MS3-052"].Journal, entry => entry.Text == "Note enregistrée");
         Assert.Contains("prochaine connexion", page.Markup);
     }
@@ -163,17 +150,17 @@ public sealed class DemandesTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void EmailTemplateUsesTheStageCurrentlySelected()
+    public async Task WritingOpensTheWindowOfDiscussionsAddressedToTheRequest()
     {
         PersistState();
         LinkMailbox();
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
-        page.Find(".col-side select").Change("devis_envoye");
-        page.FindAll("button").Single(x => x.TextContent.Contains("Insérer le modèle")).Click();
-        Assert.Contains("Avez-vous pu consulter le devis", page.Find("textarea[rows='8']").GetAttribute("value") ?? "");
-        Assert.DoesNotContain("Modifications non enregistrées", page.Find(".col-side").TextContent);
-        Assert.Contains("Brouillon non envoyé", page.Markup);
+        await page.InvokeAsync(() => page.Find(".demandes-row").Click());
+        await page.InvokeAsync(() => page.FindAll("button").Single(x => x.TextContent.Contains("Écrire")).Click());
+        var uri = Uri.UnescapeDataString(Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri);
+        Assert.Contains("discussions?ecrire=", uri);
+        Assert.Contains("[MS3-052] Votre demande", uri);
+        Assert.Contains("Merci pour votre demande", uri);
     }
 
     [Fact]
@@ -267,18 +254,6 @@ public sealed class DemandesTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void EmailDraftDoesNotMarkTheFollowupAsUnsaved()
-    {
-        PersistState();
-        LinkMailbox();
-        var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
-        page.Find("textarea[rows='8']").Input("Brouillon indépendant");
-        Assert.Contains("Brouillon non envoyé", page.Markup);
-        Assert.DoesNotContain("Modifié, à enregistrer", page.Find(".col-side").TextContent);
-    }
-
-    [Fact]
     public async Task OneClickLossAsksForTheReasonBeforeSaving()
     {
         var page = Render<Demandes>();
@@ -304,26 +279,14 @@ public sealed class DemandesTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public async Task WaitingMailBecomesARequestFromTheList()
+    public void ANewRequestForAnAddressWithOneInProgressIsFlagged()
     {
-        var workshop = Path.Combine(root, "atelier");
-        using var local = new QuoteInbox(Path.Combine(workshop, "data", "quote-inbox"), bytes => bytes, bytes => bytes, workshop);
-        Services.AddSingleton(local);
-        Directory.CreateDirectory(Path.Combine(workshop, "data", "quote-inbox"));
-        var state = new QuoteInbox.State();
-        state.Mail.Add(new("m1", null, "jean.martin@example.invalid", "Pièce cassée", "Bonjour, pouvez-vous refaire ce support ?", DateTimeOffset.Now, "received"));
-        File.WriteAllBytes(Path.Combine(workshop, "data", "quote-inbox", "demandes.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(state,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower }));
-        await local.SyncAsync();
+        var email = inbox.Current.Items["MS3-052"].Data.Email;
         var page = Render<Demandes>();
-        await page.FindAll("button").Single(x => x.TextContent.Contains("Créer une demande")).ClickAsync(new());
-        Assert.Equal("Jean Martin", page.Find("#draft-name").GetAttribute("value"));
-        await page.FindAll("button").Single(x => x.TextContent.Contains("Créer la demande")).ClickAsync(new());
-        var created = Assert.Single(local.Current.Items.Values);
-        Assert.Equal("mail", created.Data.Source);
-        Assert.Equal(created.Data.Ref, local.Current.Mail.Single().Ref);
-        Assert.Equal("Jean Martin", page.Find("h1").TextContent);
-        Assert.Contains("E-mail", page.Find(".sheet-meta").TextContent);
+        page.FindAll("button").First(x => x.TextContent.Contains("Nouvelle demande")).Click();
+        Assert.Empty(page.FindAll(".demandes-fields .demandes-notice"));
+        page.Find("input[type=email]").Input(email);
+        Assert.Contains("MS3-052", page.Find(".demandes-fields .demandes-notice").TextContent);
     }
 
     private void PersistState()

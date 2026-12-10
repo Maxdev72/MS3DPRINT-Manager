@@ -291,7 +291,21 @@
         // Two boxes: their inboxes together first, as « Toutes les boîtes ».
         account = mail.Accounts.Count > 1 ? "" : from;
         // Paramètres › « Gérer les modèles » opens the models.
-        if (new Uri(Nav.Uri).Query.Contains("modeles=1")) folder = "templates";
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        if (query["modeles"] == "1") folder = "templates";
+        // From a request: write to its client, or open (and answer) one of its mails.
+        if (query["ecrire"] is { } to && mail.Accounts.Count > 0)
+        {
+            (newTo, newSubject, newBody, newCc, newDraft, newParent) = (to, query["objet"] ?? "", MailCenter.TextToHtml(query["texte"] ?? ""), "", null, null);
+            from = mail.ProAccount?.Id ?? from;
+            (composing, composeSize, focusCompose) = (true, "", true);
+        }
+        else if (query["message"] is { } wanted && mail.Find(wanted) is var (place, found))
+        {
+            (folder, account) = (place, mail.Accounts.Count > 1 ? "" : found.Last.AccountId);
+            _ = Open(found);
+            if (query["repondre"] == "1") StartReply(null);
+        }
         _ = LoadClients();
         // The loop syncs every three minutes; opening the page brings an old copy up to date at once.
         if (mail.Accounts.Count > 0 && (mail.LastSync is not { } last || last < DateTimeOffset.Now.AddMinutes(-1))) _ = Task.Run(mail.SyncAsync);
@@ -570,6 +584,8 @@
     private RenderFragment Reader(MailCenter.Conversation c) => __builder =>
     {
         var request = RequestOf(c.Address);
+        var linked = inbox?.LinkedRequest(c.Messages);
+        var running = linked is null ? inbox?.OpenRequest(c.Address) : null;
         var client = ClientOf(c.Address);
         var latest = c.Messages[^1];
         <header class="mail-read-head">
@@ -611,8 +627,18 @@
                             <a class="mail-context-link" href="@("projets?fiche=" + Uri.EscapeDataString(p.ProjectPath))"><Icon Name="folder" Size="13" />@p.Reference · @p.ProjectName</a>
                         }
                     }
-                    @if (request is not null) { <a class="badge warn" href="demandes?ref=@request.Data.Ref">Demande @request.Data.Ref</a> }
-                    else if (folder is not ("sent" or "drafts")) { <button type="button" class="btn small" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
+                    @* One request per conversation: joined, it is a link; its sender with a request in progress, the mail joins that one rather than making a second. *@
+                    @if (linked is not null) { <a class="badge warn" href="demandes?ref=@linked">Demande @linked</a> }
+                    else if (running is not null)
+                    {
+                        <a class="badge warn" href="demandes?ref=@running.Data.Ref">Demande @running.Data.Ref en cours</a>
+                        @if (folder is not ("drafts" or "junk" or "trash")) { <button type="button" class="btn small" disabled="@busy" @onclick="() => LinkToRequest(c, running.Data.Ref)"><Icon Name="plus" Size="14" />Rattacher à @running.Data.Ref</button> }
+                    }
+                    else
+                    {
+                        @if (request is not null) { <a class="badge" href="demandes?ref=@request.Data.Ref">Demande @request.Data.Ref</a> }
+                        @if (folder is not ("sent" or "drafts" or "junk" or "trash")) { <button type="button" class="btn small" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
+                    }
                 </div>
             }
         </header>
@@ -1107,10 +1133,20 @@
 
     private Task OpenAttachment(MailCenter.Message m, int index) => Run(async () => await Opener.Open(await mail!.SaveAttachmentAsync(m, index)), null);
 
+    private async Task LinkToRequest(MailCenter.Conversation c, string reference)
+    {
+        try
+        {
+            await inbox!.LinkAsync(reference, c.Messages);
+            Notifications.Notify($"Conversation rattachée à la demande {reference}.", action: ("Ouvrir la demande", () => Nav.NavigateTo("demandes?ref=" + Uri.EscapeDataString(reference))));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException) { Notifications.Notify("La conversation n’a pas pu être rattachée.", error: true, detail: ex.Message); }
+    }
+
     private void NewRequest(MailCenter.Conversation c)
     {
         var received = c.Messages.LastOrDefault(MailCenter.IsReceived) ?? c.Last;
-        Nav.NavigateTo("demandes?nouvelle=mail" + $"&email={Uri.EscapeDataString(c.Address)}&nom={Uri.EscapeDataString(c.Name == c.Address ? "" : c.Name)}"
+        Nav.NavigateTo("demandes?nouvelle=mail" + $"&message={Uri.EscapeDataString(QuoteInbox.MailId(c.Last))}&email={Uri.EscapeDataString(c.Address)}&nom={Uri.EscapeDataString(c.Name == c.Address ? "" : c.Name)}"
             + $"&type={Uri.EscapeDataString(received.Subject)}&texte={Uri.EscapeDataString(received.Text.Length > 1500 ? received.Text[..1500] : received.Text)}");
     }
 

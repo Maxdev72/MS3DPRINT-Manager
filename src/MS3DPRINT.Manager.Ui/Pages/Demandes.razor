@@ -53,6 +53,15 @@
                 <label class="field">E-mail <input type="email" @bind="draftEmail" @bind:event="oninput" maxlength="200" /></label>
                 <label class="field">Téléphone <input type="tel" @bind="draftPhone" @bind:event="oninput" maxlength="40" /></label>
             </div>
+            @if (inbox?.OpenRequest(draftEmail) is { } running)
+            {
+                @* The guard against a second request: this address already has one in progress. *@
+                <div class="demandes-notice" role="status"><Icon Name="alert" Size="15" />
+                    <span>Une demande est déjà en cours pour cette adresse : <strong>@running.Data.Ref</strong> · @running.Data.FullName.</span>
+                    @if (draftMails.Count > 0) { <button type="button" class="btn small primary" disabled="@busy" @onclick="() => JoinRunning(running.Data.Ref)">Rattacher le mail à @running.Data.Ref</button> }
+                    else { <button type="button" class="btn small" disabled="@busy" @onclick="() => { creating = false; Select(running); }">Ouvrir @running.Data.Ref</button> }
+                </div>
+            }
             <label class="field">Type de projet <input placeholder="Pièce de rechange, prototype, série…" @bind="draftType" @bind:event="oninput" maxlength="100" /></label>
             <label class="field">La demande <textarea rows="6" placeholder="Ce que le client souhaite : pièce, quantité, matière, délai…" @bind="draftDetails" @bind:event="oninput"></textarea></label>
             @if (draftError is not null) { <p class="demandes-feedback danger" role="alert">@draftError</p> }
@@ -84,7 +93,7 @@
             </div>
             <div class="proj-tools">
                 <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, référence, e-mail…" data-key="ctrl+f" aria-label="Rechercher une demande" @bind="search" @bind:event="oninput" /></label>
-                <button type="button" class="btn primary" data-key="n" disabled="@busy" @onclick="() => StartRequest(null)"><Icon Name="plus" Size="15" />Nouvelle demande</button>
+                <button type="button" class="btn primary" data-key="n" disabled="@busy" @onclick="StartRequest"><Icon Name="plus" Size="15" />Nouvelle demande</button>
             </div>
         </header>
         @if (!configured)
@@ -111,29 +120,17 @@
                 else { @Rows("search", found) }
             </section>
         }
-        else if (!Items.Any() && !inbox.Current.Mail.Any(x => x.State == "received" && x.Ref is null))
+        else if (!Items.Any())
         {
             <div class="state"><strong>Aucune demande pour l’instant</strong><p class="muted">@(configured ? "Les demandes déposées sur le site apparaîtront ici dès leur arrivée." : "Celles du site apparaîtront ici une fois le site relié.") Un appel ou un message ? Notez-le avec « Nouvelle demande ».</p></div>
         }
         else
         {
             @Report()
-            var unattached = inbox.Current.Mail.Where(x => x.State == "received" && x.Ref is null).OrderByDescending(x => x.At).ToList();
             <section class="demandes-group todo" aria-labelledby="todo-title">
-                <div class="section-head"><h2 id="todo-title">À traiter</h2><span class="faint num">@(todo.Count + unattached.Count)</span></div>
-                @if (todo.Count == 0 && unattached.Count == 0) { <p class="empty list-empty">Rien à traiter aujourd’hui.</p> }
+                <div class="section-head"><h2 id="todo-title">À traiter</h2><span class="faint num">@todo.Count</span></div>
+                @if (todo.Count == 0) { <p class="empty list-empty">Rien à traiter aujourd’hui.</p> }
                 @Rows("todo", todo)
-                @foreach (var mail in unattached)
-                {
-                    <div class="demandes-attach" @key="mail.Id">
-                        <Icon Name="mail" Size="16" />
-                        <div class="li-text"><span class="li-title">E-mail à trier · @mail.Subject</span><span class="li-sub">@mail.Sender · @When(mail.At)</span>
-                            <p class="demandes-excerpt">@MailText(mail)</p></div>
-                        <select class="select" aria-label="Demande à rattacher" value="@AttachmentChoice(mail)" disabled="@busy" @onchange="args => attachments[mail.Id] = (string?)args.Value ?? string.Empty"><option value="">Choisir une demande</option>@foreach (var candidate in Items.Where(x => x.Data.Status != "spam")) { <option value="@candidate.Data.Ref">@candidate.Data.Ref · @candidate.Data.FullName</option> }</select>
-                        <button type="button" class="btn small" data-attach-mail disabled="@(busy || AttachmentChoice(mail).Length == 0)" @onclick="() => AttachReply(mail.Id, AttachmentChoice(mail))">Rattacher</button>
-                        <button type="button" class="btn small" disabled="@busy" @onclick="() => StartRequest(mail)"><Icon Name="plus" Size="14" />Créer une demande</button>
-                    </div>
-                }
             </section>
             @foreach (var stage in OpenStages)
             {
@@ -266,8 +263,11 @@
                                     <div class="demandes-mail-head"><strong>@(mine ? "MS3DPRINT" : data.FullName)</strong><span class="faint">@When(mail.At)@(mail.State is "received" or "sent" ? "" : " · " + MailStatus(mail.State))</span></div>
                                     <div class="demandes-mail-subject">@mail.Subject</div>
                                     <p class="demandes-message">@MailText(mail)</p>
-                                    @if (mail.State == "received" && canWrite && string.Equals(mail.Sender, data.Email, StringComparison.OrdinalIgnoreCase))
-                                    { <div><button type="button" class="lnk-btn" disabled="@busy" @onclick="() => Reply(data, mail)">Répondre</button></div> }
+                                    <div class="row-actions">
+                                        <a class="lnk-btn" href="@("discussions?message=" + Uri.EscapeDataString(mail.Id))">Ouvrir dans Discussions</a>
+                                        @if (mail.State == "received" && canWrite && string.Equals(mail.Sender, data.Email, StringComparison.OrdinalIgnoreCase))
+                                        { <a class="lnk-btn" href="@("discussions?repondre=1&message=" + Uri.EscapeDataString(mail.Id))">Répondre</a> }
+                                    </div>
                                 </li>
                             }
                             else
@@ -276,20 +276,7 @@
                             }
                         }
                     </ol>
-                    @if (canWrite)
-                    {
-                        <fieldset class="demandes-composer" disabled="@busy">
-                            <legend class="sr-only">Message à @data.FullName</legend>
-                            <div class="demandes-composer-head"><span class="muted">@(replyId is null ? "Nouveau message" : "Réponse") à @data.Email</span><button type="button" class="lnk-btn" @onclick="() => InsertTemplate(data)">Insérer le modèle de cette étape</button></div>
-                            <input id="mail-subject" aria-label="Objet" placeholder="Objet" @bind="mailSubject" @bind:event="oninput" maxlength="200" />
-                            <textarea aria-label="Message" placeholder="Votre message…" @bind="mailBody" @bind:event="oninput" rows="8"></textarea>
-                            <div class="row-actions">
-                                <button type="button" class="btn primary" disabled="@(string.IsNullOrWhiteSpace(mailSubject) || string.IsNullOrWhiteSpace(mailBody))" @onclick="() => SendMail(data)"><Icon Name="send" Size="15" />Envoyer</button>
-                                @if (HasMailChanges) { <span class="faint">Brouillon non envoyé</span> }
-                            </div>
-                        </fieldset>
-                    }
-                    else if (mailAddress.Length == 0 && data.Email.Length > 0)
+                    @if (mailAddress.Length == 0 && data.Email.Length > 0)
                     {
                         <p class="faint">Pour écrire d’ici et voir les réponses, reliez votre boîte dans <a class="lnk-btn" href="parametres?section=connexions">Paramètres › Connexions › Boîtes mail</a>.</p>
                     }
@@ -450,19 +437,16 @@
 
     private bool creating;
     private string draftSource = "telephone", draftName = "", draftEmail = "", draftPhone = "", draftType = "", draftDetails = "";
-    private string? draftMail, draftError;
+    private string? draftError;
+    /// <summary>The conversation of Discussions the request is made from: joined to it once created.</summary>
+    private IReadOnlyList<MailCenter.Message> draftMails = [];
 
-    /// <summary>Opens the form, filled from an e-mail waiting in « À traiter » when there is one.</summary>
-    private void StartRequest(QuoteInbox.QuoteMail? mail)
+    private void StartRequest()
     {
         draftError = null;
-        draftMail = mail?.Id;
-        draftSource = mail is null ? "telephone" : "mail";
-        draftEmail = mail?.Sender ?? "";
-        draftName = mail is null ? "" : NameFromAddress(mail.Sender);
-        draftPhone = "";
-        draftType = "";
-        draftDetails = mail is null ? "" : MailText(mail);
+        draftMails = [];
+        draftSource = "telephone";
+        draftEmail = draftName = draftPhone = draftType = draftDetails = "";
         creating = true;
         focusAfterRender = "#draft-name";
     }
@@ -474,11 +458,18 @@
     {
         draftError = null;
         string reference;
-        try { reference = await inbox!.CreateAsync(draftSource, draftName, draftEmail, draftPhone, draftType, draftDetails, draftMail); }
+        try { reference = await inbox!.CreateAsync(draftSource, draftName, draftEmail, draftPhone, draftType, draftDetails, draftMails); }
         catch (ArgumentException ex) { draftError = ex.Message; return; }
         creating = false;
-        attachments.Remove(draftMail ?? "");
         Notifications.Notify($"Demande {reference} créée.");
+        if (inbox!.Current.Items.TryGetValue(reference, out var item)) Select(item);
+    });
+
+    private Task JoinRunning(string reference) => Run(async () =>
+    {
+        await inbox!.LinkAsync(reference, draftMails);
+        creating = false;
+        Notifications.Notify($"Mail rattaché à la demande {reference}.");
         if (inbox.Current.Items.TryGetValue(reference, out var item)) Select(item);
     });
 
@@ -487,16 +478,17 @@
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
     private static readonly string[] OpenStages = ["nouveau", "infos_demandees", "a_chiffrer", "devis_envoye"];
     private string? focusAfterRender;
-    private string baseline = "", mailBaseline = "", offerBaseline = "";
+    private string baseline = "", offerBaseline = "";
     private string? saveError, saveField, conflictNotice;
     private string? Invalid(string id) => saveField == id ? "true" : null;
     private string? ErrorDescription(string id) => saveField == id ? "demandes-save-error" : null;
     private string InvalidFollowup(string id, string message) { saveField = id; return message; }
-    private readonly Dictionary<string, string> attachments = [];
     private static string EffectiveStatus(QuoteInbox.LocalQuote item) => item.Pending?.Update.Status ?? item.Data.Status;
     private static string StageClass(string value) => value switch { "gagne" => "ok", "devis_envoye" => "info", "perdu" or "spam" => "", _ => "warn" };
     private static string FileSize(long size) => size < 1024 ? $"{size} o" : size < 1048576 ? $"{size / 1024d:0.#} Ko" : $"{size / 1048576d:0.#} Mo";
-    private static string MailText(QuoteInbox.QuoteMail mail) => string.IsNullOrWhiteSpace(mail.Text) ? "Ce message ne contient pas de texte affichable. Ouvrez votre messagerie pour consulter son contenu." : mail.Text;
+    /// <summary>The text kept by Discussions; older requests still hold the copy made before.</summary>
+    private string MailText(QuoteInbox.QuoteMail mail) => (mail.Text.Length > 0 ? mail.Text : inbox?.Mailbox?.Find(mail.Id) is var (_, c) ? c.Messages.FirstOrDefault(m => QuoteInbox.MailId(m) == mail.Id)?.Text ?? "" : "") is { Length: > 0 } text
+        ? text : "Ce message n’est plus dans la copie de Discussions. Ouvrez votre messagerie pour le consulter.";
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
     private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpper(text[0], French) + text[1..];
     private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0], French)));
@@ -505,19 +497,16 @@
         : date.ToString(date.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", French);
     private static string When(long value) => Day(LocalDate(value)) is var day && char.IsDigit(day[0]) ? "le " + day : day;
     private static string When(DateTimeOffset at) => When(at.ToUnixTimeSeconds());
-    private string AttachmentChoice(QuoteInbox.QuoteMail mail) => attachments.GetValueOrDefault(mail.Id, mail.SuggestedRef ?? "");
     private IEnumerable<QuoteInbox.LocalQuote> Searched => Items.Where(x => new[] { x.Data.Ref, x.Data.FullName, x.Data.Email, x.Data.ProjectType }
         .Any(text => System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(text, search.Trim(),
             System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0));
     private void ClearFilters() => search = "";
     private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new { status, action, actionDate, expires, deposit, reason, note, project, clientPath });
-    private string MailSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { mailSubject, mailBody, replyId });
     private string OfferSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { offerLabel, paymentUrl, offerUntil });
     private bool HasFollowupChanges => selected is not null && baseline.Length > 0 && baseline != Snapshot();
-    private bool HasMailChanges => selected is not null && mailBaseline.Length > 0 && mailBaseline != MailSnapshot();
     private bool HasOfferChanges => selected is not null && offerBaseline.Length > 0 && offerBaseline != OfferSnapshot();
-    private bool HasChanges => HasFollowupChanges || HasMailChanges || HasOfferChanges;
-    private string UnsavedItems => string.Join(", ", new[] { HasFollowupChanges ? "le suivi" : null, HasMailChanges ? "le brouillon d’e-mail" : null, HasOfferChanges ? "la préparation du lien d’accord" : null }.OfType<string>());
+    private bool HasChanges => HasFollowupChanges || HasOfferChanges;
+    private string UnsavedItems => string.Join(", ", new[] { HasFollowupChanges ? "le suivi" : null, HasOfferChanges ? "la préparation du lien d’accord" : null }.OfType<string>());
     private Task<bool> CanLeave() => !HasChanges ? Task.FromResult(true) : Dialogs.Ask(new DialogRequest(
         "Quitter la demande sans enregistrer ?", $"Éléments non enregistrés : {UnsavedItems}. Restez sur la fiche pour les conserver.", "Abandonner les modifications", Destructive: true) { Cancel = "Rester sur la fiche" });
 
@@ -540,17 +529,19 @@
     private async Task Reload(QuoteInbox.LocalQuote item) { if (!busy && await CanLeave()) Select(item); }
     private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
     { if (busy || !await CanLeave()) context.PreventNavigation(); }
-    private async Task InsertTemplate(QuoteInbox.Quote quote)
-    { if (await CanReplaceDraft()) Draft(quote, null); }
-    private async Task Reply(QuoteInbox.Quote quote, QuoteInbox.QuoteMail mail)
-    { if (await CanReplaceDraft()) { Draft(quote, mail); focusAfterRender = "#mail-subject"; } }
+    /// <summary>Écrire opens the window of Discussions, addressed, the reference in the subject so the answers come back here.</summary>
     private void Compose(QuoteInbox.Quote quote)
     {
-        if (string.IsNullOrWhiteSpace(mailBody) && string.IsNullOrWhiteSpace(mailSubject)) Draft(quote, null);
-        focusAfterRender = "#mail-subject";
+        var template = status switch
+        {
+            "infos_demandees" => "Pouvez-vous me préciser les dimensions, l’usage et la quantité souhaitée ?",
+            "devis_envoye" => "Avez-vous pu consulter le devis ? Je reste disponible si vous avez des questions.",
+            "perdu" => "Je reviens vers vous au sujet de votre demande et reste disponible si le projet reprend.",
+            _ => "Merci pour votre demande. Je reviens vers vous au sujet de votre projet."
+        };
+        Nav.NavigateTo($"discussions?ecrire={Uri.EscapeDataString(quote.Email)}&objet={Uri.EscapeDataString($"[{quote.Ref}] Votre demande MS3DPRINT")}"
+            + $"&texte={Uri.EscapeDataString($"Bonjour {quote.FullName},\n\n{template}\n\nCordialement,")}");
     }
-    private Task<bool> CanReplaceDraft() => string.IsNullOrWhiteSpace(mailBody) && string.IsNullOrWhiteSpace(mailSubject)
-        ? Task.FromResult(true) : Dialogs.Ask(new DialogRequest("Remplacer le brouillon ?", "Le message en cours de rédaction sera remplacé.", "Remplacer le brouillon", Destructive: true));
     private Task Copy(string text, string done) => Run(async () => { await JS.InvokeVoidAsync("ms3d.copy", text); Notifications.Notify(done); });
 
     private static readonly Dictionary<string, string> Stages = new()
@@ -575,8 +566,7 @@
         Notifications.Notify("Lien prêt à transmettre avec le devis.");
     });
 
-    private string mailAddress = "", mailSubject = "", mailBody = "";
-    private string? replyId;
+    private string mailAddress = "";
     private QuoteInbox? inbox;
     private string status = "", action = "", reason = "", note = "", project = "", clientPath = "";
     private string? selected;
@@ -605,12 +595,15 @@
         // The background loop syncs every five minutes; opening the page brings a stale list up to date at once.
         if (configured && (inbox.Current.LastSync is not { } last || last < DateTimeOffset.Now.AddMinutes(-2)))
             _ = Task.Run(async () => { await inbox.SyncAsync(); await inbox.SyncMailAsync(); });
+        // What was sent or received about a request since, found in the copy of Discussions (local work only).
+        else _ = Task.Run(inbox.SyncMailAsync);
         // Coming from Discussions: open a request, or start one filled from the conversation.
         var query = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
         if (query["ref"] is { } reference && inbox.Current.Items.TryGetValue(reference, out var asked)) Select(asked);
         else if (query["nouvelle"] == "mail")
         {
-            StartRequest(null);
+            StartRequest();
+            if (query["message"] is { } id && inbox.Mailbox?.Find(id) is var (_, conversation)) draftMails = conversation.Messages;
             draftSource = "mail";
             draftEmail = query["email"] ?? "";
             draftName = query["nom"] is { Length: > 0 } name ? name : NameFromAddress(draftEmail);
@@ -662,8 +655,6 @@
         offerLink = null;
         paymentUrl = "";
         offerUntil = item.Expires?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(30);
-        mailSubject = mailBody = "";
-        replyId = null;
         version = data.StageVersion;
         status = item.Pending?.Update.Status ?? data.Status;
         action = item.Pending?.Update.NextAction ?? data.NextAction;
@@ -680,7 +671,6 @@
             if (item.ToConvert is { } pending) clientPath = pending.ClientPath ?? "";
         }
         baseline = Snapshot();
-        mailBaseline = MailSnapshot();
         offerBaseline = OfferSnapshot();
     }
 
@@ -761,11 +751,9 @@
             conflictNotice = "Le site a refusé ce changement. Vos saisies sont conservées pour comparaison avant de recharger la fiche.";
             return;
         }
-        var draft = (mailSubject, mailBody, replyId, offerLabel, paymentUrl, offerUntil, offerLink);
-        var draftBaselines = (mailBaseline, offerBaseline);
+        var draft = (offerLabel, paymentUrl, offerUntil, offerLink, offerBaseline);
         Select(saved, focus: false);
-        (mailSubject, mailBody, replyId, offerLabel, paymentUrl, offerUntil, offerLink) = draft;
-        (mailBaseline, offerBaseline) = draftBaselines;
+        (offerLabel, paymentUrl, offerUntil, offerLink, offerBaseline) = draft;
         Notifications.Notify(saved.Pending is not null ? "Suivi enregistré sur ce PC. Il sera transmis au site à la prochaine connexion." : "Suivi enregistré.");
     });
 
@@ -795,33 +783,6 @@
             lost.GroupBy(x => x.Data.LostReason).OrderByDescending(x => x.Count())
                 .Select(group => $"{Losses.GetValueOrDefault(group.Key, "Raison non renseignée")} {group.Count()}").ToArray());
     }
-
-    private Task AttachReply(string id, string? reference) => reference is null or "" ? Task.CompletedTask
-        : Run(async () => { await inbox!.AttachMailAsync(id, reference); attachments.Remove(id); Notifications.Notify($"Réponse rattachée à {reference}."); });
-
-    private void Draft(QuoteInbox.Quote quote, QuoteInbox.QuoteMail? parent)
-    {
-        replyId = parent?.Id;
-        mailSubject = parent is null ? "Votre demande MS3DPRINT" :
-            parent.Subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? parent.Subject : "Re: " + parent.Subject;
-        var template = parent is not null ? "" : status switch
-        {
-            "infos_demandees" => "Pouvez-vous me préciser les dimensions, l’usage et la quantité souhaitée ?",
-            "devis_envoye" => "Avez-vous pu consulter le devis ? Je reste disponible si vous avez des questions.",
-            "perdu" => "Je reviens vers vous au sujet de votre demande et reste disponible si le projet reprend.",
-            _ => "Merci pour votre demande. Je reviens vers vous au sujet de votre projet."
-        };
-        mailBody = $"Bonjour {quote.FullName},\n\n{template}\n\nCordialement,";
-    }
-
-    private Task SendMail(QuoteInbox.Quote quote) => Run(async () =>
-    {
-        await inbox!.SendMailAsync(quote.Ref, mailSubject, mailBody, replyId);
-        mailSubject = mailBody = "";
-        replyId = null;
-        mailBaseline = MailSnapshot();
-        Notifications.Notify("E-mail envoyé.");
-    });
 
     private static string MailStatus(string state) => state switch
     {

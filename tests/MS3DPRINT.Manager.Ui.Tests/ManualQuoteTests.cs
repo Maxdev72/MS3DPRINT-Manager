@@ -46,13 +46,11 @@ public sealed class ManualQuoteTests : IDisposable
     public async Task WaitingMailCanStartARequest()
     {
         Directory.CreateDirectory(Root);
-        var state = new QuoteInbox.State();
-        state.Mail.Add(new("m1", null, "client@example.invalid", "Ma pièce", "Bonjour", DateTimeOffset.Now, "received"));
-        File.WriteAllBytes(Path.Combine(Root, "demandes.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(state,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower }));
         using var inbox = Open();
-        var reference = await inbox.CreateAsync("mail", "Client", "client@example.invalid", "", "", "Bonjour", "m1");
+        MailCenter.Message[] conversation = [new("k1", "box", "inbox", 1, "m1", "client@example.invalid", "Client", ["contact@ms3dprint.fr"], "Ma pièce", "Bonjour", DateTimeOffset.Now, true, [], [])];
+        var reference = await inbox.CreateAsync("mail", "Client", "client@example.invalid", "", "", "Bonjour", conversation);
         Assert.Equal(reference, inbox.Current.Mail.Single().Ref);
+        Assert.Equal(reference, inbox.LinkedRequest(conversation));
         Assert.Equal(reference, QuoteInbox.MatchMail(inbox.Current, $"Re: [{reference}] Ma pièce", []));
     }
 

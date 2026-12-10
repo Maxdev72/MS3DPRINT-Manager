@@ -123,8 +123,16 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     /// <summary>The box that answers the requests: the professional IONOS one when there is one.</summary>
     public Account? ProAccount => Accounts.FirstOrDefault(a => a.Kind == "ionos") ?? Accounts.FirstOrDefault();
 
-    /// <summary>The messages received, as last synced (all boxes): Demandes picks the answers to its requests there.</summary>
-    public IReadOnlyList<Message> Received() { EnsureLoaded(); return [.. view.Messages.Where(m => m.Folder == "inbox")]; }
+    /// <summary>The messages received or sent and kept (drafts, spam and bin left out), all boxes: those a request can be joined to.</summary>
+    public IReadOnlyList<Message> Kept() { EnsureLoaded(); return [.. view.Messages.Where(m => m.Folder is not ("drafts" or "junk" or "trash"))]; }
+
+    /// <summary>The conversation, in any kept folder, that holds a message (by its Message-ID or key).</summary>
+    public (string Folder, Conversation Conversation)? Find(string id)
+    {
+        foreach (var folder in new[] { "inbox" }.Concat(Folders().Select(f => f.Id).Where(f => f is not ("drafts" or "junk" or "trash"))))
+            if (Conversations(folder).FirstOrDefault(c => c.Messages.Any(m => m.MessageId == id || m.Key == id)) is { } found) return (folder, found);
+        return null;
+    }
 
     /// <summary>The text followed by the signature set in Paramètres (« -- » line, as mail programs expect).</summary>
     /// <summary>A text as HTML, its lines kept.</summary>

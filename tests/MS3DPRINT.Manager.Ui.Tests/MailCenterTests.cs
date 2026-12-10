@@ -149,7 +149,8 @@ public sealed class MailCenterTests : IDisposable
         var box = new MailCenter.Box { Messages = [
             Mail("a", "box", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<1@x>", -30) with { Subject = "Re: [MS3-2412-001] Votre demande" },
             Mail("b", "box", "inbox", "lucas@example.invalid", "contact@ms3dprint.fr", "<2@x>", -20) with { Subject = "Une question" },
-            Mail("c", "box", "inbox", "news@shop.invalid", "contact@ms3dprint.fr", "<3@x>", -10) with { Automated = true } ] };
+            Mail("c", "box", "inbox", "news@shop.invalid", "contact@ms3dprint.fr", "<3@x>", -10) with { Automated = true },
+            Mail("d", "box", "sent", "contact@ms3dprint.fr", "lea@example.invalid", "<4@x>", -5) with { Subject = "[MS3-2412-001] La suite" } ] };
         File.WriteAllBytes(Path.Combine(folder, "box.boite"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(box, options));
 
         var root = Path.Combine(folder, "demandes");
@@ -165,15 +166,23 @@ public sealed class MailCenterTests : IDisposable
         await quotes.SyncMailAsync();
         await quotes.SyncMailAsync(); // nothing taken twice
 
+        // Only links: the answer and what was sent with the reference, never their text (it stays in Discussions).
         var mails = quotes.Current.Mail;
-        Assert.Equal(2, mails.Count);
-        Assert.Equal("MS3-2412-001", mails.Single(m => m.Id == "<1@x>").Ref);
+        Assert.Equal(["<1@x>", "<4@x>"], mails.Select(m => m.Id).Order());
+        Assert.All(mails, m => Assert.Equal("MS3-2412-001", m.Ref));
+        Assert.All(mails, m => Assert.Equal("", m.Text));
+        Assert.Equal("sent", mails.Single(m => m.Id == "<4@x>").State);
         Assert.Contains(quotes.Current.Items["MS3-2412-001"].Journal, j => j.Text.StartsWith("Réponse reçue"));
-        // The sender of a request without reference: waits in « À traiter », its request suggested.
-        var loose = mails.Single(m => m.Id == "<2@x>");
-        Assert.Null(loose.Ref);
-        Assert.Equal("MS3-2412-002", loose.SuggestedRef);
         Assert.Equal("contact@ms3dprint.fr", quotes.MailAddress);
+
+        // The sender of a request in progress, without reference: nothing waits « à trier »; Discussions offers to join it, once.
+        var lucas = quotes.Mailbox!.Find("<2@x>")!.Value.Conversation;
+        Assert.Null(quotes.LinkedRequest(lucas.Messages));
+        Assert.Equal("MS3-2412-002", quotes.OpenRequest("Lucas@example.invalid")!.Data.Ref);
+        await quotes.LinkAsync("MS3-2412-002", lucas.Messages);
+        await quotes.LinkAsync("MS3-2412-001", lucas.Messages); // already joined: not taken by another request
+        Assert.Equal("MS3-2412-002", quotes.LinkedRequest(lucas.Messages));
+        Assert.Equal(3, quotes.Current.Mail.Count);
     }
 
     [Fact]

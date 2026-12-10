@@ -188,8 +188,8 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         }
     }
 
-    /// <summary>Records a request that did not come through the site; an e-mail waiting in « À traiter » can come with it.</summary>
-    public async Task<string> CreateAsync(string source, string fullName, string email, string phone, string projectType, string details, string? mailId = null)
+    /// <summary>Records a request that did not come through the site; the conversation of Discussions it came from is joined to it.</summary>
+    public async Task<string> CreateAsync(string source, string fullName, string email, string phone, string projectType, string details, IEnumerable<MailCenter.Message>? mails = null)
     {
         if (workspace is null) throw new InvalidOperationException("Ouvrez un atelier pour enregistrer une demande.");
         if (!Sources.ContainsKey(source)) throw new ArgumentException("Choisissez d’où vient la demande.");
@@ -210,12 +210,8 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
                 "nouveau", "", 0, "", 1, [], Source: source);
             var item = new LocalQuote(quote, [new(DateTimeOffset.Now, $"Demande saisie · {Sources[source]}")]);
             state.Items[reference] = item;
-            var index = mailId is null ? -1 : state.Mail.FindIndex(x => x.Id == mailId && x.State == "received" && x.Ref is null);
-            if (index >= 0)
-            {
-                state.Mail[index] = state.Mail[index] with { Ref = reference };
-                item.Journal.Add(new(DateTimeOffset.Now, $"E-mail rattaché : {state.Mail[index].Subject}"));
-            }
+            var linked = (mails ?? []).Where(m => m.Folder is not ("drafts" or "junk" or "trash")).Count(m => Link(state, reference, m, null));
+            if (linked > 0) item.Journal.Add(new(DateTimeOffset.Now, linked == 1 ? "1 e-mail rattaché depuis Discussions" : $"{linked} e-mails rattachés depuis Discussions"));
             Save(state);
             Current = state;
             return reference;
