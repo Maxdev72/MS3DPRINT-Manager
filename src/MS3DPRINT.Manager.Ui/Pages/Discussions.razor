@@ -32,20 +32,24 @@
         <div class="mail-layout">
             <nav class="mail-folders" aria-label="Boîtes et dossiers">
                 <div class="mail-folders-top">
-                    <button type="button" class="btn primary mail-write" data-key="n" disabled="@busy" @onclick="StartNew"><Icon Name="edit" Size="15" />Écrire</button>
-                    <button type="button" class="ibtn" title="Relever les messages" aria-label="Relever les messages" disabled="@busy" @onclick="Sync"><Icon Name="refresh" Size="15" /></button>
+                    <button type="button" class="btn primary mail-write" data-key="n" title="Écrire (N)" @onclick="StartNew"><Icon Name="edit" Size="15" />Écrire</button>
+                    <button type="button" class="ibtn @(syncing ? "spinning" : "")" title="Relever les messages" aria-label="@(syncing ? "Relève en cours" : "Relever les messages")" disabled="@syncing" @onclick="Sync"><Icon Name="refresh" Size="15" /></button>
                 </div>
                 @if (mail.Accounts.Count > 1)
                 {
-                    <div class="mail-account">Toutes les boîtes</div>
+                    <div class="mail-account all">Toutes les boîtes</div>
                     @FolderLink("", "inbox", "Réception", mail.Conversations("inbox").Where(c => IsMain(c)).Sum(c => c.Unread))
                 }
                 @foreach (var a in mail.Accounts)
                 {
                     <div class="mail-account" title="@a.Address">
-                        <span>@MailCenter.Kinds.GetValueOrDefault(a.Kind, a.Kind)@if (mail.BoxErrors.TryGetValue(a.Id, out var boxError)) { <span class="mail-box-error" role="img" title="@boxError" aria-label="@("Boîte en erreur : " + boxError)"></span> }</span>
+                        <span>@MailCenter.Kinds.GetValueOrDefault(a.Kind, a.Kind)</span>
                         <span class="faint">@a.Address</span>
                     </div>
+                    @if (mail.BoxErrors.TryGetValue(a.Id, out var boxError))
+                    {
+                        <p class="mail-box-error" role="status"><Icon Name="alert" Size="13" /><span title="@boxError">Erreur de relève<span class="sr-only"> : @boxError</span></span><button type="button" class="lnk-btn" disabled="@syncing" @onclick="Sync">Réessayer</button></p>
+                    }
                     @FolderLink(a.Id, "inbox", "Réception", mail.Conversations("inbox", a.Id).Where(c => IsMain(c)).Sum(c => c.Unread))
                     @FolderLink(a.Id, "sent", "Envoyés", 0)
                     @foreach (var f in mail.Folders(a.Id)) { @FolderLink(a.Id, f.Id, f.Label, f.Id is "trash" or "junk" ? 0 : f.Unread) }
@@ -54,13 +58,13 @@
             <section class="mail-list" aria-label="Messages">
                 @{ var shown = Shown(); }
                 <div class="mail-list-head">
-                    <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher" data-key="ctrl+f" aria-label="Rechercher dans le dossier" @bind="search" @bind:event="oninput" /></label>
+                    <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher" data-key="ctrl+f" title="Rechercher (Ctrl + F)" aria-label="Rechercher dans le dossier" @bind="search" @bind:event="oninput" /></label>
                     <div class="mail-list-tools">
                         <strong>@FolderTitle()</strong>
                         @if (folder == "inbox")
                         {
                             <select class="select mail-filter" aria-label="Afficher" @bind="view">
-                                @foreach (var (key, label) in Views) { <option value="@key">@label</option> }
+                                @foreach (var (key, label) in Views) { <option value="@key">@(key == "other" && OtherUnread() is > 0 and var other ? $"{label} ({other})" : label)</option> }
                             </select>
                         }
                         <button type="button" class="ibtn small" title="Tout marquer comme lu" aria-label="Tout marquer comme lu" disabled="@(busy || !shown.Any(c => c.Unread > 0))" @onclick="() => MarkAllRead(shown)"><Icon Name="mail-open" Size="15" /></button>
@@ -96,11 +100,13 @@
                         <div class="mail-row @(on ? "on" : "") @(c.Unread > 0 ? "unread" : "") @(picked.Contains(c.Id) ? "picked" : "")">
                             <input type="checkbox" class="mail-pick" checked="@picked.Contains(c.Id)" aria-label="@("Sélectionner : " + c.Name + ", " + c.Subject)" @onchange="e => Pick(c.Id, e.Value is true)" />
                             <button type="button" class="mail-row-main" aria-current="@(on ? "true" : null)" @onclick="() => Open(c)">
+                                @if (c.Unread > 0) { <span class="sr-only">Non lu : </span> }
                                 <span class="mail-row-top">
                                     <span class="li-title">@(folder is "sent" or "drafts" ? "À : " + c.Name : c.Name)@if (c.Messages.Count > 1) { <span class="faint mail-row-n">@c.Messages.Count</span> }</span>
+                                    @if (Replies.ContainsKey(c.Id)) { <span class="badge">Brouillon</span> }
                                     @if (request is not null) { <span class="badge warn">@request.Data.Ref</span> }
                                     else if (ClientOf(c.Address) is not null) { <span class="badge ok">Client</span> }
-                                    @if (c.Messages.Any(m => m.Attachments.Length > 0)) { <span class="mail-clip" title="Pièces jointes" aria-label="Pièces jointes">📎</span> }
+                                    @if (c.Messages.Any(m => m.Attachments.Length > 0)) { <span class="mail-clip" title="Pièces jointes" role="img" aria-label="Pièces jointes"><Icon Name="clip" Size="14" /></span> }
                                     <span class="faint num">@When(last.At)</span>
                                 </span>
                                 <span class="mail-row-line"><span class="mail-row-subject">@(c.Subject.Length > 0 ? c.Subject : "(sans objet)")</span> <span class="mail-row-sub">— @(last.Folder == "sent" && folder == "inbox" ? "Vous : " : "")@Snippet(last)</span></span>
@@ -112,7 +118,7 @@
             </section>
             <section class="mail-read" aria-label="Message">
                 @if (Current() is { } conversation) { @Reader(conversation) }
-                else { <div class="state compact"><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Les flèches passent d’un message à l’autre, Suppr le met à la corbeille.</p></div> }
+                else if (shown.Count > 0) { <div class="mail-read-empty"><Icon Name="mail" Size="22" /><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Les flèches passent d’un message à l’autre, Suppr le met à la corbeille, N écrit un nouveau message.</p></div> }
             </section>
         </div>
     }
@@ -187,7 +193,14 @@
     // The reply under the thread and the new message in the drawer are two separate drafts.
     private readonly List<string> files = [], newFiles = [];
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
-    private bool HasDraft => !Blank(body) || !Blank(newBody);
+    // The reply under the thread survives a change of conversation, of folder or of page (for the session): nothing written is lost.
+    private sealed record Reply(string Body, string Subject, string Cc, bool ShowCc, string[] Files, string? Draft);
+    private static readonly Dictionary<string, Reply> Replies = [];
+    // Conversations put in the bin, out of the list while « Annuler » is offered.
+    private readonly HashSet<string> hidden = [];
+    private CancellationTokenSource? reading;
+    private bool syncing;
+    private bool HasDraft => !Blank(newBody);
     private static string FolderLabel(string label, int unread) => unread > 0 ? $"{label} ({unread})" : label;
     private static bool Blank(string html) => MailCenter.PlainText(html).Trim().Length == 0;
     private static string Html(string text) => System.Net.WebUtility.HtmlEncode(text).Replace("\n", "<br>");
@@ -229,12 +242,35 @@
         showLast = false;
         await JS.InvokeVoidAsync("ms3d.scrollEnd", ".mail-thread");
     }
-    public void Dispose() { if (mail is not null) mail.Changed -= Changed; }
+    public void Dispose()
+    {
+        Stash();
+        reading?.Cancel();
+        if (mail is not null) mail.Changed -= Changed;
+    }
+
+    /// <summary>The reply being written kept for its conversation (an empty one forgotten).</summary>
+    private void Stash()
+    {
+        if (selected.Length == 0) return;
+        if (Blank(body)) Replies.Remove(selected);
+        else Replies[selected] = new(body, subject, replyCc, showCc, [.. files], replyDraft);
+    }
+
+    private void Restore(string id)
+    {
+        if (!Replies.Remove(id, out var r)) return;
+        (body, subject, replyCc, showCc, replyDraft, replying) = (r.Body, r.Subject, r.Cc, r.ShowCc, r.Draft, true);
+        files.Clear(); files.AddRange(r.Files);
+    }
+
+    private int OtherUnread() => mail?.Conversations("inbox", account.Length == 0 ? null : account).Where(c => !IsMain(c)).Sum(c => c.Unread) ?? 0;
 
     private IReadOnlyList<MailCenter.Conversation> Conversations() => mail?.Conversations(folder, account.Length == 0 ? null : account) ?? [];
     private MailCenter.Conversation? Current() => selected.Length == 0 ? null : Conversations().FirstOrDefault(c => c.Id == selected);
 
     private List<MailCenter.Conversation> Shown() => Conversations()
+        .Where(c => !hidden.Contains(c.Id))
         .Where(c => c.Id == selected || folder != "inbox" || view switch { "other" => !IsMain(c), "unread" => IsMain(c) && c.Unread > 0, _ => IsMain(c) })
         .Where(c => search.Length == 0 || Matches(c.Name) || Matches(c.Address) || c.Messages.Any(m => Matches(m.Subject) || Matches(m.Text)))
         .ToList();
@@ -255,9 +291,9 @@
     private ClientSummary? ClientOf(string address) => clients.FirstOrDefault(c =>
         c.Profile?.PrimaryContact?.Email is { } email && email.Trim().Equals(address, StringComparison.OrdinalIgnoreCase));
 
-    private async Task ChangeFolder(string accountId, string id)
+    private void ChangeFolder(string accountId, string id)
     {
-        if (!Blank(body) && !await Dialogs.Ask(new("Abandonner la réponse en cours ?", "Le texte saisi sera perdu. Enregistrez-le en brouillon pour le garder.", "Abandonner", Destructive: true))) return;
+        Stash();
         (account, folder, selected, limit) = (accountId, id, "", 100);
         picked.Clear();
         if (accountId.Length > 0) from = accountId;
@@ -294,8 +330,7 @@
     private async Task MoveMany(List<MailCenter.Conversation> chosen, string? target)
     {
         if (string.IsNullOrEmpty(target)) return;
-        if (target == "trash" && !await Dialogs.Ask(new($"Mettre {chosen.Count} conversation(s) à la corbeille ?",
-            "Les messages reçus partent dans la corbeille de leur boîte, où ils restent récupérables. Vos messages envoyés sont gardés.", "Mettre à la corbeille", Destructive: true))) return;
+        if (target == "trash") { Trash(chosen); picked.Clear(); return; }
         await Run(async () =>
         {
             foreach (var c in chosen) await mail!.MoveAsync(c, target);
@@ -309,14 +344,20 @@
     /// <summary>↑ ↓ go from one message to the next, Suppr puts the open one in the bin, as in a mail program.</summary>
     private async Task ListKey(KeyboardEventArgs e, List<MailCenter.Conversation> shown)
     {
-        if (shown.Count == 0 || busy) return;
+        if (shown.Count == 0) return;
         var index = shown.FindIndex(c => c.Id == selected);
         if (e.Key is "ArrowDown" or "ArrowUp")
         {
             var next = Math.Clamp(index + (e.Key == "ArrowDown" ? 1 : -1), 0, Math.Min(shown.Count, limit) - 1);
             if (next != index) { await Open(shown[next]); focusRow = true; }
         }
-        else if (e.Key == "Delete" && index >= 0 && folder is not ("drafts" or "sent" or "trash")) await Move(shown[index], "trash");
+        else if (e.Key == "Delete" && index >= 0 && folder is not ("drafts" or "sent" or "trash"))
+        {
+            // As in a mail program, the next message opens in its place.
+            var next = index + 1 < shown.Count ? shown[index + 1] : index > 0 ? shown[index - 1] : null;
+            Trash([shown[index]]);
+            if (next is not null) { await Open(next); focusRow = true; }
+        }
     }
 
     private static string Sender(MailCenter.Message m) => m.FromName.Length > 0 ? m.FromName : m.FromAddress;
@@ -344,17 +385,48 @@
         Notifications.Notify($"{copied} pièce(s) jointe(s) rangée(s) dans {project.FolderName}." + (kept > 0 ? $" {kept} déjà présente(s), gardée(s)." : ""));
     }, null);
 
-    private async Task Open(MailCenter.Conversation conversation)
+    private Task Open(MailCenter.Conversation conversation)
     {
-        if (selected != conversation.Id && !Blank(body) &&
-            !await Dialogs.Ask(new("Abandonner la réponse en cours ?", "Le texte saisi pour l’autre conversation sera perdu. Enregistrez-le en brouillon pour le garder.", "Abandonner", Destructive: true))) return;
+        if (selected != conversation.Id) Stash();
         selected = conversation.Id;
         showLast = true;
         openMessages.Clear();
         Reset();
         subject = ReplySubject(conversation);
         from = conversation.Last.AccountId;
-        if (conversation.Unread > 0) await Run(() => mail!.MarkAsync(conversation, true), null);
+        Restore(conversation.Id);
+        // Read after a moment on it: going down the list with the arrows does not mark every message passed.
+        reading?.Cancel();
+        if (conversation.Unread > 0) { var cts = reading = new(); _ = MarkLater(conversation.Id, cts.Token); }
+        return Task.CompletedTask;
+    }
+
+    private async Task MarkLater(string id, CancellationToken token)
+    {
+        try { await Task.Delay(1500, token); } catch (OperationCanceledException) { return; }
+        if (selected != id || Current() is not { Unread: > 0 } c) return;
+        try { await mail!.MarkAsync(c, true); }
+        catch (Exception ex) when (MailFailure(ex)) { Notifications.Notify("Le message n’a pas pu être marqué comme lu.", error: true, detail: Explain(ex)); }
+    }
+
+    /// <summary>The bin without a question: the conversations leave the list at once and go to the bin after 8 s, unless « Annuler ».</summary>
+    private void Trash(IReadOnlyList<MailCenter.Conversation> list)
+    {
+        if (list.Count == 0) return;
+        var ids = list.Select(c => c.Id).ToHashSet();
+        hidden.UnionWith(ids);
+        if (ids.Contains(selected)) { selected = ""; Reset(); }
+        var cts = new CancellationTokenSource();
+        var title = list[0].Subject.Length > 0 ? list[0].Subject : list[0].Name;
+        Notifications.Notify(list.Count == 1 ? $"« {title} » mis à la corbeille." : $"{list.Count} conversations mises à la corbeille.",
+            action: ("Annuler", () => { cts.Cancel(); _ = InvokeAsync(() => { hidden.ExceptWith(ids); StateHasChanged(); }); }));
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(8000, cts.Token); } catch (OperationCanceledException) { return; }
+            try { foreach (var c in list) await mail!.MoveAsync(c, "trash"); }
+            catch (Exception ex) when (MailFailure(ex)) { Notifications.Notify("La corbeille n’a pas pu être atteinte.", error: true, detail: Explain(ex)); }
+            finally { await InvokeAsync(() => { hidden.ExceptWith(ids); StateHasChanged(); }); }
+        });
     }
 
     private void Reset() { body = replyCc = ""; showCc = replying = false; replyDraft = null; files.Clear(); }
@@ -365,10 +437,19 @@
         (replying, focusReply) = (true, true);
     }
 
-    private async Task CancelReply()
+    /// <summary>The reply cleared, and « Rétablir » for a while in case it was a slip.</summary>
+    private void CancelReply()
     {
-        if (!Blank(body) && !await Dialogs.Ask(new("Abandonner la réponse ?", "Le texte saisi sera perdu. Enregistrez-le en brouillon pour le garder.", "Abandonner", Destructive: true))) return;
+        var id = selected;
+        var kept = Blank(body) ? null : new Reply(body, subject, replyCc, showCc, [.. files], replyDraft);
         Reset();
+        if (kept is null) return;
+        Notifications.Notify("Réponse effacée.", action: ("Rétablir", () => _ = InvokeAsync(() =>
+        {
+            Replies[id] = kept;
+            if (selected == id) Restore(id);
+            StateHasChanged();
+        })));
     }
 
 
@@ -435,18 +516,26 @@
                 }
             </div>
             <h2>@(c.Subject.Length > 0 ? c.Subject : "(sans objet)")</h2>
-            @if (request is not null || client is not null)
+            @* What the workshop knows of the sender: the client, its open projects, its request, or the way to make one. *@
+            @if (client is not null || request is not null || IsMain(c) && folder is not ("sent" or "drafts" or "junk" or "trash"))
             {
-                <div class="discussions-tags">
+                <div class="mail-context">
+                    @if (client is not null)
+                    {
+                        <span class="badge ok">Client · @client.DisplayName</span>
+                        @foreach (var p in ProjectsOf(client).Where(p => !p.IsArchived && p.Status != MS3DPRINT.Manager.Core.Projects.ProjectStatus.Completed).Take(3))
+                        {
+                            <a class="mail-context-link" href="@("projets?fiche=" + Uri.EscapeDataString(p.ProjectPath))"><Icon Name="folder" Size="13" />@p.Reference · @p.ProjectName</a>
+                        }
+                    }
                     @if (request is not null) { <a class="badge warn" href="demandes?ref=@request.Data.Ref">Demande @request.Data.Ref</a> }
-                    @if (client is not null) { <span class="badge ok">Client · @client.DisplayName</span> }
+                    else if (folder is not ("sent" or "drafts")) { <button type="button" class="btn small" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
                 </div>
             }
         </header>
         <div class="pop" popover="auto" @ref="threadMenu">
             <div class="pop-list" role="menu">
                 @if (folder != "sent") { <button class="pop-item" role="menuitem" @onclick='() => FromMenu(threadMenu, () => Run(() => mail!.MarkAsync(c, false), "Marqué comme non lu."))'><Icon Name="mail" Size="14" />Marquer comme non lu</button> }
-                @if (request is null) { <button class="pop-item" role="menuitem" @onclick="() => FromMenu(threadMenu, () => { NewRequest(c); return Task.CompletedTask; })"><Icon Name="plus" Size="14" />Créer une demande</button> }
             </div>
         </div>
         <div class="pop" popover="auto" @ref="moveMenu">
@@ -477,7 +566,7 @@
         @if ((replying || !Blank(body)) && folder is not ("drafts" or "junk" or "trash"))
         {
             @* The reply under the message, as in Outlook: the original stays in sight while writing. *@
-            <fieldset class="mail-compose reply-compose" disabled="@busy">
+            <fieldset class="mail-compose reply-compose">
                 <legend class="sr-only">Répondre à @c.Name</legend>
                 <div class="mail-compose-head">
                     <span><Icon Name="reply" Size="14" /> À : <strong>@c.Name</strong> <span class="faint">@c.Address</span>@if (replyCc.Length > 0 || showCc) { <text> · Cc</text> }</span>
@@ -550,7 +639,7 @@
                 @for (var i = 0; i < m.Attachments.Length; i++)
                 {
                     var index = i; var file = m.Attachments[i];
-                    <button type="button" class="btn small" disabled="@busy" title="Ouvrir" @onclick="() => OpenAttachment(m, index)"><Icon Name="download" Size="14" />@file.Name <span class="faint">@Size(file.Size)</span></button>
+                    <button type="button" class="btn small" disabled="@busy" title="Ouvrir" @onclick="() => OpenAttachment(m, index)"><Icon Name="file" Size="14" />@file.Name <span class="faint">@Size(file.Size)</span></button>
                 }
                 @if (m.Uid != 0 && client is not null && ProjectsOf(client) is { Count: > 0 } clientProjects)
                 {
@@ -721,7 +810,7 @@
         if (c is not null) await mail!.SendAsync(from, to, subject, body, Parent(replyTo), files.ToArray(), Addresses(replyCc), html: true, draft: replyDraft);
         else await mail!.SendAsync(from, to, newSubject, newBody, newParent, newFiles.ToArray(), Addresses(newCc), html: true, draft: newDraft);
         if (c is null) { newBody = newSubject = newCc = ""; newFiles.Clear(); (newDraft, newParent) = (null, null); composing = false; }
-        else Reset();
+        else { Reset(); Replies.Remove(c.Id); }
         showLast = c is not null;
     }, "Message envoyé.");
 
@@ -757,11 +846,7 @@
 
     private async Task Move(MailCenter.Conversation c, string target)
     {
-        var count = c.Messages.Count(MailCenter.IsReceived);
-        var where = string.Join(" et ", c.Messages.Select(m => mail!.Accounts.FirstOrDefault(a => a.Id == m.AccountId)?.Kind).Distinct()
-            .Select(k => MailCenter.Kinds.GetValueOrDefault(k ?? "", "")));
-        if (target == "trash" && !await Dialogs.Ask(new($"Mettre à la corbeille « {(c.Subject.Length > 0 ? c.Subject : c.Name)} » ?",
-            $"Les {count} message(s) reçu(s) partent dans la corbeille de {where}, où ils restent récupérables. Vos messages envoyés sont gardés.", "Mettre à la corbeille", Destructive: true))) return;
+        if (target == "trash") { Trash([c]); return; }
         await Run(() => mail!.MoveAsync(c, target), target switch { "trash" => "Conversation mise à la corbeille.", "archive" => "Conversation archivée.", "inbox" => "Conversation remise en réception.", _ => "Conversation déplacée." });
         if (selected == c.Id) { selected = ""; Reset(); }
     }
@@ -775,7 +860,26 @@
             + $"&type={Uri.EscapeDataString(received.Subject)}&texte={Uri.EscapeDataString(received.Text.Length > 1500 ? received.Text[..1500] : received.Text)}");
     }
 
-    private Task Sync() => Run(mail!.SyncAsync, null);
+    /// <summary>A sync only greys its own button: reading and writing go on meanwhile.</summary>
+    private async Task Sync()
+    {
+        if (syncing) return;
+        syncing = true;
+        try { await mail!.SyncAsync(); }
+        catch (Exception ex) when (MailFailure(ex)) { Notifications.Notify("La relève n’a pas pu se faire.", error: true, detail: Explain(ex)); }
+        finally { syncing = false; StateHasChanged(); }
+    }
+
+    private static bool MailFailure(Exception ex) => ex is ArgumentException or InvalidOperationException or IOException or OperationCanceledException
+        or MailKit.ProtocolException or MailKit.CommandException or MailKit.Security.AuthenticationException or System.Net.Sockets.SocketException
+        or MailKit.Security.SslHandshakeException;
+
+    private static string Explain(Exception ex) => ex switch
+    {
+        MailKit.Security.AuthenticationException => "Adresse ou mot de passe refusé. Vérifiez la boîte dans Paramètres › Connexions.",
+        MailKit.Security.SslHandshakeException => "La connexion sécurisée au serveur de messagerie a échoué (réseau ou certificat). Réessayez plus tard.",
+        _ => ex.Message
+    };
 
     private async Task Run(Func<Task> action, string? done)
     {
@@ -786,17 +890,7 @@
             await action();
             if (done is not null) Notifications.Notify(done);
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or OperationCanceledException
-            or MailKit.ProtocolException or MailKit.CommandException or MailKit.Security.AuthenticationException or System.Net.Sockets.SocketException
-            or MailKit.Security.SslHandshakeException)
-        {
-            Notifications.Notify("La messagerie n’a pas pu terminer.", error: true, detail: ex switch
-            {
-                MailKit.Security.AuthenticationException => "Adresse ou mot de passe refusé. Vérifiez la boîte dans Paramètres › Connexions.",
-                MailKit.Security.SslHandshakeException => "La connexion sécurisée au serveur de messagerie a échoué (réseau ou certificat). Réessayez plus tard.",
-                _ => ex.Message
-            });
-        }
+        catch (Exception ex) when (MailFailure(ex)) { Notifications.Notify("La messagerie n’a pas pu terminer.", error: true, detail: Explain(ex)); }
         finally { busy = false; StateHasChanged(); }
     }
 

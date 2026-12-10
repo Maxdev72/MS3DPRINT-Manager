@@ -2,6 +2,13 @@
 
 ## Prochaine version (non publiée)
 
+- Discussions ne perd plus une réponse commencée : elle est gardée pour sa conversation (étiquette « Brouillon » dans la liste) quand on change de message, de dossier ou de page ; « Annuler » l'efface avec « Rétablir » pendant quelques secondes. Plus de question « Abandonner ? ».
+- Supprimer (bouton ou Suppr) ne demande plus confirmation : la conversation quitte la liste, le message suivant s'ouvre, et « Annuler » reste proposé 8 s avant le passage en corbeille.
+- Un message passe en lu après 1,5 s dessus : parcourir la liste aux flèches ne marque plus tout comme lu. La relève ne grise plus l'écran, la réponse en cours reste modifiable pendant un envoi.
+- Sous l'objet, le contexte de l'atelier : client, ses projets ouverts (cliquables) et « Créer une demande » visible.
+- Une boîte en défaut affiche « Erreur de relève · Réessayer » ; « Autres » montre son nombre de non-lus ; un dossier vide ne propose plus de « choisir un message ».
+- Lisibilité : trombone en icône, textes à 12 px minimum, case à cocher seulement au survol (le point non-lu prend sa place), texte d'aide des champs plus contrasté, non-lu annoncé au lecteur d'écran.
+
 - « Écrire » ouvre une vraie fenêtre de rédaction, comme Thunderbird : déplaçable par sa barre de titre, redimensionnable par son coin, réduite en bas à droite (on continue à lire ses messages) ou agrandie sur toute la page (double-clic sur la barre). Champs De / À / Cc / Objet en lignes, éditeur qui occupe la place, Ctrl + Entrée pour envoyer, Échap pour réduire. Fermer garde le texte commencé.
 
 - Envoyer un message est bien plus rapide : l'envoi n'attend plus la fin d'une relève en cours, et la copie dans Envoyés (IONOS) ainsi que le retrait du brouillon se font ensuite, sans faire patienter.

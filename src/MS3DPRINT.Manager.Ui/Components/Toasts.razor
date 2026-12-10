@@ -52,7 +52,7 @@
         public void Hold(bool hold)
         {
             _timer?.Dispose();
-            _timer = hold ? null : new Timer(_ => expire(this), null, TimeSpan.FromSeconds(Entry.Level == NotificationLevel.Info ? 4.5 : 8), Timeout.InfiniteTimeSpan);
+            _timer = hold ? null : new Timer(_ => expire(this), null, TimeSpan.FromSeconds(Entry.Level == NotificationLevel.Info && Entry.Action is null ? 4.5 : 8), Timeout.InfiniteTimeSpan);
         }
         public void Stop() => _timer?.Dispose();
     }
