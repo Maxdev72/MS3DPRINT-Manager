@@ -973,3 +973,9 @@ a.cal-row-title:hover { text-decoration: underline; }
 .thumb-fallback { display: none; }
 .thumb-none .thumb-fallback { display: inline-flex; }
 .thumb-none img { display: none; }
+.import-group { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.import-group:first-of-type { border-top: 0; padding-top: 0; }
+.import-group .select { max-width: 55%; }
+.import-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: var(--accent-soft); }
+.import-row.on { background: var(--accent-soft); border-radius: 8px; }
+.import-row .clip-line input[type=checkbox] { vertical-align: middle; margin-right: 6px; }

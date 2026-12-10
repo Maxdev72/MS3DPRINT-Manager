@@ -43,7 +43,7 @@
     private sealed class Row { public string Path { get; set; } = ""; public ProjectFileCategory? Category { get; set; } }
 
     private static readonly ProjectFileCategory?[] Categories =
-        [null, ProjectFileCategory.Documents, ProjectFileCategory.ClientFiles, ProjectFileCategory.Step, ProjectFileCategory.Stl, ProjectFileCategory.ThreeMf];
+        [null, ProjectFileCategory.Documents, ProjectFileCategory.ClientFiles, ProjectFileCategory.Step, ProjectFileCategory.Stl, ProjectFileCategory.ThreeMf, ProjectFileCategory.Master];
 
     [Parameter, EditorRequired] public ProjectTemplate Current { get; set; } = ProjectTemplate.Default;
     [Parameter] public EventCallback<Outcome?> OnDone { get; set; }

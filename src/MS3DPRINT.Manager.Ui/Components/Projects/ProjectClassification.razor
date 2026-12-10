@@ -7,15 +7,25 @@
 @implements IDisposable
 
 @*
-    Files that a slicer saved inside the project and that can be filed in the right folder, with the user's confirmation
+    Files to file in the right folder, with the user's confirmation: projects a slicer saved inside the project, files left at its
+    root or put in the folder of another family (ExternalFileClassifier.ScanMisplaced)
     (MainWindow.Projects.Classification.cs): looked for when the sheet opens, then when its folder changes (once a minute at most
     without change, in case a change notice is lost).
 *@
 @if (proposals.Count > 0)
 {
     <section class="classify">
-        <div class="section-head"><h2>Fichiers à classer (@proposals.Count)</h2></div>
-        <p class="muted">Projets enregistrés par un logiciel externe, à ranger dans ce projet.</p>
+        <div class="section-head">
+            <h2>Fichiers à classer (@proposals.Count)</h2>
+            @if (proposals.Count > 1)
+            {
+                <div class="row-actions">
+                    <button class="btn primary small" disabled="@busy" @onclick="AcceptAll">Tout classer</button>
+                    <button class="btn small" disabled="@busy" @onclick="IgnoreAll">Tout ignorer</button>
+                </div>
+            }
+        </div>
+        <p class="muted">Fichiers posés à la racine, rangés dans le dossier d’un autre type, ou enregistrés par un logiciel de tranchage. Rien ne bouge sans votre accord.</p>
         @foreach (var proposal in proposals)
         {
             <div class="classify-item">
@@ -23,8 +33,8 @@
                 <span class="muted">@proposal.Reason</span>
                 <span class="faint">Proposé : @proposal.Destination.RelativeDirectory.Replace('\\', '/')/@proposal.Destination.FileName</span>
                 <div class="row-actions">
-                    <button class="btn primary small" @onclick="() => Accept(proposal)">Classer</button>
-                    <button class="btn small" @onclick="() => Ignore(proposal)">Ignorer</button>
+                    <button class="btn primary small" disabled="@busy" @onclick="() => Accept(proposal)">Classer</button>
+                    <button class="btn small" disabled="@busy" @onclick="() => Ignore(proposal)">Ignorer</button>
                 </div>
             </div>
         }
@@ -42,6 +52,7 @@
     private FileSystemWatcher? watcher;
     private string? watched;
     private int scanning;
+    private bool busy;
 
     protected override void OnParametersSet()
     {
@@ -73,8 +84,11 @@
             {
                 var template = new ProjectTemplateStore(new WorkspaceMetadataPaths(root)).Load();
                 var ignored = new IgnoredClassificationStore(root).Load();
-                return ExternalFileClassifier.Scan(project.ProjectPath, project.FolderName, template)
-                    .Where(p => !ignored.Contains(Path.GetRelativePath(root, p.FilePath).Replace('\\', '/'))).ToArray();
+                var slicers = ExternalFileClassifier.Scan(project.ProjectPath, project.FolderName, template);
+                return slicers.Concat(ExternalFileClassifier.ScanMisplaced(project.ProjectPath, project.FolderName, template)
+                        .Where(p => slicers.All(s => !string.Equals(s.FilePath, p.FilePath, StringComparison.OrdinalIgnoreCase))))
+                    .Where(p => !ignored.Contains(Path.GetRelativePath(root, p.FilePath).Replace('\\', '/')))
+                    .OrderBy(p => p.RelativePath, StringComparer.CurrentCultureIgnoreCase).ToArray();
             });
             StateHasChanged();
         }
@@ -83,21 +97,43 @@
         finally { Volatile.Write(ref scanning, 0); }
     }
 
-    private async Task Accept(ClassificationProposal proposal)
+    private Task Accept(ClassificationProposal proposal) => AcceptMany([proposal]);
+    private Task AcceptAll() => AcceptMany(proposals.ToArray());
+
+    /// <summary>Each file moved on its own: one that cannot be moved is reported and the others still go.</summary>
+    private async Task AcceptMany(IReadOnlyList<ClassificationProposal> chosen)
     {
+        if (busy) return;
+        busy = true;
+        var moved = 0;
+        var failures = new List<string>();
         try
         {
-            await Task.Run(() => new ProjectFileTransferService().Move(proposal.FilePath, Project.ProjectPath, proposal.Destination));
-            Notifications.Notify($"« {Path.GetFileName(proposal.FilePath)} » classé dans {proposal.Destination.RelativeDirectory.Replace('\\', '/')}.");
+            foreach (var proposal in chosen)
+            {
+                try
+                {
+                    await Task.Run(() => new ProjectFileTransferService().Move(proposal.FilePath, Project.ProjectPath, proposal.Destination));
+                    moved++;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or ProjectFileTransferException or FolderConflictException)
+                { failures.Add(Path.GetFileName(proposal.FilePath) + " : " + exception.Message); }
+            }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or ProjectFileTransferException or FolderConflictException)
-        { Notifications.Notify("Classement impossible : " + exception.Message, error: true); }
+        finally { busy = false; }
+        if (moved > 0)
+            Notifications.Notify(chosen.Count == 1 ? $"« {Path.GetFileName(chosen[0].FilePath)} » classé dans {chosen[0].Destination.RelativeDirectory.Replace('\\', '/')}."
+                : $"{moved} fichier(s) classé(s).");
+        if (failures.Count > 0) Notifications.Notify($"Classement impossible pour {failures.Count} fichier(s).", error: true, detail: string.Join("\n", failures));
         await RefreshAsync();
     }
 
-    private async Task Ignore(ClassificationProposal proposal)
+    private Task Ignore(ClassificationProposal proposal) => IgnoreMany([proposal]);
+    private Task IgnoreAll() => IgnoreMany(proposals.ToArray());
+
+    private async Task IgnoreMany(IReadOnlyList<ClassificationProposal> chosen)
     {
-        try { await Task.Run(() => new IgnoredClassificationStore(Root).Add(Path.GetRelativePath(Root, proposal.FilePath))); }
+        try { await Task.Run(() => { foreach (var proposal in chosen) new IgnoredClassificationStore(Root).Add(Path.GetRelativePath(Root, proposal.FilePath)); }); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         { Notifications.Notify(exception.Message, error: true); }
         await RefreshAsync();

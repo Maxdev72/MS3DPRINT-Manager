@@ -39,12 +39,17 @@ public static partial class ProjectFileClassifier
         return stem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? fileName : stem + suffix + Path.GetExtension(fileName);
     }
 
+    /// <summary>The family of a file by its extension; what is not recognised goes with the client's files.</summary>
+    public static ProjectFileCategory CategoryOf(string path) => CategoryFor(Path.GetExtension(path));
+
     private static ProjectFileCategory CategoryFor(string extension) => extension.ToUpperInvariant() switch
     {
-        ".PDF" => ProjectFileCategory.Documents,
-        ".STEP" or ".STP" => ProjectFileCategory.Step,
-        ".STL" => ProjectFileCategory.Stl,
+        ".PDF" or ".DOC" or ".DOCX" or ".XLS" or ".XLSX" or ".ODT" or ".ODS" => ProjectFileCategory.Documents,
+        ".STEP" or ".STP" or ".IGES" or ".IGS" or ".X_T" or ".X_B" => ProjectFileCategory.Step,
+        ".STL" or ".OBJ" or ".PLY" or ".AMF" => ProjectFileCategory.Stl,
         ".3MF" => ProjectFileCategory.ThreeMf,
+        ".F3D" or ".F3Z" or ".SLDPRT" or ".SLDASM" or ".FCSTD" or ".BLEND" or ".SCAD" or ".3DM" or ".SKP" or ".ZTL"
+            or ".IPT" or ".IAM" or ".CATPART" or ".CATPRODUCT" => ProjectFileCategory.Master,
         _ => ProjectFileCategory.ClientFiles
     };
 }

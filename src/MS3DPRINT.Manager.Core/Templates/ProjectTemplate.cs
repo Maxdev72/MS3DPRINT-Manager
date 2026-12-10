@@ -53,10 +53,11 @@ public sealed record ProjectTemplate(IReadOnlyList<ProjectTemplateFolder> Folder
 
     public static string Label(ProjectFileCategory category) => category switch
     {
-        ProjectFileCategory.Documents => "Documents (PDF)",
-        ProjectFileCategory.Step => "Fichiers STEP",
-        ProjectFileCategory.Stl => "Fichiers STL",
-        ProjectFileCategory.ThreeMf => "Fichiers 3MF",
+        ProjectFileCategory.Documents => "Documents (PDF, Word, Excel)",
+        ProjectFileCategory.Step => "CAO d’échange (STEP, IGES)",
+        ProjectFileCategory.Stl => "Maillages (STL, OBJ, PLY)",
+        ProjectFileCategory.ThreeMf => "Projets de tranchage (3MF)",
+        ProjectFileCategory.Master => "CAO source (Fusion, SolidWorks, Blender…)",
         _ => "Fichiers client"
     };
 
@@ -64,6 +65,7 @@ public sealed record ProjectTemplate(IReadOnlyList<ProjectTemplateFolder> Folder
     {
         "01_DEVIS_FACTURES" => ProjectFileCategory.Documents,
         "02_FICHIERS_CLIENT" => ProjectFileCategory.ClientFiles,
+        "03_CAO_3D/01_MASTER" => ProjectFileCategory.Master,
         "03_CAO_3D/02_STEP" => ProjectFileCategory.Step,
         "03_CAO_3D/03_STL" => ProjectFileCategory.Stl,
         "04_IMPRESSION_3D/02_3MF" => ProjectFileCategory.ThreeMf,

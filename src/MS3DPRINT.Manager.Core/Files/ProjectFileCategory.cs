@@ -6,5 +6,7 @@ public enum ProjectFileCategory
     Step,
     Stl,
     ThreeMf,
-    ClientFiles
+    ClientFiles,
+    /// <summary>Source CAD of the modeller (Fusion, SolidWorks, Blender…): 03_CAO_3D/01_MASTER.</summary>
+    Master
 }

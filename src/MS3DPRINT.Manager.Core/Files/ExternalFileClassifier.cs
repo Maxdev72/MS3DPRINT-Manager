@@ -125,6 +125,51 @@ public static class ExternalFileClassifier
         return proposals.OrderBy(p => p.RelativePath, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
+    /// <summary>
+    /// Files left at the root of the project, or put in the folder of another family (a STEP in the STL folder…), with the folder
+    /// of their own family. The client's folder and the folders without a family are never looked into: what is there was put by hand.
+    /// </summary>
+    public static IReadOnlyList<ClassificationProposal> ScanMisplaced(string projectPath, string projectFolderName, ProjectTemplate template, DateTimeOffset? now = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentNullException.ThrowIfNull(template);
+        var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectPath));
+        if (!Directory.Exists(project) || !ProjectReferenceFormat.TryParseFolderName(projectFolderName, out var reference)) return [];
+        WorkspacePathSafety.EnsureNoLinks(project);
+        var clock = now ?? DateTimeOffset.UtcNow;
+        string? FolderOf(ProjectFileCategory category) => template.Folders.FirstOrDefault(f => f.Category == category)?.Path.Replace('/', Path.DirectorySeparatorChar);
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System, IgnoreInaccessible = true };
+
+        var found = new List<(string File, ProjectFileCategory? Holder, string? HolderFolder)>();
+        try { found.AddRange(Directory.EnumerateFiles(project).Select(f => (f, (ProjectFileCategory?)null, (string?)null))); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        foreach (var category in Enum.GetValues<ProjectFileCategory>().Where(c => c != ProjectFileCategory.ClientFiles))
+        {
+            if (FolderOf(category) is not { } folder || !Directory.Exists(Path.Combine(project, folder))) continue;
+            try { found.AddRange(Directory.EnumerateFiles(Path.Combine(project, folder), "*", options).Take(MaxFilesVisited).Select(f => (f, (ProjectFileCategory?)category, (string?)folder))); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        }
+
+        var proposals = new List<ClassificationProposal>();
+        foreach (var (file, holder, holderFolder) in found)
+        {
+            var name = Path.GetFileName(file);
+            if (name.StartsWith('.') || name.StartsWith('~') || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
+            var category = ProjectFileClassifier.CategoryOf(name);
+            if (category == holder) continue;
+            // An unknown kind of file in a family folder stays: it was put there on purpose. At the root it goes with the client's files.
+            if (category == ProjectFileCategory.ClientFiles && holder is not null) continue;
+            var target = FolderOf(category) ?? (holder is null ? template.DirectoryFor(ProjectFileCategory.ClientFiles) : null);
+            if (target is null || !IsSettled(file, clock)) continue;
+            var extension = Path.GetExtension(name).TrimStart('.').ToUpperInvariant();
+            var kind = extension.Length > 0 ? $"Fichier {extension}" : "Fichier";
+            var reason = holder is null ? $"{kind} posé à la racine du projet." : $"{kind} rangé dans {holderFolder!.Replace('\\', '/')}.";
+            var fileName = FreeName(Path.Combine(project, target), ProjectFileClassifier.SuggestImportName(name, reference.ToString()));
+            proposals.Add(new(file, Path.GetRelativePath(project, file), "", null, new ProjectFileDestination(category, target, fileName), reason));
+        }
+        return proposals.OrderBy(p => p.RelativePath, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
     /// <summary>Not touched for a few seconds and openable without sharing: the program that wrote it is done with it.</summary>
     private static bool IsSettled(string path, DateTimeOffset now)
     {

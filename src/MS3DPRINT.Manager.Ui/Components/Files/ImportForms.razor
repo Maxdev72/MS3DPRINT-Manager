@@ -1,7 +1,10 @@
 @using MS3DPRINT.Manager.Desktop.Files
+@using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Core.Templates
 
 @*
-    Step 1 (Sources null): names and destinations before copying (ImportBatchWindow, ImportNameWindow).
+    Step 1 (Sources null): names and destinations before copying, files grouped by family: a group, a selection or a single file
+    can be sent elsewhere or renamed (ImportPlanner proposes the folders).
     Step 2 (Sources set): which originals to delete once their copy succeeded (ConfirmImportSourcesWindow): a permanent
     deletion, so Entrée does not confirm and « Conserver les sources » has the focus.
 *@
@@ -13,38 +16,81 @@
                 ? "Vérifiez tous les noms avant de lancer les copies. Les fichiers existants ne seront jamais écrasés."
                 : $"Les noms proposés utilisent la référence {Plan.Reference}. Vous pouvez les modifier avant de lancer les copies, sans écraser les fichiers existants.")">
         <ChildContent>
-            @foreach (var row in rows)
+            @if (rows.Count > 1 && rows.Count(r => r.Selected) is var count and > 0)
             {
-                <div class="import-row">
-                    <span class="faint clip-line" title="@row.Source">Nom d’origine : @Path.GetFileName(row.Source)</span>
-                    <label class="field"><span>Nom à l’import</span><input @bind="row.FileName" @bind:event="oninput" aria-label="@("Nom à l’import de " + Path.GetFileName(row.Source))" /></label>
-                    @if (Plan.Folders is { Count: > 0 } folders)
+                <div class="import-bar" role="group" aria-label="Actions sur la sélection">
+                    <strong>@count sélectionné@(count > 1 ? "s" : "")</strong>
+                    @if (Plan.Folders is { Count: > 0 } barFolders)
                     {
-                        <label class="field"><span>Destination</span>
-                            <select @bind="row.Directory">
-                                @if (!folders.Any(f => Same(f.Path, row.Directory)))
-                                {
-                                    <option value="@row.Directory">@Path.GetFileName(Path.TrimEndingDirectorySeparator(row.Directory))</option>
-                                }
-                                @foreach (var folder in folders)
-                                {
-                                    <option value="@folder.Path">@folder.Label</option>
-                                }
-                            </select>
-                        </label>
+                        <select class="select" aria-label="Destination de la sélection" value="" @onchange="e => SetDirectory(rows.Where(r => r.Selected), e.Value as string)">
+                            <option value="">Déplacer vers…</option>
+                            @foreach (var folder in barFolders) { <option value="@folder.Path">@folder.Label</option> }
+                        </select>
                     }
-                    else
-                    {
-                        <span class="faint" title="@row.Directory">Destination : « @Path.GetFileName(Path.TrimEndingDirectorySeparator(row.Directory)) »</span>
-                    }
-                    @if (row.Error is not null)
-                    {
-                        <p class="field-error" role="alert">@row.Error</p>
-                    }
+                    @if (Plan.Reference is not null) { <button type="button" class="btn small" @onclick="() => WithReference(rows.Where(r => r.Selected))">Ajouter la référence</button> }
+                    <button type="button" class="btn small" @onclick="() => OriginalNames(rows.Where(r => r.Selected))">Nom d’origine</button>
+                    <button type="button" class="lnk-btn" @onclick="() => Select(rows, false)">Tout désélectionner</button>
                 </div>
+            }
+            @foreach (var group in rows.GroupBy(r => r.Category).OrderBy(g => Array.IndexOf(Order, g.Key)))
+            {
+                @if (rows.Count > 1)
+                {
+                    var list = group.ToArray();
+                    <div class="import-group">
+                        <label class="check"><input type="checkbox" checked="@list.All(r => r.Selected)" @onchange="e => Select(list, e.Value is true)" aria-label="@("Sélectionner : " + Family(group.Key))" />
+                            <strong>@Family(group.Key)</strong> <span class="faint">(@list.Length)</span></label>
+                        @if (Plan.Folders is { Count: > 0 } groupFolders)
+                        {
+                            var shared = list.Select(r => r.Directory).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1 ? list[0].Directory : "";
+                            <select class="select" aria-label="@("Destination : " + Family(group.Key))" value="@shared" @onchange="e => SetDirectory(list, e.Value as string)">
+                                @if (shared.Length == 0) { <option value="">Destinations variées</option> }
+                                else if (!groupFolders.Any(f => Same(f.Path, shared))) { <option value="@shared">@Path.GetFileName(Path.TrimEndingDirectorySeparator(shared))</option> }
+                                @foreach (var folder in groupFolders) { <option value="@folder.Path">@folder.Label</option> }
+                            </select>
+                        }
+                    </div>
+                }
+                @foreach (var row in group)
+                {
+                    <div class="import-row @(row.Selected ? "on" : "")">
+                        <span class="faint clip-line" title="@row.Source">
+                            @if (rows.Count > 1) { <input type="checkbox" checked="@row.Selected" @onchange="e => row.Selected = e.Value is true" aria-label="@("Sélectionner " + Path.GetFileName(row.Source))" /> }
+                            Nom d’origine : @Path.GetFileName(row.Source)
+                        </span>
+                        <label class="field"><span>Nom à l’import</span><input @bind="row.FileName" @bind:event="oninput" aria-label="@("Nom à l’import de " + Path.GetFileName(row.Source))" /></label>
+                        @if (Plan.Folders is { Count: > 0 } folders)
+                        {
+                            <label class="field"><span>Destination</span>
+                                <select @bind="row.Directory">
+                                    @if (!folders.Any(f => Same(f.Path, row.Directory)))
+                                    {
+                                        <option value="@row.Directory">@Path.GetFileName(Path.TrimEndingDirectorySeparator(row.Directory))</option>
+                                    }
+                                    @foreach (var folder in folders)
+                                    {
+                                        <option value="@folder.Path">@folder.Label</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        else
+                        {
+                            <span class="faint" title="@row.Directory">Destination : « @Path.GetFileName(Path.TrimEndingDirectorySeparator(row.Directory)) »</span>
+                        }
+                        @if (row.Error is not null)
+                        {
+                            <p class="field-error" role="alert">@row.Error</p>
+                        }
+                    </div>
+                }
             }
         </ChildContent>
         <Footer>
+            @if (Plan.Here is { } here)
+            {
+                <button class="btn" @onclick="() => SetDirectory(rows, here)" title="@here">Tout mettre dans « @Path.GetFileName(Path.TrimEndingDirectorySeparator(here)) »</button>
+            }
             <button class="btn" @onclick="KeepNames">@(rows.Count == 1 ? "Garder le nom d’origine" : "Garder tous les noms d’origine")</button>
             <button class="btn" @onclick="() => OnNames.InvokeAsync(null)">Annuler</button>
             <button class="btn primary" data-primary @onclick="Accept">@(rows.Count == 1 ? "Importer avec ce nom" : $"Importer les {rows.Count} fichiers")</button>
@@ -82,6 +128,8 @@ else
         public string FileName { get; set; } = item.FileName;
         public string Directory { get; set; } = item.Directory;
         public string? Error { get; set; }
+        public bool Selected { get; set; }
+        public ProjectFileCategory Category { get; } = ProjectFileClassifier.CategoryOf(item.Source);
     }
 
     [Parameter] public ImportPlan Plan { get; set; } = new([], null, null);
@@ -102,7 +150,25 @@ else
 
     private static bool Same(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
-    private void KeepNames() { foreach (var row in rows) row.FileName = Path.GetFileName(row.Source); }
+    private void KeepNames() => OriginalNames(rows);
+    private static void OriginalNames(IEnumerable<Row> chosen) { foreach (var row in chosen) row.FileName = Path.GetFileName(row.Source); }
+
+    private void WithReference(IEnumerable<Row> chosen)
+    {
+        foreach (var row in chosen) row.FileName = ProjectFileClassifier.SuggestImportName(Path.GetFileName(row.Source), Plan.Reference!);
+    }
+
+    private static void SetDirectory(IEnumerable<Row> chosen, string? directory)
+    {
+        if (string.IsNullOrEmpty(directory)) return;
+        foreach (var row in chosen) row.Directory = directory;
+    }
+
+    private static void Select(IEnumerable<Row> chosen, bool on) { foreach (var row in chosen) row.Selected = on; }
+
+    private static readonly ProjectFileCategory[] Order = [ProjectFileCategory.Stl, ProjectFileCategory.Step, ProjectFileCategory.Master,
+        ProjectFileCategory.ThreeMf, ProjectFileCategory.Documents, ProjectFileCategory.ClientFiles];
+    private static string Family(ProjectFileCategory category) => category == ProjectFileCategory.ClientFiles ? "Autres fichiers" : ProjectTemplate.Label(category);
 
     private Task Accept()
     {

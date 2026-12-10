@@ -2,6 +2,9 @@
 
 ## Prochaine version (non publiée)
 
+- Rangement des fichiers de projet par famille : maillages (STL, OBJ, PLY, AMF) dans 03_STL, CAO d'échange (STEP, IGES, Parasolid) dans 02_STEP, CAO source (Fusion, SolidWorks, Blender, FreeCAD, OpenSCAD, Rhino…) dans 01_MASTER, 3MF dans 02_3MF, documents (PDF, Word, Excel) dans les devis ; le reste dans les fichiers client.
+- « Fichiers à classer » propose aussi les fichiers posés à la racine du projet ou rangés dans le dossier d'un autre type, avec « Tout classer » et « Tout ignorer ». Les fichiers client et les dossiers sans type ne sont jamais touchés.
+- Import : les fichiers sont regroupés par famille ; un groupe ou une sélection change de destination ou de nom d'un coup, chaque fichier reste réglable. Déposés dans un dossier de type, les fichiers d'un autre type sont proposés dans le leur, avec « Tout mettre ici ».
 - Fichiers : les modèles 3D de plus de 40 Mo ont de nouveau leur vignette (jusqu'à 400 Mo, comme la visionneuse) ; un aperçu impossible montre l'icône du fichier au lieu d'une image cassée.
 - Discussions va plus loin : les conversations sont regroupées par sujet (réponses reliées entre elles), les autres dossiers des boîtes s'ouvrent (Spam, Archives, Brouillons et dossiers de filtres), les brouillons s'enregistrent dans la boîte et se reprennent ici ou dans Thunderbird, et les messages s'écrivent avec mise en forme (gras, italique, souligné, listes, liens).
 - Discussions comme une vraie boîte mail : les e-mails HTML s'affichent avec leur mise en forme (images distantes seulement sur demande, aucun script), « Répondre à tous », Cc, et « Transférer » avec les pièces jointes. Les nouveaux messages arrivent tout de suite, sans attendre le passage des trois minutes.
