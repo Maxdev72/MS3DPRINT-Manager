@@ -1130,3 +1130,7 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 .tpl-item .faint { font-size: 12.5px; line-height: 1.4; white-space: normal; }
 .tpl-none { margin: 6px 10px; font-size: 13px; }
 .tpl-manage { display: flex; align-items: center; gap: 6px; margin: 6px 10px 2px; font-size: 13px; }
+
+/* Signature: its HTML code, and how it will look in the client's mail. */
+.signature-code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; line-height: 1.5; min-height: 140px; resize: vertical; }
+.signature-preview { width: 100%; height: 200px; border: 1px solid var(--line); border-radius: 10px; background: #fff; resize: vertical; }

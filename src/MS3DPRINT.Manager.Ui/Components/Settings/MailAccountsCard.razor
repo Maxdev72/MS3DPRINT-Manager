@@ -42,9 +42,14 @@
             <div class="row-actions"><button type="button" class="btn primary" disabled="@(address.Length == 0 || password.Length == 0)" @onclick="Add">Tester et ajouter</button></div>
         </fieldset>
         <h3 class="settings-group">Rédaction</h3>
-        <p class="muted">La signature, mise en forme comme vous le souhaitez, part en HTML avec chaque message (Discussions et Demandes). Les modèles de réponse se gèrent dans Discussions › Modèles ; {lien_avis} y devient le lien ci-dessous.</p>
+        <p class="muted">La signature part en HTML avec chaque message (Discussions et Demandes) : collez son code HTML (tableau, logo, couleurs) ou tapez-la simplement en texte. Les modèles de réponse se gèrent dans Discussions › Modèles ; {lien_avis} y devient le lien ci-dessous.</p>
         <fieldset class="settings-fields">
-            <div class="field"><span>Signature</span><RichEditor @bind-Value="signature" Label="Signature" Rows="3" Placeholder="Votre nom, l’atelier, le site…" /></div>
+            <label class="field">Signature (code HTML) <textarea class="signature-code" rows="8" spellcheck="false" placeholder="<table>…</table>, ou simplement votre nom et l’atelier" @bind="signature" @bind:event="oninput"></textarea></label>
+            @if (signature.Trim().Length > 0)
+            {
+                @* As the client will see it: the HTML on white, scripts and forms shut off. *@
+                <div class="field"><span>Aperçu</span><iframe class="signature-preview" sandbox title="Aperçu de la signature" srcdoc="@(signature.Contains('<') ? signature : MailCenter.TextToHtml(signature.Trim()))"></iframe></div>
+            }
             <label class="field">Lien de votre page d’avis (Google…) <input type="url" placeholder="https://g.page/r/…" @bind="reviewLink" @bind:event="oninput" /></label>
             <div class="row-actions">
                 <a class="btn small" href="discussions?modeles=1"><Icon Name="copy" Size="14" />Gérer les modèles</a>
@@ -101,7 +106,7 @@
         try
         {
             // The models are kept as they are: they are edited in Discussions.
-            mail!.SaveWriting(mail.ReadWriting() with { Signature = MailCenter.PlainText(signature).Trim().Length == 0 ? "" : signature.Trim(), ReviewLink = reviewLink.Trim() });
+            mail!.SaveWriting(mail.ReadWriting() with { Signature = signature.Trim(), ReviewLink = reviewLink.Trim() });
             Notifications.Notify("Rédaction enregistrée : elle sert dès le prochain message.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)

@@ -217,6 +217,11 @@ public sealed class MailCenterTests : IDisposable
         Assert.Equal("Maxime<br>MS3DPRINT &amp; co", center.ReadWriting().Signature);
         center.SaveWriting(MailCenter.DefaultWriting with { Signature = "" });
         Assert.Equal("Bonjour", center.SignHtml("Bonjour"));
+        // A logo alone is a signature; HTML code typed into the former formatted editor becomes code again.
+        center.SaveWriting(MailCenter.DefaultWriting with { Signature = "<img src=\"https://ms3dprint.fr/logo.png\">" });
+        Assert.Contains("logo.png", center.SignHtml("Bonjour"));
+        center.SaveWriting(MailCenter.DefaultWriting with { Signature = "<div>&lt;table&gt;&lt;tr&gt;&lt;td&gt;Maxime&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</div>" });
+        Assert.Equal("<table><tr><td>Maxime</td></tr></table>", center.ReadWriting().Signature);
     }
 
     public void Dispose() { if (Directory.Exists(folder)) Directory.Delete(folder, true); }

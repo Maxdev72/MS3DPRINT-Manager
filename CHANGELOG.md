@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+- La signature mail se colle en code HTML (tableau, logo, couleurs) dans Paramètres › Connexions, avec un aperçu tel que le client la verra. Une signature faite d'un seul logo n'est plus effacée, et un code HTML tapé dans l'ancien éditeur redevient du code.
+
 - Les modèles de mail se gèrent dans Discussions › Modèles : liste avec recherche, création, duplication, ordre, suppression avec « Annuler », éditeur mis en forme avec boutons de variables ({prenom}, {client}, {reference}, {date}, {lien_avis}), objet pour un nouveau message et aperçu rempli d'un exemple. Enregistrement automatique.
 - Le menu « Modèles » d'une réponse ou d'un nouveau message a une recherche et montre le début de chaque modèle ; le modèle choisi s'insère là où se trouve le curseur, et son objet remplit un Objet vide. Les anciens modèles sont repris.
 

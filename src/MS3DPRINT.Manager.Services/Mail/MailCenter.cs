@@ -103,10 +103,13 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         Writing writing;
         try { writing = File.Exists(WritingPath) ? JsonSerializer.Deserialize<Writing>(unprotect(File.ReadAllBytes(WritingPath)), Json) ?? DefaultWriting : DefaultWriting; }
         catch (Exception ex) when (ex is IOException or JsonException or CryptographicException or UnauthorizedAccessException) { writing = DefaultWriting; }
-        // Signature and models are HTML; ones typed as text before (1.8.4, 1.8.8) keep their lines.
+        // Signature and models are HTML; ones typed as text before (1.8.4, 1.8.8) keep their lines. A signature's HTML code
+        // typed into the former formatted editor came back escaped (&lt;table…): it is code again.
+        var signature = writing.Signature.Trim();
+        if (PlainText(signature).TrimStart().StartsWith('<') && signature.Contains("&lt;")) signature = PlainText(signature).Trim();
         return writing with
         {
-            Signature = writing.Signature.Contains('<') ? writing.Signature : TextToHtml(writing.Signature.Trim()),
+            Signature = signature.Contains('<') ? signature : TextToHtml(signature),
             Templates = [.. (writing.Templates ?? []).Select(t => t.Text.Contains('<') ? t : t with { Text = TextToHtml(t.Text.Trim()) })]
         };
     }
@@ -802,7 +805,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     public string SignHtml(string html)
     {
         var signature = ReadWriting().Signature.Trim();
-        return PlainText(signature).Length == 0 ? html : html + "<br><br><div class=\"signature\">" + signature + "</div>";
+        // A signature can be only a logo: no text, still a signature.
+        return signature.Length == 0 ? html : html + "<br><br><div class=\"signature\">" + signature + "</div>";
     }
 
     /// <summary>Downloads one attachment into a private temporary folder and returns its path, to open it like any file.</summary>
