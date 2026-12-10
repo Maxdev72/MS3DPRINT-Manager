@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.8.9 — 10 décembre 2026
+
 - La signature collée depuis Thunderbird s'affiche telle quelle : l'aperçu prend toute sa taille (plus de signature coupée avec des barres de défilement), la page HTML complète (html, head, body) est réduite à ses styles et à son contenu dans le message, sans l'interligne du texte. Les images des brouillons s'affichent comme celles des messages envoyés.
 
 ## Version 1.8.8 — 10 décembre 2026
