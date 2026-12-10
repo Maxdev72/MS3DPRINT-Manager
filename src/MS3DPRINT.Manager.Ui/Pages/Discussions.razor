@@ -4,6 +4,7 @@
 @using MS3DPRINT.Manager.Core.Clients
 @using MS3DPRINT.Manager.Core.Storage
 @using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Desktop.Files
 @inject IServiceProvider Services
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
@@ -13,7 +14,8 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-@* The IONOS and Gmail boxes as conversations, one per subject (MailCenter), folder by folder. Boxes are set in Paramètres › Connexions. *@
+@* The IONOS and Gmail boxes like a mail program (MailCenter): folders of each box, messages grouped by subject, the message read beside.
+   Boxes are set in Paramètres › Connexions. *@
 <NavigationLock OnBeforeInternalNavigation="BeforeNavigate" ConfirmExternalNavigation="@HasDraft" />
 <div class="page discussions" aria-busy="@busy.ToString().ToLowerInvariant()">
     <header class="proj-head">
@@ -22,22 +24,8 @@
             <span class="muted">@Summary()</span>
         </div>
         <div class="proj-tools">
-            <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, adresse, objet…" data-key="ctrl+f" aria-label="Rechercher une conversation" @bind="search" @bind:event="oninput" /></label>
-            @if (mail is not null && mail.Folders() is { Count: > 0 } folders)
-            {
-                <select class="select discussions-folders" aria-label="Dossier" value="@folder" @onchange='e => ChangeFolder(e.Value as string ?? "inbox")'>
-                    <option value="inbox">Boîte de réception</option>
-                    @foreach (var f in folders) { <option value="@f.Id">@FolderLabel(f.Label, f.Unread)</option> }
-                </select>
-            }
-            <div class="segmented" role="group" aria-label="Afficher" hidden="@(folder != "inbox")">
-                @foreach (var (key, label) in Views)
-                {
-                    var count = key == "other" ? 0 : Conversations().Where(c => IsMain(c)).Sum(c => c.Unread);
-                    <button type="button" class="@(view == key ? "on" : "")" aria-pressed="@((view == key).ToString().ToLowerInvariant())" @onclick="() => view = key">@label@if (key == "unread" && count > 0) { <span class="tab-count num">@count</span> }</button>
-                }
-            </div>
-            <button type="button" class="ibtn" title="Synchroniser" aria-label="Synchroniser" disabled="@(busy || mail is null)" @onclick="Sync"><Icon Name="refresh" Size="15" /></button>
+            <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, adresse, objet…" data-key="ctrl+f" aria-label="Rechercher dans le dossier" @bind="search" @bind:event="oninput" /></label>
+            <button type="button" class="ibtn" title="Relever les messages" aria-label="Relever les messages" disabled="@(busy || mail is null)" @onclick="Sync"><Icon Name="refresh" Size="15" /></button>
             <button type="button" class="btn primary" data-key="n" disabled="@(busy || mail?.Accounts.Count is null or 0)" @onclick="StartNew"><Icon Name="plus" Size="15" />Nouveau message</button>
         </div>
     </header>
@@ -49,36 +37,63 @@
     else
     {
         @if (mail.Error is { } error) { <p class="demandes-notice" role="status"><Icon Name="alert" Size="15" /><span>@error</span></p> }
-        <div class="discussions-layout">
-            <nav class="discussions-list" aria-label="Conversations">
-                @{ var shown = Shown(); }
-                @if (shown.Count == 0)
+        @* Three columns, like a mail program: the boxes and their folders, the messages of the folder, the message read. *@
+        <div class="mail-layout">
+            <nav class="mail-folders" aria-label="Boîtes et dossiers">
+                @foreach (var a in mail.Accounts)
                 {
-                    <p class="muted discussions-empty">@(search.Length > 0 ? "Aucune conversation ne correspond." : folder != "inbox" ? "Ce dossier est vide." : view == "unread" ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première synchronisation en cours…" : "Aucun message sur les 90 derniers jours.")</p>
+                    <div class="mail-account" title="@a.Address">@MailCenter.Kinds.GetValueOrDefault(a.Kind, a.Kind)<span class="faint">@a.Address</span></div>
+                    @FolderLink(a.Id, "inbox", "Réception", mail.Conversations("inbox", a.Id).Where(c => IsMain(c)).Sum(c => c.Unread))
+                    @FolderLink(a.Id, "sent", "Envoyés", 0)
+                    @foreach (var f in mail.Folders(a.Id)) { @FolderLink(a.Id, f.Id, f.Label, f.Unread) }
                 }
-                @foreach (var c in shown.Take(limit))
-                {
-                    var last = c.Last;
-                    <button type="button" class="discussions-row @(c.Id == selected ? "on" : "") @(c.Unread > 0 ? "unread" : "")" @onclick="() => Open(c)">
-                        <span class="demandes-avatar" aria-hidden="true">@Initials(c.Name)</span>
-                        <span class="discussions-row-text">
-                            <span class="discussions-row-top"><span class="li-title">@c.Name</span><span class="faint num">@When(last.At)</span></span>
-                            @if (c.Subject.Length > 0) { <span class="discussions-row-subject">@c.Subject@if (c.Messages.Count > 1) { <span class="faint"> (@c.Messages.Count)</span> }</span> }
-                            <span class="discussions-row-sub">@(last.Folder == "sent" ? "Vous : " : last.Folder == "drafts" ? "Brouillon : " : "")@Snippet(last)</span>
-                            <span class="discussions-tags">
-                                @if (c.Unread > 0) { <span class="badge info">@c.Unread non lu@(c.Unread > 1 ? "s" : "")</span> }
-                                @if (RequestOf(c.Address) is { } request) { <span class="badge warn">@request.Data.Ref</span> }
-                                @if (ClientOf(c.Address) is { } client) { <span class="badge ok">Client</span> }
-                                @if (mail.Accounts.Count > 1) { <span class="badge">@MailCenter.Kinds.GetValueOrDefault(mail.Accounts.FirstOrDefault(a => a.Id == last.AccountId)?.Kind ?? "", "")</span> }
-                            </span>
-                        </span>
-                    </button>
-                }
-                @if (shown.Count > limit) { <button type="button" class="lnk-btn demandes-more" @onclick="() => limit += 100">Afficher les @(shown.Count - limit) suivantes</button> }
             </nav>
-            <section class="discussions-thread" aria-label="Conversation">
-                @if (Current() is { } conversation) { @Thread(conversation) }
-                else { <div class="state compact"><strong>Choisissez une conversation</strong><p class="muted">Chaque sujet réunit les messages reçus et envoyés, de vos deux boîtes.</p></div> }
+            <section class="mail-list" aria-label="Messages">
+                <div class="mail-list-head">
+                    <strong>@FolderTitle()</strong>
+                    @if (folder == "inbox")
+                    {
+                        <div class="segmented small" role="group" aria-label="Afficher">
+                            @foreach (var (key, label) in Views)
+                            {
+                                <button type="button" class="@(view == key ? "on" : "")" aria-pressed="@((view == key).ToString().ToLowerInvariant())" @onclick="() => view = key">@label</button>
+                            }
+                        </div>
+                    }
+                </div>
+                @{ var shown = Shown(); }
+                <div class="mail-rows" @onkeydown="e => ListKey(e, shown)">
+                    @if (shown.Count == 0)
+                    {
+                        <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun message ne correspond." : folder != "inbox" ? "Ce dossier est vide." : view == "unread" ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première relève en cours…" : "Aucun message sur les 90 derniers jours.")</p>
+                    }
+                    @foreach (var c in shown.Take(limit))
+                    {
+                        var last = c.Last;
+                        var on = c.Id == selected;
+                        <button type="button" class="mail-row @(on ? "on" : "") @(c.Unread > 0 ? "unread" : "")" aria-current="@(on ? "true" : null)" @onclick="() => Open(c)">
+                            <span class="mail-row-top">
+                                <span class="li-title">@(folder is "sent" or "drafts" ? "À : " + c.Name : c.Name)</span>
+                                @if (c.Messages.Any(m => m.Attachments.Length > 0)) { <span class="mail-clip" title="Pièces jointes" aria-label="Pièces jointes">📎</span> }
+                                <span class="faint num">@When(last.At)</span>
+                            </span>
+                            <span class="mail-row-subject">@(c.Subject.Length > 0 ? c.Subject : "(sans objet)")@if (c.Messages.Count > 1) { <span class="faint"> (@c.Messages.Count)</span> }</span>
+                            <span class="mail-row-sub">@(last.Folder == "sent" && folder == "inbox" ? "Vous : " : "")@Snippet(last)</span>
+                            @if (RequestOf(c.Address) is { } request || ClientOf(c.Address) is not null)
+                            {
+                                <span class="discussions-tags">
+                                    @if (RequestOf(c.Address) is { } r) { <span class="badge warn">@r.Data.Ref</span> }
+                                    @if (ClientOf(c.Address) is not null) { <span class="badge ok">Client</span> }
+                                </span>
+                            }
+                        </button>
+                    }
+                    @if (shown.Count > limit) { <button type="button" class="lnk-btn demandes-more" @onclick="() => limit += 100">Afficher les @(shown.Count - limit) suivants</button> }
+                </div>
+            </section>
+            <section class="mail-read" aria-label="Message">
+                @if (Current() is { } conversation) { @Reader(conversation) }
+                else { <div class="state compact"><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Les flèches passent d’un message à l’autre, Suppr le met à la corbeille.</p></div> }
             </section>
         </div>
     }
@@ -93,7 +108,7 @@
             }
             <label class="field">À <input id="new-to" type="email" list="discussions-addresses" @bind="newTo" @bind:event="oninput" /></label>
             <label class="field">Cc <input list="discussions-addresses" @bind="newCc" @bind:event="oninput" placeholder="facultatif, adresses séparées par des virgules" /></label>
-            <datalist id="discussions-addresses">@foreach (var c in Conversations().DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
+            <datalist id="discussions-addresses">@foreach (var c in (mail?.Conversations() ?? []).DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
             <label class="field">Objet <input @bind="newSubject" @bind:event="oninput" maxlength="250" /></label>
             <RichEditor @bind-Value="newBody" Label="Message" Rows="10" />
             @Writing(null)
@@ -107,6 +122,28 @@
     </Footer>
 </Drawer>
 
+@if (Current() is { } replyTo)
+{
+    <Drawer Open="replying" OnClose="CancelReply" Title="@($"Répondre à {replyTo.Name}")" Description="@replyTo.Address" EnterConfirms="false">
+        <ChildContent>
+            <fieldset class="demandes-fields reply-compose" disabled="@busy">
+                @if (mail!.Accounts.Count > 1) { <label class="field">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label> }
+                @if (showCc || replyCc.Length > 0) { <label class="field">Cc <input @bind="replyCc" @bind:event="oninput" placeholder="adresses séparées par des virgules" /></label> }
+                else { <button type="button" class="lnk-btn reply-cc" @onclick="() => showCc = true">Ajouter un Cc</button> }
+                <label class="field">Objet <input id="reply-subject" @bind="subject" @bind:event="oninput" maxlength="250" /></label>
+                <RichEditor @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="10" />
+                @Writing(replyTo)
+                @Attachments(files)
+            </fieldset>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn" @onclick="CancelReply">Annuler</button>
+            <button type="button" class="btn" disabled="@(busy || Blank(body))" @onclick="() => SaveDraft(replyTo)">Enregistrer le brouillon</button>
+            <button type="button" class="btn primary" disabled="@(busy || Blank(body) || subject.Trim().Length == 0)" @onclick="() => Send(replyTo)"><Icon Name="send" Size="15" />Envoyer</button>
+        </Footer>
+    </Drawer>
+}
+
 @code {
     private MailCenter? mail;
     private QuoteInbox? inbox;
@@ -114,12 +151,14 @@
     private string search = "", selected = "", from = "", newTo = "", subject = "", body = "", newSubject = "", newBody = "", replyCc = "", newCc = "";
     private bool showCc;
     // inbox, or one of the other folders of the boxes (drafts, junk, archive, dir:…).
-    private string folder = "inbox";
+    private string folder = "inbox", account = "";
     // The drafts on the server the two messages being written come from, and the message the new one answers (a reply draft taken up).
     private string? replyDraft, newDraft;
     private (string Id, string[] References)? newParent;
-    private readonly HashSet<string> imagesShown = [], quotesShown = [];
-    private bool replying, editingSubject, focusReply, focusSubject;
+    private readonly HashSet<string> imagesShown = [], quotesShown = [], openMessages = [];
+    private IReadOnlyList<MS3DPRINT.Manager.Core.Projects.ProjectSummary> projects = [];
+    private bool focusRow;
+    private bool replying, focusReply;
     private ElementReference threadMenu;
     private bool busy, composing, showLast;
     // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
@@ -142,7 +181,7 @@
         if (mail is null) return;
         mail.Changed += Changed;
         writing = mail.ReadWriting();
-        from = mail.Accounts.FirstOrDefault()?.Id ?? "";
+        from = account = mail.Accounts.FirstOrDefault()?.Id ?? "";
         _ = LoadClients();
         // The loop syncs every three minutes; opening the page brings an old copy up to date at once.
         if (mail.Accounts.Count > 0 && (mail.LastSync is not { } last || last < DateTimeOffset.Now.AddMinutes(-1))) _ = Task.Run(mail.SyncAsync);
@@ -152,6 +191,8 @@
     {
         try { clients = await Task.Run(() => new WorkspaceClientReader().Load(new WorkspaceLocation().Resolve())); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { clients = []; }
+        try { projects = await Task.Run(() => new WorkspaceProjectReader().Load(new WorkspaceLocation().Resolve())); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { projects = []; }
         await InvokeAsync(StateHasChanged);
     }
 
@@ -161,15 +202,15 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (Current() is not null) await JS.InvokeVoidAsync("ms3d.fitFrames");
-        if (focusReply) { focusReply = false; await JS.InvokeVoidAsync("ms3d.focus", ".demandes-composer [contenteditable]"); }
-        if (focusSubject) { focusSubject = false; await JS.InvokeVoidAsync("ms3d.focus", "#reply-subject"); }
+        if (focusReply) { focusReply = false; await JS.InvokeVoidAsync("ms3d.focus", ".reply-compose [contenteditable]"); }
+        if (focusRow) { focusRow = false; await JS.InvokeVoidAsync("ms3d.focus", ".mail-row.on"); }
         if (!showLast || Current() is null) return;
         showLast = false;
-        await JS.InvokeVoidAsync("ms3d.scrollEnd", ".discussions-feed");
+        await JS.InvokeVoidAsync("ms3d.scrollEnd", ".mail-thread");
     }
     public void Dispose() { if (mail is not null) mail.Changed -= Changed; }
 
-    private IReadOnlyList<MailCenter.Conversation> Conversations() => mail?.Conversations(folder) ?? [];
+    private IReadOnlyList<MailCenter.Conversation> Conversations() => mail?.Conversations(folder, account) ?? [];
     private MailCenter.Conversation? Current() => selected.Length == 0 ? null : Conversations().FirstOrDefault(c => c.Id == selected);
 
     private List<MailCenter.Conversation> Shown() => Conversations()
@@ -193,12 +234,58 @@
     private ClientSummary? ClientOf(string address) => clients.FirstOrDefault(c =>
         c.Profile?.PrimaryContact?.Email is { } email && email.Trim().Equals(address, StringComparison.OrdinalIgnoreCase));
 
-    private async Task ChangeFolder(string id)
+    private async Task ChangeFolder(string accountId, string id)
     {
         if (!Blank(body) && !await Dialogs.Ask(new("Abandonner la réponse en cours ?", "Le texte saisi sera perdu. Enregistrez-le en brouillon pour le garder.", "Abandonner", Destructive: true))) return;
-        (folder, selected, limit) = (id, "", 100);
+        (account, folder, selected, limit) = (accountId, id, "", 100);
+        if (mail!.Accounts.Count > 1) from = accountId;
         Reset();
     }
+
+    private string FolderTitle() => folder switch
+    {
+        "inbox" => "Réception",
+        "sent" => "Envoyés",
+        _ => mail?.Folders(account).FirstOrDefault(f => f.Id == folder).Label ?? ""
+    } + (mail?.Accounts.Count > 1 ? " · " + MailCenter.Kinds.GetValueOrDefault(mail.Accounts.FirstOrDefault(a => a.Id == account)?.Kind ?? "", "") : "");
+
+    /// <summary>↑ ↓ go from one message to the next, Suppr puts the open one in the bin, as in a mail program.</summary>
+    private async Task ListKey(KeyboardEventArgs e, List<MailCenter.Conversation> shown)
+    {
+        if (shown.Count == 0 || busy) return;
+        var index = shown.FindIndex(c => c.Id == selected);
+        if (e.Key is "ArrowDown" or "ArrowUp")
+        {
+            var next = Math.Clamp(index + (e.Key == "ArrowDown" ? 1 : -1), 0, Math.Min(shown.Count, limit) - 1);
+            if (next != index) { await Open(shown[next]); focusRow = true; }
+        }
+        else if (e.Key == "Delete" && index >= 0 && folder is not ("drafts" or "sent")) await Move(shown[index], "trash");
+    }
+
+    private static string Sender(MailCenter.Message m) => m.FromName.Length > 0 ? m.FromName : m.FromAddress;
+
+    private IReadOnlyList<MS3DPRINT.Manager.Core.Projects.ProjectSummary> ProjectsOf(ClientSummary client) =>
+        [.. projects.Where(p => p.ClientPath.Equals(client.ClientPath, StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.FolderName, StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>The attachments of a message copied into a project, each in the folder of its family with the project's reference (as an import).</summary>
+    private Task SaveToProject(MailCenter.Message m, string? projectPath) => Run(async () =>
+    {
+        if (projects.FirstOrDefault(p => p.ProjectPath == projectPath) is not { } project) return;
+        var root = new WorkspaceLocation().Resolve();
+        int copied = 0, kept = 0;
+        for (var i = 0; i < m.Attachments.Length; i++)
+        {
+            var source = await mail!.SaveAttachmentAsync(m, i);
+            var item = ImportPlanner.Prepare(root, project.ProjectPath, [source], project).Items[0];
+            var target = Path.Combine(item.Directory, item.FileName);
+            // A file of the same name already in the project is kept as it is.
+            if (File.Exists(target)) { kept++; continue; }
+            Directory.CreateDirectory(item.Directory);
+            File.Copy(source, target);
+            copied++;
+        }
+        Notifications.Notify($"{copied} pièce(s) jointe(s) rangée(s) dans {project.FolderName}." + (kept > 0 ? $" {kept} déjà présente(s), gardée(s)." : ""));
+    }, null);
 
     private async Task Open(MailCenter.Conversation conversation)
     {
@@ -206,13 +293,14 @@
             !await Dialogs.Ask(new("Abandonner la réponse en cours ?", "Le texte saisi pour l’autre conversation sera perdu. Enregistrez-le en brouillon pour le garder.", "Abandonner", Destructive: true))) return;
         selected = conversation.Id;
         showLast = true;
+        openMessages.Clear();
         Reset();
         subject = ReplySubject(conversation);
         from = conversation.Last.AccountId;
         if (conversation.Unread > 0) await Run(() => mail!.MarkAsync(conversation, true), null);
     }
 
-    private void Reset() { body = replyCc = ""; showCc = replying = editingSubject = false; replyDraft = null; files.Clear(); }
+    private void Reset() { body = replyCc = ""; showCc = replying = false; replyDraft = null; files.Clear(); }
 
     private void StartReply(string[]? everyone)
     {
@@ -226,7 +314,6 @@
         Reset();
     }
 
-    private void EditSubject() => (editingSubject, focusSubject) = (true, true);
 
     private async Task OpenThreadMenu() => await JS.InvokeVoidAsync("ms3d.popover", threadMenu, "thread-more");
 
@@ -244,122 +331,137 @@
         return last.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) || last.Length == 0 ? last : "Re: " + last;
     }
 
-    private RenderFragment Thread(MailCenter.Conversation c) => __builder =>
+    /// <summary>One entry of the folder tree.</summary>
+    private RenderFragment FolderLink(string accountId, string id, string label, int unread) => __builder =>
+    {
+        var on = account == accountId && folder == id;
+        <button type="button" class="mail-folder @(on ? "on" : "")" aria-current="@(on ? "true" : null)" @onclick="() => ChangeFolder(accountId, id)">
+            <span>@label</span>@if (unread > 0) { <span class="num mail-count" aria-label="@($"{unread} non lus")">@unread</span> }
+        </button>
+    };
+
+    /// <summary>The open conversation read like a mail: its header and actions, the last message open, the earlier ones folded.</summary>
+    private RenderFragment Reader(MailCenter.Conversation c) => __builder =>
     {
         var request = RequestOf(c.Address);
         var client = ClientOf(c.Address);
-        <header class="discussions-head">
-            <div>
-                <h2>@(c.Subject.Length > 0 ? c.Subject : "(sans objet)")</h2>
-                <span class="muted">@(c.Name == c.Address ? c.Address : $"{c.Name} · {c.Address}")</span>
+        var latest = c.Messages[^1];
+        <header class="mail-read-head">
+            <h2>@(c.Subject.Length > 0 ? c.Subject : "(sans objet)")</h2>
+            <div class="mail-actions" role="toolbar" aria-label="Actions sur le message">
+                @if (folder == "drafts")
+                {
+                    <button type="button" class="btn small primary" disabled="@busy" @onclick="() => TakeUp(latest)">Reprendre le brouillon</button>
+                    <button type="button" class="btn small danger" disabled="@busy" @onclick="() => DeleteDraft(latest)"><Icon Name="trash" Size="14" />Supprimer</button>
+                }
+                else
+                {
+                    @if (folder != "junk")
+                    {
+                        <button type="button" class="btn small primary" disabled="@busy" @onclick="() => StartReply(null)">Répondre</button>
+                        @if (AllRecipients(c) is { Length: > 0 } all) { <button type="button" class="btn small" disabled="@busy" @onclick="() => StartReply(all)">Répondre à tous</button> }
+                        <button type="button" class="btn small" disabled="@busy" @onclick="() => Forward(latest, c)">Transférer</button>
+                        <span class="mail-actions-gap"></span>
+                    }
+                    @if (folder == "inbox") { <button type="button" class="btn small" disabled="@busy" @onclick='() => Move(c, "archive")'>Archiver</button> }
+                    else if (folder != "sent") { <button type="button" class="btn small" disabled="@busy" @onclick='() => Move(c, "inbox")'>@(folder == "junk" ? "Ce n’est pas un spam" : "Remettre en réception")</button> }
+                    @if (folder != "sent") { <button type="button" class="btn small danger" disabled="@busy" @onclick='() => Move(c, "trash")'><Icon Name="trash" Size="14" />Supprimer</button> }
+                    <button type="button" id="thread-more" class="ibtn small" title="Autres actions" aria-label="Autres actions" disabled="@busy" @onclick="OpenThreadMenu"><Icon Name="more" Size="16" /></button>
+                }
+            </div>
+            @if (request is not null || client is not null)
+            {
                 <div class="discussions-tags">
                     @if (request is not null) { <a class="badge warn" href="demandes?ref=@request.Data.Ref">Demande @request.Data.Ref</a> }
                     @if (client is not null) { <span class="badge ok">Client · @client.DisplayName</span> }
                 </div>
-            </div>
-            <div class="row-actions">
-                @if (request is null) { <button type="button" class="btn small @(client is null ? "primary" : "")" disabled="@busy" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
-                @if (folder != "drafts")
-                {
-                    @if (folder == "inbox") { <button type="button" class="btn small" disabled="@busy" @onclick='() => Move(c, "archive")'>Archiver</button> }
-                    else { <button type="button" class="btn small" disabled="@busy" @onclick='() => Move(c, "inbox")'>@(folder == "junk" ? "Ce n’est pas un spam" : "Remettre en réception")</button> }
-                    <button type="button" class="btn small danger" disabled="@busy" @onclick='() => Move(c, "trash")'><Icon Name="trash" Size="14" />Corbeille</button>
-                    <button type="button" id="thread-more" class="ibtn small" title="Autres actions" aria-label="Autres actions" disabled="@busy" @onclick="OpenThreadMenu"><Icon Name="more" Size="16" /></button>
-                }
-            </div>
+            }
         </header>
         <div class="pop" popover="auto" @ref="threadMenu">
             <div class="pop-list" role="menu">
-                <button class="pop-item" role="menuitem" @onclick='() => FromMenu(() => Run(() => mail!.MarkAsync(c, false), "Marquée non lue."))'>Marquer non lue</button>
-                @if (c.Messages.LastOrDefault(m => m.Folder != "drafts") is { } lastMessage)
-                {
-                    <button class="pop-item" role="menuitem" @onclick="() => FromMenu(() => Forward(lastMessage, c))">Transférer le dernier message</button>
-                }
+                @if (folder != "sent") { <button class="pop-item" role="menuitem" @onclick='() => FromMenu(() => Run(() => mail!.MarkAsync(c, false), "Marqué comme non lu."))'>Marquer comme non lu</button> }
+                @if (request is null) { <button class="pop-item" role="menuitem" @onclick="() => FromMenu(() => { NewRequest(c); return Task.CompletedTask; })"><Icon Name="plus" Size="14" />Créer une demande</button> }
             </div>
         </div>
-        <ol class="demandes-feed discussions-feed">
+        <div class="mail-thread">
             @foreach (var m in c.Messages.TakeLast(60))
             {
-                <li class="demandes-mail @(m.Folder == "sent" ? "mine" : "")">
-                    <div class="demandes-mail-head">
-                        <strong>@(m.Folder == "sent" ? "Vous" : c.Name)</strong><span class="faint">@(m.At.ToLocalTime().Date == DateTime.Today ? "aujourd’hui" : When(m.At)) à @m.At.ToLocalTime().ToString("HH:mm")</span>
-                        @if (m.Folder == "drafts")
-                        {
-                            <span class="discussions-draft">
-                                <button type="button" class="lnk-btn" disabled="@busy" @onclick="() => TakeUp(m)">Reprendre</button>
-                                <button type="button" class="lnk-btn" disabled="@busy" @onclick="() => DeleteDraft(m)">Supprimer</button>
-                            </span>
-                        }
-                        else { <button type="button" class="lnk-btn discussions-forward" disabled="@busy" @onclick="() => Forward(m, c)">Transférer</button> }
-                    </div>
-                    @if (m.Subject.Length > 0 && MailCenter.Topic(m.Subject) != MailCenter.Topic(c.Subject)) { <div class="demandes-mail-subject">@m.Subject</div> }
-                    @if (Others(m, c).Length > 0) { <div class="faint discussions-copies">Aussi à : @(string.Join(", ", Others(m, c)))</div> }
-                    @if (m.Html is { } html)
+                var open = ReferenceEquals(m, latest) || openMessages.Contains(m.Key);
+                <article class="mail-msg @(open ? "open" : "")">
+                    @if (ReferenceEquals(m, latest))
                     {
-                        // Your own mails and your clients' show their images; any other sender's wait for a click.
-                        var images = imagesShown.Contains(m.Key) || m.Folder == "sent" || client is not null;
-                        var quotes = quotesShown.Contains(m.Key);
-                        var plain = IsPlain(html);
-                        <div class="discussions-html @(plain ? "plain" : "")"><iframe class="mail-html @(plain ? "plain" : "")" title="Message de @(m.Folder == "sent" ? "vous" : c.Name)" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="@Frame(html, images, quotes)"></iframe></div>
-                        <div class="discussions-more">
-                            @if (QuoteStart(html) >= 0) { <button type="button" class="lnk-btn" aria-expanded="@quotes.ToString().ToLowerInvariant()" @onclick="() => Toggle(quotesShown, m.Key)">@(quotes ? "Masquer le message cité" : "Afficher le message cité")</button> }
-                            @if (!images && html.Contains("<img", StringComparison.OrdinalIgnoreCase)) { <button type="button" class="lnk-btn" @onclick="() => imagesShown.Add(m.Key)">Afficher les images</button> }
-                        </div>
+                        <div class="mail-msg-head">@MessageHead(m, c, open)</div>
                     }
                     else
                     {
-                        var (own, cited) = SplitText(m.Text);
-                        var quotes = quotesShown.Contains(m.Key);
-                        <p class="discussions-text">@(own.Length > 0 ? own : cited.Length == 0 ? "(message sans texte)" : "")@if (quotes && cited.Length > 0) { <span class="discussions-cited">@cited</span> }</p>
-                        @if (cited.Length > 0)
-                        {
-                            <div class="discussions-more"><button type="button" class="lnk-btn" aria-expanded="@quotes.ToString().ToLowerInvariant()" @onclick="() => Toggle(quotesShown, m.Key)">@(quotes ? "Masquer le message cité" : "Afficher le message cité")</button></div>
-                        }
+                        <button type="button" class="mail-msg-head" aria-expanded="@open.ToString().ToLowerInvariant()" @onclick="() => Toggle(openMessages, m.Key)">@MessageHead(m, c, open)</button>
                     }
-                    @if (m.Attachments.Length > 0)
-                    {
-                        <div class="discussions-files">
-                            @for (var i = 0; i < m.Attachments.Length; i++)
-                            {
-                                var index = i; var file = m.Attachments[i];
-                                <button type="button" class="btn small" disabled="@busy" @onclick="() => OpenAttachment(m, index)"><Icon Name="download" Size="14" />@file.Name <span class="faint">@Size(file.Size)</span></button>
-                            }
-                        </div>
-                    }
-                </li>
+                    @if (open) { @MessageBody(m, c, client) }
+                </article>
             }
-        </ol>
-        @if (folder is "drafts" or "junk") { return; }
-        @if (!replying && Blank(body))
-        {
-            <div class="discussions-replybar">
-                <button type="button" class="btn primary" disabled="@busy" @onclick="() => StartReply(null)">Répondre</button>
-                @if (AllRecipients(c) is { Length: > 0 } all) { <button type="button" class="btn" disabled="@busy" @onclick="() => StartReply(all)">Répondre à tous (@(all.Length + 1))</button> }
-                @if (c.Messages.LastOrDefault(m => m.Folder != "drafts") is { } toForward) { <button type="button" class="btn" disabled="@busy" @onclick="() => Forward(toForward, c)">Transférer</button> }
-            </div>
-            return;
-        }
-        <fieldset class="demandes-composer" disabled="@busy">
-            <legend class="sr-only">Répondre à @c.Name</legend>
-            <div class="demandes-composer-head">
-                @if (editingSubject) { <label class="field discussions-subject">Objet <input id="reply-subject" @bind="subject" @bind:event="oninput" maxlength="250" /></label> }
-                else { <span class="faint">Objet : « @subject » <button type="button" class="lnk-btn" @onclick="EditSubject">modifier</button></span> }
-                @if (mail!.Accounts.Count > 1) { <label class="field discussions-from">Depuis <select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label> }
-            </div>
-            @if (showCc || replyCc.Length > 0)
+        </div>
+    };
+
+    private RenderFragment MessageHead(MailCenter.Message m, MailCenter.Conversation c, bool open) => __builder =>
+    {
+        var mine = m.Folder is "sent" or "drafts";
+        <span class="demandes-avatar" aria-hidden="true">@Initials(mine ? "Vous" : Sender(m))</span>
+        <span class="mail-msg-who">
+            <span><strong>@(mine ? (m.Folder == "drafts" ? "Brouillon" : "Vous") : Sender(m))</strong> <span class="faint">@(mine ? mail!.Accounts.FirstOrDefault(a => a.Id == m.AccountId)?.Address : m.FromAddress)</span></span>
+            @if (open)
             {
-                <label class="field">Cc <input @bind="replyCc" @bind:event="oninput" placeholder="adresses séparées par des virgules" /></label>
+                <span class="faint mail-msg-to">À : @string.Join(", ", m.To)@if ((m.Cc ?? []).Length > 0) { <text> · Cc : @string.Join(", ", m.Cc!)</text> }</span>
             }
-            <RichEditor @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="6" />
-            @Writing(c)
-            @Attachments(files)
-            <div class="row-actions">
-                @if (!showCc && replyCc.Length == 0) { <button type="button" class="btn small" @onclick="() => showCc = true">Ajouter un Cc</button> }
-                <button type="button" class="btn small discussions-cancel" @onclick="CancelReply">Annuler</button>
-                <button type="button" class="btn" disabled="@(busy || Blank(body))" @onclick="() => SaveDraft(c)">Enregistrer le brouillon</button>
-                <button type="button" class="btn primary" disabled="@(busy || Blank(body) || subject.Trim().Length == 0)" @onclick="() => Send(c)"><Icon Name="send" Size="15" />Envoyer</button>
+            else
+            {
+                <span class="faint mail-msg-snippet">@Snippet(m)</span>
+            }
+        </span>
+        <span class="faint num mail-msg-date">@m.At.ToLocalTime().ToString("d MMM yyyy à HH:mm", French)</span>
+    };
+
+    private RenderFragment MessageBody(MailCenter.Message m, MailCenter.Conversation c, ClientSummary? client) => __builder =>
+    {
+        @if (m.Subject.Length > 0 && MailCenter.Topic(m.Subject) != MailCenter.Topic(c.Subject)) { <div class="demandes-mail-subject">Objet : @m.Subject</div> }
+        @if (m.Html is { } html)
+        {
+            // Your own mails and your clients' show their images; any other sender's wait for a click.
+            var images = imagesShown.Contains(m.Key) || m.Folder == "sent" || client is not null;
+            var quotes = quotesShown.Contains(m.Key);
+            var plain = IsPlain(html);
+            <div class="discussions-html @(plain ? "plain" : "")"><iframe class="mail-html @(plain ? "plain" : "")" title="Message de @(m.Folder == "sent" ? "vous" : c.Name)" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="@Frame(html, images, quotes)"></iframe></div>
+            <div class="discussions-more">
+                @if (QuoteStart(html) >= 0) { <button type="button" class="lnk-btn" aria-expanded="@quotes.ToString().ToLowerInvariant()" @onclick="() => Toggle(quotesShown, m.Key)">@(quotes ? "Masquer le message cité" : "Afficher le message cité")</button> }
+                @if (!images && html.Contains("<img", StringComparison.OrdinalIgnoreCase)) { <button type="button" class="lnk-btn" @onclick="() => imagesShown.Add(m.Key)">Afficher les images</button> }
             </div>
-        </fieldset>
+        }
+        else
+        {
+            var (own, cited) = SplitText(m.Text);
+            var quotes = quotesShown.Contains(m.Key);
+            <p class="discussions-text">@(own.Length > 0 ? own : cited.Length == 0 ? "(message sans texte)" : "")@if (quotes && cited.Length > 0) { <span class="discussions-cited">@cited</span> }</p>
+            @if (cited.Length > 0)
+            {
+                <div class="discussions-more"><button type="button" class="lnk-btn" aria-expanded="@quotes.ToString().ToLowerInvariant()" @onclick="() => Toggle(quotesShown, m.Key)">@(quotes ? "Masquer le message cité" : "Afficher le message cité")</button></div>
+            }
+        }
+        @if (m.Attachments.Length > 0)
+        {
+            <div class="discussions-files">
+                @for (var i = 0; i < m.Attachments.Length; i++)
+                {
+                    var index = i; var file = m.Attachments[i];
+                    <button type="button" class="btn small" disabled="@busy" title="Ouvrir" @onclick="() => OpenAttachment(m, index)"><Icon Name="download" Size="14" />@file.Name <span class="faint">@Size(file.Size)</span></button>
+                }
+                @if (m.Uid != 0 && client is not null && ProjectsOf(client) is { Count: > 0 } clientProjects)
+                {
+                    <select class="select mail-to-project" aria-label="Ranger les pièces jointes dans un projet" value="" disabled="@busy" @onchange="e => SaveToProject(m, e.Value as string)">
+                        <option value="">Ranger dans un projet…</option>
+                        @foreach (var p in clientProjects) { <option value="@p.ProjectPath">@p.FolderName</option> }
+                    </select>
+                }
+            </div>
+        }
     };
 
     /// <summary>The models of reply and the reminder that the signature goes with the message.</summary>
@@ -590,7 +692,9 @@
 
     private static string Snippet(MailCenter.Message m)
     {
-        var text = string.Join(' ', (m.Text.Length > 0 ? m.Text : m.Subject).Split((char[])['\n', '\r', '\t', ' '], StringSplitOptions.RemoveEmptyEntries));
+        // Only what the sender wrote: no quoted history nor « -- » in the preview.
+        var own = SplitText(m.Text).Own;
+        var text = string.Join(' ', (own.Length > 0 ? own : m.Subject).Split((char[])['\n', '\r', '\t', ' '], StringSplitOptions.RemoveEmptyEntries));
         return text.Length > 110 ? text[..110] + "…" : text;
     }
     private static string Initials(string name) => string.Concat(name.Split([' ', '.', '@', '-', '_'], StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpper(w[0], French)));

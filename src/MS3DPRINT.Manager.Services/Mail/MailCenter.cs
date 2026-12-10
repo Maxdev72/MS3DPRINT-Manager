@@ -201,8 +201,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         finally { Publish(); gate.Release(); Changed?.Invoke(); }
     }
 
-    /// <summary>The conversations of a folder: « inbox » shows the inbox with what we sent; another folder shows its own messages.</summary>
-    public IReadOnlyList<Conversation> Conversations(string folder = "inbox")
+    /// <summary>The conversations of a folder (of one box, or all): « inbox » shows the inbox with what we sent; another folder shows its own messages.</summary>
+    public IReadOnlyList<Conversation> Conversations(string folder = "inbox", string? accountId = null)
     {
         EnsureLoaded();
         var own = accounts.Select(a => a.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -210,18 +210,18 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         var inbox = folder == "inbox";
         bool Open(Conversation c) => !c.Messages.Select(m => m.MessageId).Append(c.Id).Append(c.Address)
             .Any(k => closed.TryGetValue(k, out var at) && c.Last.At <= at);
-        return Group(messages.Where(m => inbox ? m.Folder is "inbox" or "sent" : m.Folder == folder), own)
+        return Group(messages.Where(m => (accountId is null || m.AccountId == accountId) && (inbox ? m.Folder is "inbox" or "sent" : m.Folder == folder)), own)
             .Where(c => !inbox || Open(c))
             .OrderByDescending(c => c.Last.At).ToArray();
     }
 
     /// <summary>The other folders of the boxes (spam, archives, drafts, the folders of filters), for the folder list of Discussions.</summary>
-    public IReadOnlyList<(string Id, string Label, int Unread)> Folders()
+    public IReadOnlyList<(string Id, string Label, int Unread)> Folders(string? accountId = null)
     {
         EnsureLoaded();
-        var messages = view.Messages;
+        var messages = view.Messages.Where(m => accountId is null || m.AccountId == accountId).ToArray();
         var order = new[] { "drafts", "junk", "archive" };
-        return [.. boxes.Values.SelectMany(b => b.Folders).Where(f => f.Key is not ("inbox" or "sent"))
+        return [.. boxes.Where(b => accountId is null || b.Key == accountId).SelectMany(b => b.Value.Folders).Where(f => f.Key is not ("inbox" or "sent"))
             .GroupBy(f => f.Key).Select(g => (g.Key, g.First().Value.Label, messages.Count(m => m.Folder == g.Key && IsReceived(m) && !m.Seen)))
             .OrderBy(f => Array.IndexOf(order, f.Key) is var i and >= 0 ? i : 9).ThenBy(f => f.Label, StringComparer.CurrentCultureIgnoreCase)];
     }
