@@ -26,12 +26,13 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     private const int FirstDays = 90, BatchSize = 200, TextLimit = 20_000, KeptDays = 365, HtmlLimit = 200_000;
     private readonly SemaphoreSlim gate = new(1);
     private readonly CancellationTokenSource stop = new();
-    private List<Account> accounts = [];
+    // Replaced whole, never changed in place: the pages read it while a box is added or removed.
+    private volatile List<Account> accounts = [];
     private readonly Dictionary<string, Box> boxes = [];
     private bool loaded;
     // What the pages read: replaced whole after each change, never modified while a sync runs on another thread.
-    private volatile Snapshot view = new([], []);
-    private sealed record Snapshot(Message[] Messages, Dictionary<string, DateTimeOffset> Closed)
+    private volatile Snapshot view = new([], [], []);
+    private sealed record Snapshot(Message[] Messages, Dictionary<string, DateTimeOffset> Closed, (string Account, string Id, string Label)[] Folders)
     {
         /// <summary>The conversations already grouped from this copy, by folder and box: a page renders them many times.</summary>
         public ConcurrentDictionary<(string Folder, string? Account), IReadOnlyList<Conversation>> Grouped { get; } = new();
@@ -149,7 +150,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
 
     private void Publish() => view = new([.. boxes.Values.SelectMany(b => b.Messages)],
         boxes.Values.SelectMany(b => b.Closed).GroupBy(c => c.Key, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Max(c => c.Value), StringComparer.OrdinalIgnoreCase));
+            .ToDictionary(g => g.Key, g => g.Max(c => c.Value), StringComparer.OrdinalIgnoreCase),
+        [.. boxes.SelectMany(b => b.Value.Folders.Select(f => (b.Key, f.Key, f.Value.Label)))]);
 
     private void EnsureLoaded()
     {
@@ -179,7 +181,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     {
         EnsureLoaded();
         if (File.Exists(AccountsPath) || accounts.Any(a => a.Address.Equals(address, StringComparison.OrdinalIgnoreCase))) return;
-        accounts.Add(new(Guid.NewGuid().ToString("N"), kind, address, password));
+        accounts = [.. accounts, new(Guid.NewGuid().ToString("N"), kind, address, password)];
         boxes[accounts[^1].Id] = new();
         SaveAccounts();
         Publish();
@@ -201,8 +203,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             EnsureLoaded();
             var known = accounts.FindIndex(a => a.Address.Equals(address, StringComparison.OrdinalIgnoreCase));
             var account = new Account(known >= 0 ? accounts[known].Id : Guid.NewGuid().ToString("N"), kind, address, password);
-            if (known >= 0) accounts[known] = account;
-            else { accounts.Add(account); boxes[account.Id] = new(); }
+            if (known >= 0) accounts = [.. accounts.Select((a, i) => i == known ? account : a)];
+            else { accounts = [.. accounts, account]; boxes[account.Id] = new(); }
             SaveAccounts();
             Error = null;
             if (wake.CurrentCount == 0) wake.Release(); // its watch starts at once
@@ -218,7 +220,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         try
         {
             EnsureLoaded();
-            accounts.RemoveAll(a => a.Id == id);
+            accounts = [.. accounts.Where(a => a.Id != id)];
             boxes.Remove(id);
             SaveAccounts();
             if (File.Exists(BoxPath(id))) File.Delete(BoxPath(id));
@@ -250,10 +252,11 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     public IReadOnlyList<(string Id, string Label, int Unread)> Folders(string? accountId = null)
     {
         EnsureLoaded();
-        var messages = view.Messages.Where(m => accountId is null || m.AccountId == accountId).ToArray();
+        var snapshot = view;
+        var messages = snapshot.Messages.Where(m => accountId is null || m.AccountId == accountId).ToArray();
         var order = new[] { "drafts", "archive", "junk", "trash" };
-        return [.. boxes.Where(b => accountId is null || b.Key == accountId).SelectMany(b => b.Value.Folders).Where(f => f.Key is not ("inbox" or "sent"))
-            .GroupBy(f => f.Key).Select(g => (g.Key, g.First().Value.Label, messages.Count(m => m.Folder == g.Key && IsReceived(m) && !m.Seen)))
+        return [.. snapshot.Folders.Where(f => (accountId is null || f.Account == accountId) && f.Id is not ("inbox" or "sent"))
+            .GroupBy(f => f.Id).Select(g => (g.Key, g.First().Label, messages.Count(m => m.Folder == g.Key && IsReceived(m) && !m.Seen)))
             .OrderBy(f => f.Key == "trash" ? 99 : Array.IndexOf(order, f.Key) is var i and >= 0 ? i : 9).ThenBy(f => f.Label, StringComparer.CurrentCultureIgnoreCase)];
     }
 
