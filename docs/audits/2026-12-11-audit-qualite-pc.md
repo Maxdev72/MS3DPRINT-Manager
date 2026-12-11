@@ -145,7 +145,8 @@ A `e1e051c`, B `538dec3`, C `d4ee18e`, D `c0e2aa6`, E `38d758c`, F `63ae996`. No
 Restent :
 - L’application n’a pas été relancée en instance isolée : gain réel du lot A et rendu des bordures du lot F
   à constater à l’usage. La première relève réécrira la copie mail une fois, compressée.
-- La copie mail garde le HTML d’un an en mémoire (≈ 140 Mo une fois chargée) : ne garder le HTML que des
-  mails récents changerait l’affichage des anciens, à décider avec l’utilisateur.
-- `WorkspaceDashboard.InProgressCount` et `CompletedCount` ne sont lus nulle part.
-- `PcSnapshot.cs` (ancien stockage du Compagnon) : à retirer avec le téléphone.
+- La copie mail garde le HTML d’un an en mémoire (≈ 140 Mo une fois chargée) : l’utilisateur la garde telle quelle.
+
+Code devenu inutile retiré ensuite à la demande de l’utilisateur (−1 043 lignes, tests Core 1014 → 954) :
+copie etat-pc pour le téléphone, méthodes jamais appelées du Compagnon, classes que seuls leurs tests
+utilisaient et deux compteurs de l’accueil jamais lus. Windows et Compagnon compilent.
