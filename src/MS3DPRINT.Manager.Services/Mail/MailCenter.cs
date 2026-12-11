@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -29,7 +31,11 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     private bool loaded;
     // What the pages read: replaced whole after each change, never modified while a sync runs on another thread.
     private volatile Snapshot view = new([], []);
-    private sealed record Snapshot(Message[] Messages, Dictionary<string, DateTimeOffset> Closed);
+    private sealed record Snapshot(Message[] Messages, Dictionary<string, DateTimeOffset> Closed)
+    {
+        /// <summary>The conversations already grouped from this copy, by folder and box: a page renders them many times.</summary>
+        public ConcurrentDictionary<(string Folder, string? Account), IReadOnlyList<Conversation>> Grouped { get; } = new();
+    }
 
     public sealed record Account(string Id, string Kind, string Address, string Password);
     public sealed record Attachment(string Name, long Size);
@@ -155,7 +161,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             foreach (var account in accounts)
             {
                 var box = boxes[account.Id] = File.Exists(BoxPath(account.Id))
-                    ? JsonSerializer.Deserialize<Box>(unprotect(File.ReadAllBytes(BoxPath(account.Id))), Json) ?? new() : new();
+                    ? JsonSerializer.Deserialize<Box>(Unpack(unprotect(File.ReadAllBytes(BoxPath(account.Id)))), Json) ?? new() : new();
                 if (box.InboxValidity != 0) box.Folders.TryAdd("inbox", new() { Validity = box.InboxValidity, Last = box.InboxLast });
                 if (box.SentValidity != 0) box.Folders.TryAdd("sent", new() { Validity = box.SentValidity, Last = box.SentLast });
                 box.InboxValidity = box.SentValidity = 0;
@@ -176,6 +182,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         accounts.Add(new(Guid.NewGuid().ToString("N"), kind, address, password));
         boxes[accounts[^1].Id] = new();
         SaveAccounts();
+        Publish();
     }
 
     /// <summary>Checks the address and password on both servers before keeping them; a known address gets its new password.</summary>
@@ -223,8 +230,14 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     public IReadOnlyList<Conversation> Conversations(string folder = "inbox", string? accountId = null)
     {
         EnsureLoaded();
+        var snapshot = view;
+        return snapshot.Grouped.GetOrAdd((folder, accountId), _ => Grouped(snapshot, folder, accountId));
+    }
+
+    private IReadOnlyList<Conversation> Grouped(Snapshot snapshot, string folder, string? accountId)
+    {
         var own = accounts.Select(a => a.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var (messages, closed) = (view.Messages, view.Closed);
+        var (messages, closed) = (snapshot.Messages, snapshot.Closed);
         var inbox = folder == "inbox";
         bool Open(Conversation c) => !c.Messages.Select(m => m.MessageId).Append(c.Id).Append(c.Address)
             .Any(k => closed.TryGetValue(k, out var at) && c.Last.At <= at);
@@ -371,14 +384,16 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                     using var imap = new ImapClient();
                     await Connect(imap, ServerOf(account.Kind), account.Address, account.Password, timeout.Token);
                     var box = boxes[account.Id];
-                    await SyncFolder(account, box, imap.Inbox, "inbox", timeout.Token, arrived);
-                    await SyncFolder(account, box, SentFolder(imap), "sent", timeout.Token, arrived);
+                    // The copy is rewritten only when the pass changed it: it holds a year of messages.
+                    var changed = await SyncFolder(account, box, imap.Inbox, "inbox", timeout.Token, arrived);
+                    changed |= await SyncFolder(account, box, SentFolder(imap), "sent", timeout.Token, arrived);
                     var others = await OtherFolders(imap, account.Kind, timeout.Token);
                     foreach (var (id, folder, label) in others)
                     {
-                        box.Folders.TryAdd(id, new());
+                        changed |= box.Folders.TryAdd(id, new());
+                        changed |= box.Folders[id].Path != folder.FullName || box.Folders[id].Label != label;
                         (box.Folders[id].Path, box.Folders[id].Label) = (folder.FullName, label);
-                        try { await SyncFolder(account, box, folder, id, timeout.Token, arrived); }
+                        try { changed |= await SyncFolder(account, box, folder, id, timeout.Token, arrived); }
                         catch (Exception ex) when (ex is FolderNotFoundException or CommandException) { } // a folder removed meanwhile: the next pass forgets it
                     }
                     // A folder deleted or renamed on the server leaves the copy.
@@ -386,9 +401,10 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                     {
                         box.Folders.Remove(gone);
                         box.Messages.RemoveAll(m => m.Folder == gone);
+                        changed = true;
                     }
-                    Prune(box, DateTimeOffset.Now);
-                    SaveBox(account.Id);
+                    changed |= Prune(box, DateTimeOffset.Now);
+                    if (changed) SaveBox(account.Id);
                 }
                 catch (Exception ex) when (IsMailFailure(ex))
                 {
@@ -405,20 +421,25 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     }
 
     /// <summary>The copy keeps a year: older messages stay on the server, the next passes never fetch them again.</summary>
-    public static void Prune(Box box, DateTimeOffset now)
+    /// <returns>Whether anything was removed.</returns>
+    public static bool Prune(Box box, DateTimeOffset now)
     {
-        box.Messages.RemoveAll(m => m.At < now.AddDays(-KeptDays));
-        foreach (var old in box.Closed.Where(c => c.Value < now.AddDays(-KeptDays)).Select(c => c.Key).ToArray()) box.Closed.Remove(old);
+        var removed = box.Messages.RemoveAll(m => m.At < now.AddDays(-KeptDays)) > 0;
+        foreach (var old in box.Closed.Where(c => c.Value < now.AddDays(-KeptDays)).Select(c => c.Key).ToArray()) removed |= box.Closed.Remove(old);
+        return removed;
     }
 
-    private async Task SyncFolder(Account account, Box box, IMailFolder folder, string name, CancellationToken token, List<Message> arrived)
+    /// <returns>Whether the copy changed (messages added, removed or read, cursor moved).</returns>
+    private async Task<bool> SyncFolder(Account account, Box box, IMailFolder folder, string name, CancellationToken token, List<Message> arrived)
     {
         await folder.OpenAsync(FolderAccess.ReadOnly, token);
+        var changed = false;
         if (!box.Folders.TryGetValue(name, out var cursor)) box.Folders[name] = cursor = new();
         if (cursor.Validity != folder.UidValidity)
         {
             box.Messages.RemoveAll(m => m.Folder == name && m.Uid != 0);
             (cursor.Validity, cursor.Last) = (folder.UidValidity, 0);
+            changed = true;
         }
         var last = cursor.Last;
 
@@ -428,10 +449,14 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         {
             var present = (await folder.FetchAsync(new UniqueIdRange(new UniqueId(known.Min(m => m.Uid)), new UniqueId(last)),
                 MessageSummaryItems.UniqueId | MessageSummaryItems.Flags, token)).ToDictionary(s => s.UniqueId.Id);
-            box.Messages.RemoveAll(m => m.Folder == name && m.Uid != 0 && !present.ContainsKey(m.Uid));
+            changed |= box.Messages.RemoveAll(m => m.Folder == name && m.Uid != 0 && !present.ContainsKey(m.Uid)) > 0;
             for (var i = 0; i < box.Messages.Count; i++)
-                if (box.Messages[i] is { Uid: not 0 } m && m.Folder == name && present.TryGetValue(m.Uid, out var s))
-                    box.Messages[i] = m with { Seen = s.Flags?.HasFlag(MessageFlags.Seen) ?? m.Seen };
+                if (box.Messages[i] is { Uid: not 0 } m && m.Folder == name && present.TryGetValue(m.Uid, out var s)
+                    && (s.Flags?.HasFlag(MessageFlags.Seen) ?? m.Seen) != m.Seen)
+                {
+                    box.Messages[i] = m with { Seen = !m.Seen };
+                    changed = true;
+                }
         }
 
         SearchQuery scope = SearchQuery.Uids(new UniqueIdRange(new UniqueId(last + 1), UniqueId.MaxValue));
@@ -445,7 +470,9 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             // The first pass of a box brings its backlog: no alert for it.
             if (last != 0) arrived.AddRange(added.Where(m => m.Folder == "inbox" && !m.Seen));
             cursor.Last = uids[^1].Id;
+            changed = true;
         }
+        return changed;
     }
 
     private async Task<List<Message>> FetchBatch(Account account, Box box, IMailFolder folder, string name, IList<UniqueId> uids, CancellationToken token)
@@ -866,7 +893,24 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     private void SaveBox(string id)
     {
         Directory.CreateDirectory(directory);
-        Write(BoxPath(id), protect(JsonSerializer.SerializeToUtf8Bytes(boxes[id], Json)));
+        Write(BoxPath(id), protect(Pack(JsonSerializer.SerializeToUtf8Bytes(boxes[id], Json))));
+    }
+
+    /// <summary>A box's copy compressed before encryption (HTML shrinks about tenfold).</summary>
+    internal static byte[] Pack(byte[] json)
+    {
+        using var packed = new MemoryStream();
+        using (var gzip = new GZipStream(packed, CompressionLevel.Fastest)) gzip.Write(json);
+        return packed.ToArray();
+    }
+
+    /// <summary>A box's copy, compressed (since December 2026) or the plain JSON written before.</summary>
+    internal static byte[] Unpack(byte[] bytes)
+    {
+        if (bytes is not [0x1f, 0x8b, ..]) return bytes;
+        using var json = new MemoryStream();
+        using (var gzip = new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress)) gzip.CopyTo(json);
+        return json.ToArray();
     }
 
     private static void Write(string path, byte[] bytes)

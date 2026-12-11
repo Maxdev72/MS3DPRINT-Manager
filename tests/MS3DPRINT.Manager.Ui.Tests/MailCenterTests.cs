@@ -144,9 +144,38 @@ public sealed class MailCenterTests : IDisposable
                 Mail("b", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<2@x>", 0) with { At = now.AddDays(-10) }],
             Closed = new() { ["old@example.invalid"] = now.AddDays(-400), ["lea@example.invalid"] = now.AddDays(-5) }
         };
-        MailCenter.Prune(box, now);
+        Assert.True(MailCenter.Prune(box, now));
         Assert.Equal("<2@x>", Assert.Single(box.Messages).MessageId);
         Assert.Equal("lea@example.invalid", Assert.Single(box.Closed).Key);
+        Assert.False(MailCenter.Prune(box, now));
+    }
+
+    [Fact]
+    public void TheCopyIsReadCompressedOrAsWrittenBefore()
+    {
+        var json = System.Text.Encoding.UTF8.GetBytes("{\"messages\":[" + string.Join(",", Enumerable.Repeat("{\"html\":\"<p>Bonjour</p>\"}", 200)) + "]}");
+        var packed = MailCenter.Pack(json);
+        Assert.True(packed.Length < json.Length / 5);
+        Assert.Equal(json, MailCenter.Unpack(packed));
+        Assert.Equal(json, MailCenter.Unpack(json)); // a copy written before December 2026
+    }
+
+    [Fact]
+    public void ConversationsAreGroupedOncePerCopy()
+    {
+        Directory.CreateDirectory(folder);
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        File.WriteAllBytes(Path.Combine(folder, "comptes"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new[] { new MailCenter.Account("box", "ionos", "contact@ms3dprint.fr", "x") }, options));
+        File.WriteAllBytes(Path.Combine(folder, "box.boite"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new MailCenter.Box
+        {
+            Messages = [Mail("a", "box", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<1@x>", -5)]
+        }, options));
+        using var mail = new MailCenter(folder, b => b, b => b);
+
+        Assert.Same(mail.Conversations(), mail.Conversations());
+        Assert.Single(mail.Conversations());
+        Assert.NotSame(mail.Conversations(), mail.Conversations("inbox", "box"));
     }
 
     [Fact]
