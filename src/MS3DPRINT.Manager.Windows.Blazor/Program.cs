@@ -53,6 +53,8 @@ internal static class Program
             // fails once; it draws again at the next change. Closing the application for it would lose the user's work.
             if (e.Exception.StackTrace?.Contains("Microsoft.Web.WebView2.Wpf", StringComparison.Ordinal) == true) e.Handled = true;
         };
+        // A background task that failed unobserved (fire and forget) still leaves its trace.
+        TaskScheduler.UnobservedTaskException += (_, e) => { ErrorLog.Write(e.Exception); e.SetObserved(); };
         var services = MainWindow.BuildServices();
         var desktop = (WpfDesktop)services.GetRequiredService<IDesktop>();
         // The status links start with the application: the end of a print or an alert is announced from any page.

@@ -312,6 +312,14 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 await wake.WaitAsync(TimeSpan.FromMinutes(Error is null ? 3 : 10), stop.Token);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                // An unexpected error must not end the relève for the rest of the day: said, logged, tried again.
+                Desktop.ErrorLog.Write(ex);
+                Error = "La relève s’est interrompue sur une erreur imprévue : " + ex.Message;
+                Changed?.Invoke();
+                try { await Task.Delay(TimeSpan.FromMinutes(1), stop.Token); } catch (OperationCanceledException) { break; }
+            }
         }
     }
 

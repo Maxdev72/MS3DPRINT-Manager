@@ -55,7 +55,8 @@
             try { version = await check(); }
             catch (Exception exception)
             {
-                ErrorLog.Write(exception);
+                // Offline, the check fails every five minutes: not an error worth the log.
+                if (exception is not HttpRequestException) ErrorLog.Write(exception);
                 if (manual) Notifications.Notify("Impossible de vérifier les mises à jour. Vérifiez votre connexion.", error: true);
                 return;
             }

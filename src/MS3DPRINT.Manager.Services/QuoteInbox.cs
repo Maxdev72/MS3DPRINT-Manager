@@ -89,6 +89,14 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
                 delay = Error is null ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(Math.Min(30, Math.Max(1, delay.TotalMinutes * 2))) + TimeSpan.FromSeconds(Random.Shared.Next(20));
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                // An unexpected error must not end the sync for the rest of the day: logged, tried again later.
+                Desktop.ErrorLog.Write(ex);
+                Error = "La synchronisation s’est interrompue sur une erreur imprévue : " + ex.Message;
+                Changed?.Invoke();
+                delay = TimeSpan.FromMinutes(5);
+            }
         }
     }
 
@@ -161,9 +169,9 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             Current = state;
             Error = null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException or ArgumentException or CryptographicException)
         {
-            try { Current = Load(); } catch (IOException) { }
+            try { Current = Load(); } catch (Exception e) when (e is IOException or JsonException or CryptographicException or UnauthorizedAccessException) { }
             Error = ex is OperationCanceledException ? "Le site n’a pas répondu à temps." : ex.Message;
         }
         finally { gate.Release(); Changed?.Invoke(); }
