@@ -251,7 +251,9 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     public static IReadOnlyList<Conversation> Group(IEnumerable<Message> messages, IReadOnlySet<string> own)
     {
         string? Other(Message m) => IsReceived(m) && !own.Contains(m.FromAddress) ? m.FromAddress
-            : m.To.FirstOrDefault(t => !own.Contains(t));
+            : m.To.FirstOrDefault(t => !own.Contains(t))
+            // Between our own boxes only (site form from contact@ to contact@, a forward, a note to self): kept, with its sender.
+            ?? (m.FromAddress.Length > 0 ? m.FromAddress : m.To.FirstOrDefault());
         var list = messages.Where(m => Other(m) is { Length: > 0 })
             .GroupBy(m => m.MessageId.Length > 0 ? m.MessageId : m.Key).Select(d => d.OrderBy(m => m.Uid == 0).First()).ToArray();
         var parent = new Dictionary<string, string>();

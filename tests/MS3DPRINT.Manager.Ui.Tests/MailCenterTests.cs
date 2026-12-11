@@ -31,6 +31,17 @@ public sealed class MailCenterTests : IDisposable
     }
 
     [Fact]
+    public void MessagesBetweenOwnBoxesAreShown()
+    {
+        var conversations = MailCenter.Group([
+            Mail("a", "ionos", "inbox", "contact@ms3dprint.fr", "contact@ms3dprint.fr", "<1@x>", -20),
+            Mail("b", "gmail", "inbox", "contact@ms3dprint.fr", "moi@gmail.com", "<2@x>", -10),
+        ], Own);
+
+        Assert.Equal(2, conversations.Sum(c => c.Messages.Count()));
+    }
+
+    [Fact]
     public void OneConversationPerSubjectLinkedByRepliesOrSubject()
     {
         MailCenter.Message With(MailCenter.Message m, string subject, params string[] references) => m with { Subject = subject, References = references };
