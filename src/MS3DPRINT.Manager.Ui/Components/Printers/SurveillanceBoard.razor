@@ -123,8 +123,9 @@
     /// </summary>
     public static IReadOnlyList<Counter> Counters(IReadOnlyList<WatchedPrinter> printers, DateTime now)
     {
-        var printing = printers.Count(p => p.Status?.IsPrinting == true);
-        var paused = printers.Count(p => p.Status?.State == "PAUSE");
+        var printing = printers.Count(p => p.Status?.State is "RUNNING" or "PREPARE" or "SLICING");
+        var paused = printers.Where(p => p.Offline is null && p.Status?.State == "PAUSE").ToList();
+        var failed = printers.Where(p => p.Offline is null && p.Status?.State == "FAILED").ToList();
         var withAlerts = printers.Where(p => p.Status?.Alerts.Count > 0).ToList();
         var alerts = withAlerts.Sum(p => p.Status!.Alerts.Count);
         var offline = printers.Count(p => p.Offline is not null);
@@ -132,9 +133,13 @@
         var next = printers.Where(p => p.Status is { IsPrinting: true, RemainingMinutes: > 0 }).MinBy(p => p.Status!.RemainingMinutes);
         var end = next is null ? (DateTime?)null : now.AddMinutes(next.Status!.RemainingMinutes!.Value);
         var of = $"sur {printers.Count} imprimante{(printers.Count > 1 ? "s" : "")}";
+        static string Names(List<WatchedPrinter> list) => string.Join(" · ", list.Select(p => p.Printer.Name));
         return
         [
-            new("En impression", "play", printing.ToString(), printing == 0 ? "Aucune impression en cours" : paused > 0 ? $"dont {paused} en pause" : of, ""),
+            new("En impression", "play", printing.ToString(), printing == 0 ? "Aucune impression en cours" : of, ""),
+            // Shown only when a machine waits for someone, lit like its card.
+            .. paused.Count > 0 ? [new Counter("En pause", "pause", paused.Count.ToString(), Names(paused), "stop warn")] : Array.Empty<Counter>(),
+            .. failed.Count > 0 ? [new Counter("En erreur", "alert", failed.Count.ToString(), Names(failed), "stop danger")] : Array.Empty<Counter>(),
             new("Alertes", "alert", alerts.ToString(), alerts == 0 ? "Aucune alerte" : string.Join(" · ", withAlerts.Select(p => p.Printer.Name)), alerts > 0 ? "danger" : ""),
             new("Hors ligne", "printer", offline.ToString(), connecting > 0 ? $"{connecting} en connexion" : offline > 0 ? "Nouvel essai automatique" : "Toutes répondent", offline > 0 ? "warn" : ""),
             new("Prochaine fin", "clock", end?.ToString("HH:mm") ?? "—", end is { } e ? $"{PrinterCard.FinishDay(e, now)} · {next!.Printer.Name}" : "Aucune fin prévue", ""),
@@ -152,6 +157,7 @@
             else
             {
                 <strong class="num">@c.Value</strong>@(" " + (c.Title == "Alertes" ? (c.Value is "0" or "1" ? "alerte" : "alertes") : c.Title.ToLowerInvariant()))
+                @if (c.Tone.StartsWith("stop")) { <span class="faint">@c.Note</span> }
             }
         </span>
     };

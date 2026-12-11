@@ -10,7 +10,7 @@
     edge to edge, thin progress line with a dot (a green check once done), three facts — or one panel when done or offline —
     then temperatures and AMS (not in compact mode). Every card keeps the same size whatever its state. Read only.
 *@
-<article class="pcard @Tone" aria-label="@("Imprimante " + W.Printer.Name)">
+<article class="pcard @Tone @(Stopped ? "stop" : "")" aria-label="@("Imprimante " + W.Printer.Name)">
     <div class="pcard-body">
         <header class="pcard-head">
             <strong class="pcard-name">@W.Printer.Name</strong>
@@ -33,6 +33,11 @@
             else
             {
                 <span class="pcard-live"><i></i>En direct</span>
+            }
+            @if (Stopped)
+            {
+                @* Read from across the workshop: why the machine waits, on the image itself. *@
+                <div class="pcard-stop" role="status"><Icon Name="@(S!.State == "PAUSE" ? "pause" : "alert")" Size="16" /><strong>@(S.State == "PAUSE" ? "En pause" : "Arrêtée sur erreur")</strong>@if (StopNote is { } why) { <small>· @why</small> }</div>
             }
             <button class="pcard-full" title="Plein écran (double-clic sur l’image)" aria-label="@("Caméra de " + W.Printer.Name + " en plein écran")" @onclick="() => OnFullScreen.InvokeAsync(W)"><Icon Name="expand" Size="16" /></button>
         </div>
@@ -136,6 +141,10 @@
     private bool Printing => S?.IsPrinting == true;
     private bool Finished => S?.State == "FINISH";
     private bool StatePanel => Finished || Offline;
+    /// <summary>Paused or failed: the machine waits for someone, the card lights up (design 11 décembre 2026, variante A).</summary>
+    private bool Stopped => !Offline && S?.State is "PAUSE" or "FAILED";
+    private string? StopNote => Alerts.Count > 0 ? BambuHmsCatalog.Describe(Alerts[0], BambuHmsTexts.Current)
+        : W.StoppedAt is { } at ? "depuis " + at.ToString("HH:mm", French) : null;
     private int? Percent => Printing ? S!.Percent ?? 0 : Finished ? 100 : null;
     private double Fraction => Percent ?? 0;
     private IReadOnlyList<BambuAlert> Alerts => S?.Alerts ?? [];
@@ -145,7 +154,7 @@
     private string Badge => Offline ? "Hors ligne" : S?.StateLabel ?? "Connexion…";
     private string Tone => Offline ? "" : S?.State switch { "RUNNING" or "PREPARE" or "SLICING" => "info", "PAUSE" => "warn", "FAILED" => "danger", "FINISH" => "ok", _ => "" };
 
-    private string JobText => W.Offline ?? ((Printing || Finished) && S?.JobName is { } job ? job : "Aucune impression en cours");
+    private string JobText => W.Offline ?? ((Printing || Finished || Stopped) && S?.JobName is { } job ? job : "Aucune impression en cours");
     private int Minutes => Printing ? S!.RemainingMinutes ?? 0 : 0;
     private string FinishValue => Minutes > 0 ? DateTime.Now.AddMinutes(Minutes).ToString("HH:mm", French) : Finished ? "Terminée" : "—";
     private string? FinishNote => Minutes > 0 ? FinishDay(DateTime.Now.AddMinutes(Minutes)) : null;

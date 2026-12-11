@@ -109,3 +109,17 @@ button.pbadge:hover { text-decoration: underline; }
 /* Surveillance fits the window (or the screen, in full screen): the cards share the height left under the summary. */
 .board-page > .board { flex: 1 1 0; min-height: 0; }
 .board-page > .board > .cards, .board:fullscreen > .cards { flex: 1 1 0; min-height: 0; overflow: auto; align-content: start; justify-content: center; }
+
+/* A machine that waits for someone (pause, failure) lights up: its outline pulses in its colour, its reason sits on the
+   image, and the summary line carries a blinking light (variante A, 11 décembre 2026). Still when motion is reduced. */
+@keyframes pcard-signal { 50% { box-shadow: 0 0 0 2px var(--tone), 0 0 34px 6px color-mix(in srgb, var(--tone) 45%, transparent); } }
+@keyframes sum-signal { 50% { opacity: .35; } }
+.pcard.stop { overflow: visible; border-color: var(--tone); box-shadow: 0 0 0 1px var(--tone), 0 0 14px 0 color-mix(in srgb, var(--tone) 25%, transparent); animation: pcard-signal 1.6s ease-in-out infinite; }
+.pcard.stop .pcard-body { border-radius: inherit; overflow: hidden; }
+.pcard-stop { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; gap: .5em; padding: .55em .9em; background: color-mix(in srgb, var(--tone) 88%, black); color: #fff; font-size: 1.05em; }
+.pcard-stop strong { font-weight: 700; white-space: nowrap; }
+.pcard-stop small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+.sum.stop.warn, .sum.stop.warn strong { color: var(--warn); }
+.sum.stop.danger, .sum.stop.danger strong { color: var(--danger); }
+.sum.stop::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .45em; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px 2px currentColor; vertical-align: .1em; animation: sum-signal 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pcard.stop, .sum.stop::before { animation: none; } }

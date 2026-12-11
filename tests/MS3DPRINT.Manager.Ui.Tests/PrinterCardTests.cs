@@ -99,13 +99,31 @@ public sealed class PrinterCardTests : BunitContext
     }
 
     [Fact]
+    public void A_paused_or_failed_machine_lights_up_with_its_reason_on_the_image()
+    {
+        var paused = Card(Printer(Running() with { State = "PAUSE", Alerts = [] }));
+        var failed = Card(Printer(Running() with { State = "FAILED" }));
+        var printing = Card(Printer(Running()));
+        var offline = Card(Printer(Running() with { State = "PAUSE" }, "Injoignable"));
+
+        Assert.Contains("stop", paused.Find("article").ClassList);
+        Assert.Contains("En pause", paused.Find(".pcard-stop").TextContent);
+        Assert.Contains("Arrêtée sur erreur", failed.Find(".pcard-stop").TextContent);
+        Assert.Contains("·", failed.Find(".pcard-stop").TextContent); // the alert says why
+        Assert.Empty(printing.FindAll(".pcard-stop"));
+        Assert.DoesNotContain("stop", offline.Find("article").ClassList);
+    }
+
+    [Fact]
     public void Counters_name_pauses_alerts_connecting_printers_and_the_next_end()
     {
         var now = new DateTime(2026, 12, 2, 14, 0, 0);
         var paused = Running() with { State = "PAUSE", RemainingMinutes = 30 };
         var printers = new[] { Printer(Running()), Printer(paused), Printer(null, "Injoignable"), Printer(null) };
         var c = SurveillanceBoard.Counters(printers, now).ToDictionary(x => x.Title);
-        Assert.Equal(("2", "dont 1 en pause"), (c["En impression"].Value, c["En impression"].Note));
+        Assert.Equal(("1", "sur 4 imprimantes"), (c["En impression"].Value, c["En impression"].Note));
+        Assert.Equal(("1", "Bambu Lab H2D", "stop warn"), (c["En pause"].Value, c["En pause"].Note, c["En pause"].Tone));
+        Assert.False(c.ContainsKey("En erreur"));
         Assert.Equal(("2", "danger"), (c["Alertes"].Value, c["Alertes"].Tone));
         Assert.Equal(("1", "1 en connexion", "warn"), (c["Hors ligne"].Value, c["Hors ligne"].Note, c["Hors ligne"].Tone));
         Assert.Equal(("14:30", "aujourd’hui · Bambu Lab H2D"), (c["Prochaine fin"].Value, c["Prochaine fin"].Note));

@@ -15,6 +15,8 @@ public sealed class WatchedPrinter(PrinterProfile printer, PrinterConnection con
     public string? Offline { get; internal set; }
     /// <summary>When the end of the print was seen live; a print already done when the link started has none.</summary>
     public DateTime? FinishedAt { get; internal set; }
+    /// <summary>When the pause or the failure was seen live; one already there when the link started has none.</summary>
+    public DateTime? StoppedAt { get; internal set; }
     internal CancellationTokenSource Cancel { get; } = new();
     internal BambuStatus? LastStatus { get; set; }
     internal DateTimeOffset? ObservedAt { get; set; }
@@ -135,6 +137,8 @@ public sealed class PrinterMonitor : IDisposable
             seen = before is not null || watched.Offline is not null;
             if (status?.State == "FINISH" && before?.State is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING") watched.FinishedAt = DateTime.Now;
             if (status is not null && status.State != "FINISH") watched.FinishedAt = null;
+            if (status?.State is "PAUSE" or "FAILED" && before?.State is { } was && was is not ("PAUSE" or "FAILED")) watched.StoppedAt = DateTime.Now;
+            if (status is not null && status.State is not ("PAUSE" or "FAILED")) watched.StoppedAt = null;
             watched.Status = status;
             watched.Offline = offline;
             if (status is not null)

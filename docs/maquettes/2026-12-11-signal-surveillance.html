@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette — signal lumineux de la Surveillance</title>
+<link rel="stylesheet" href="../../src/MS3DPRINT.Manager.Ui/wwwroot/app.css">
+<link rel="stylesheet" href="../../src/MS3DPRINT.Manager.Ui/wwwroot/surveillance.css">
+<style>
+  html, body { margin: 0; }
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mock-tools { display: flex; gap: 8px; align-items: center; }
+
+  /* ── Proposition : une machine arrêtée s'allume ─────────────────────────── */
+  @keyframes signal-pulse { 50% { box-shadow: 0 0 0 2px var(--tone), 0 0 34px 6px color-mix(in srgb, var(--tone) 45%, transparent); } }
+  @keyframes signal-blink { 50% { opacity: .35; } }
+
+  /* Variante A : tout le contour de la carte pulse dans sa couleur. */
+  .va .pcard.stop { border-color: var(--tone); box-shadow: 0 0 0 1px var(--tone), 0 0 14px 0 color-mix(in srgb, var(--tone) 25%, transparent); animation: signal-pulse 1.6s ease-in-out infinite; }
+
+  /* Variante B : une barre lumineuse en haut de la carte, comme un gyrophare, et l'état écrit sur la caméra. */
+  .vb .pcard.stop::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; z-index: 2; background: var(--tone); box-shadow: 0 0 18px 4px var(--tone); animation: signal-blink 1.2s ease-in-out infinite; }
+  .vb .pcard.stop { border-color: color-mix(in srgb, var(--tone) 60%, var(--line)); }
+
+  /* Les deux : l'état en toutes lettres sur l'image, lisible de loin. */
+  .stop-banner { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; gap: .5em; padding: .55em .9em; background: color-mix(in srgb, var(--tone) 88%, black); color: #fff; font-weight: 700; font-size: 1.05em; letter-spacing: .01em; }
+  .stop-banner small { font-weight: 500; opacity: .85; }
+
+  /* Le résumé du haut s'allume aussi. */
+  .sum.stop strong, .sum.stop { color: var(--warn); }
+  .sum.stop.err, .sum.stop.err strong { color: var(--danger); }
+  .sum.stop::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .45em; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px 2px currentColor; vertical-align: .1em; animation: signal-blink 1.2s ease-in-out infinite; }
+
+  @media (prefers-reduced-motion: reduce) { .pcard.stop, .pcard.stop::before, .sum.stop::before { animation: none; } }
+</style>
+</head>
+<body>
+<div class="shell" data-theme="dark">
+<main class="panel separate"><div class="content">
+<div class="page wide board-page">
+<div class="board separate va" id="board">
+  <div class="board-bar">
+    <div class="board-title">
+      <h1>Surveillance</h1>
+      <span class="muted"><i class="board-live"></i>3 imprimantes suivies en direct · lecture seule</span>
+    </div>
+    <div class="board-tools mock-tools">
+      <div class="segmented" role="group" aria-label="Variante">
+        <button class="on" data-v="va">A · Contour qui pulse</button>
+        <button data-v="vb">B · Barre gyrophare</button>
+      </div>
+      <button class="btn small" onclick="const s=document.querySelector('.shell');s.dataset.theme=s.dataset.theme==='dark'?'light':'dark'">Clair / sombre</button>
+    </div>
+  </div>
+
+  <p class="board-summary">
+    <span class="sum"><strong class="num">1</strong> en impression</span>
+    <span class="sum stop"><strong class="num">1</strong> en pause <span class="faint">X1C atelier</span></span>
+    <span class="sum stop err"><strong class="num">1</strong> en erreur <span class="faint">P1S garage</span></span>
+    <span class="sum">prochaine fin <strong class="num">16:40</strong> <span class="faint">A1 mini</span></span>
+  </p>
+
+  <div class="cards">
+    <!-- En impression : inchangée -->
+    <article class="pcard info">
+      <div class="pcard-body">
+        <header class="pcard-head"><strong class="pcard-name">A1 mini</strong><span class="pstate"><i></i>En impression</span></header>
+        <div class="pcard-camera"><div class="pcard-waiting"><span>Image de la caméra</span></div><span class="pcard-live"><i></i>En direct</span></div>
+        <section class="pcard-section">
+          <div class="pcard-job"><span>vase_spirale_25cm.3mf</span></div>
+          <div class="pcard-progress"><div class="pcard-track"><div class="pcard-fill" style="width:62%"></div><span class="pcard-dot" style="left:62%"></span></div><span class="pcard-percent">62<small> %</small></span></div>
+        </section>
+        <div class="pcard-facts"><div class="pcard-row">
+          <div class="ptile"><span class="ptile-label">Fin prévue</span><span class="ptile-value">16:40</span></div>
+          <div class="ptile"><span class="ptile-label">Restant</span><span class="ptile-value">1 h 12</span></div>
+          <div class="ptile"><span class="ptile-label">Couche</span><span class="ptile-value">184<small> / 296</small></span></div>
+        </div></div>
+      </div>
+    </article>
+
+    <!-- En pause -->
+    <article class="pcard warn stop">
+      <div class="pcard-body">
+        <header class="pcard-head"><strong class="pcard-name">X1C atelier</strong><span class="pstate"><i></i>En pause</span></header>
+        <div class="pcard-camera"><div class="pcard-waiting"><span>Image de la caméra</span></div><span class="pcard-live"><i></i>En direct</span>
+          <div class="stop-banner">⏸ En pause <small>· depuis 14:52</small></div></div>
+        <section class="pcard-section">
+          <div class="pcard-job"><span>figurine_chien_15cm.3mf</span></div>
+          <div class="pcard-progress"><div class="pcard-track"><div class="pcard-fill" style="width:41%"></div><span class="pcard-dot" style="left:41%"></span></div><span class="pcard-percent">41<small> %</small></span></div>
+        </section>
+        <div class="pcard-facts"><div class="pcard-row">
+          <div class="ptile"><span class="ptile-label">Fin prévue</span><span class="ptile-value">—</span></div>
+          <div class="ptile"><span class="ptile-label">Restant</span><span class="ptile-value">2 h 05</span></div>
+          <div class="ptile"><span class="ptile-label">Couche</span><span class="ptile-value">98<small> / 240</small></span></div>
+        </div></div>
+      </div>
+    </article>
+
+    <!-- En erreur -->
+    <article class="pcard danger stop">
+      <div class="pcard-body">
+        <header class="pcard-head"><strong class="pcard-name">P1S garage</strong><button class="pbadge danger">1 alerte</button><span class="pstate"><i></i>Échec</span></header>
+        <div class="pcard-camera"><div class="pcard-waiting"><span>Image de la caméra</span></div><span class="pcard-live"><i></i>En direct</span>
+          <div class="stop-banner">⚠ Arrêtée sur erreur <small>· filament épuisé (AMS 2)</small></div></div>
+        <section class="pcard-section">
+          <div class="pcard-job"><span>support_mural_x4.3mf</span></div>
+          <div class="pcard-progress"><div class="pcard-track"><div class="pcard-fill" style="width:77%"></div><span class="pcard-dot" style="left:77%"></span></div><span class="pcard-percent">77<small> %</small></span></div>
+        </section>
+        <div class="pcard-facts"><div class="pcard-row">
+          <div class="ptile"><span class="ptile-label">Fin prévue</span><span class="ptile-value">—</span></div>
+          <div class="ptile"><span class="ptile-label">Restant</span><span class="ptile-value">38 min</span></div>
+          <div class="ptile"><span class="ptile-label">Couche</span><span class="ptile-value">212<small> / 276</small></span></div>
+        </div></div>
+      </div>
+    </article>
+  </div>
+</div>
+</div>
+</div></main>
+</div>
+<script>
+  document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b));
+    const board = document.getElementById('board'); board.classList.remove('va', 'vb'); board.classList.add(b.dataset.v);
+  });
+</script>
+</body>
+</html>
