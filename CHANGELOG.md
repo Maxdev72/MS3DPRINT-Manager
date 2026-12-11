@@ -2,6 +2,14 @@
 
 ## Prochaine version (non publiée)
 
+- La fenêtre « Nouveau message » reste ouverte sur toutes les pages : on peut aller voir un projet, un devis ou un prix et revenir, le texte, l'objet et les pièces jointes sont toujours là (plus de « Quitter sans envoyer ? »). Le message est enregistré seul dans Brouillons 30 secondes après la dernière modification, l'heure s'affiche au pied de la fenêtre.
+
+- Les pièces jointes d'un message en cours s'affichent en vignettes : la photo pour une image, le rendu pour un modèle 3D, une icône sinon, avec le poids de chaque fichier et le total. Un clic ouvre le fichier (aperçu d'image ou de PDF, visionneuse 3D) ; au-delà de 20 Mo, un avertissement prévient que le message risque d'être refusé.
+
+- Le clic droit sur un mot souligné en rouge propose enfin ses corrections, données par le correcteur de Windows, puis « Ajouter au dictionnaire », couper, copier et coller, dans tous les champs de texte : le menu ne s'affichait pas. Le menu prend les couleurs de l'app, en thème sombre comme clair.
+
+- Les mails envoyés d'une de vos adresses à une autre (formulaire du site de contact@ vers contact@, transfert de IONOS vers Gmail, note à soi-même) s'affichent dans Discussions : ils étaient ignorés.
+
 ## Version 1.9.0 — 10 décembre 2026
 
 - Demandes et Discussions ne font plus de doublons : les mails restent dans Discussions, une demande n'en garde que le lien et affiche leur texte depuis Discussions. « Créer une demande » depuis un mail y rattache toute la conversation (et ses réponses à venir) ; un expéditeur qui a déjà une demande en cours se voit proposer « Rattacher à D-… », et le formulaire prévient quand l'adresse a déjà une demande en cours. « E-mail à trier » disparaît de Demandes. « Écrire » et « Répondre » dans une demande ouvrent la fenêtre de rédaction de Discussions (modèles, signature, pièces jointes), la référence dans l'objet ; « Ouvrir dans Discussions » sur chaque mail. Les textes copiés par les anciennes versions restent affichés.

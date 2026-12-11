@@ -20,10 +20,12 @@ namespace MS3DPRINT.Manager.Windows.Blazor;
 internal sealed class MainWindow : Window
 {
     private readonly WpfDesktop _desktop;
+    private readonly UiPreferences _preferences;
 
     public MainWindow(IServiceProvider services, string startPath = "/", string title = "MS3DPRINT Manager")
     {
         _desktop = (WpfDesktop)services.GetRequiredService<IDesktop>();
+        _preferences = services.GetRequiredService<UiPreferences>();
         Title = title;
         Width = startPath == "/" ? 1440 : 1200;
         Height = startPath == "/" ? 920 : 800;
@@ -105,6 +107,9 @@ internal sealed class MainWindow : Window
             // An element shown full screen (Surveillance): the window fills the screen while it lasts.
             e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
             var web = _web = e.WebView.CoreWebView2;
+            // BlazorWebView turns the engine's menus off, and then the right click raises nothing: on again, drawn below.
+            web.Settings.AreDefaultContextMenusEnabled = true;
+            web.ContextMenuRequested += OnContextMenuRequested;
             web.ProcessFailed += (_, failure) =>
             {
                 if (_view != view) return; // a view already replaced
@@ -119,6 +124,62 @@ internal sealed class MainWindow : Window
             };
         };
         return view;
+    }
+
+    /// <summary>
+    /// Right click in a text field: corrections of the word underlined, « Ajouter au dictionnaire », then cut, copy, paste.
+    /// WebView2 hosted in composition mode draws no menu of its own, the window has to; elsewhere nothing, as before.
+    /// </summary>
+    private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        e.Handled = true;
+        if (!e.ContextMenuTarget.IsEditable || sender is not CoreWebView2 web) return;
+        var deferral = e.GetDeferral();
+        var menu = new System.Windows.Controls.ContextMenu();
+        ThemedMenu.Apply(menu, _preferences.Dark);
+        // Chromium selects the word right-clicked; its spelling items come without labels here, Windows gives them.
+        var word = e.ContextMenuTarget.HasSelection ? e.ContextMenuTarget.SelectionText.Trim() : "";
+        var corrections = WindowsSpelling.Suggest(word);
+        foreach (var correction in corrections)
+        {
+            var entry = new System.Windows.Controls.MenuItem { Header = correction.Replace("_", "__"), Style = (Style)menu.FindResource("Correction") };
+            entry.Click += (_, _) => _ = web.ExecuteScriptAsync("document.execCommand('insertText', false, " + JsonSerializer.Serialize(correction) + ")");
+            menu.Items.Add(entry);
+        }
+        if (corrections.Count > 0)
+        {
+            var add = new System.Windows.Controls.MenuItem { Header = "Ajouter « " + word.Replace("_", "__") + " » au dictionnaire" };
+            // Windows' dictionary is the one WebView2 reads: the underline goes at the next check of the field.
+            add.Click += (_, _) => WindowsSpelling.Add(word);
+            menu.Items.Add(add);
+            menu.Items.Add(new System.Windows.Controls.Separator());
+        }
+        foreach (var item in e.MenuItems)
+        {
+            // Kept: the editing commands (annuler, couper, copier, coller…); not the empty spelling items, the submenus
+            // (Outils supplémentaires) nor « Inspecter ».
+            if (item.Kind == CoreWebView2ContextMenuItemKind.Separator)
+            {
+                if (menu.Items.Count > 0 && menu.Items[^1] is not System.Windows.Controls.Separator) menu.Items.Add(new System.Windows.Controls.Separator());
+                continue;
+            }
+            if (item.Kind == CoreWebView2ContextMenuItemKind.Submenu || item.Name is "spellCheck" or "inspectElement" || item.Label.Trim().Length == 0) continue;
+            var id = item.CommandId;
+            var command = new System.Windows.Controls.MenuItem
+            {
+                // WebView2 marks the access key with &, WPF with _.
+                Header = item.Label.Replace("_", "__").Replace('&', '_'),
+                IsEnabled = item.IsEnabled,
+                InputGestureText = item.ShortcutKeyDescription
+            };
+            command.Click += (_, _) => e.SelectedCommandId = id;
+            menu.Items.Add(command);
+        }
+        while (menu.Items.Count > 0 && menu.Items[^1] is System.Windows.Controls.Separator) menu.Items.RemoveAt(menu.Items.Count - 1);
+        if (menu.Items.Count == 0) { deferral.Complete(); return; }
+        // A command chosen is run by WebView2 once the menu is closed (Microsoft's sample does the same).
+        menu.Closed += (_, _) => deferral.Complete();
+        menu.IsOpen = true;
     }
 
     // After sleep the renderer may hang without a failure event: ask the page for a sign of life.
@@ -168,6 +229,7 @@ internal sealed class MainWindow : Window
         // One per window: each window asks its own questions.
         services.AddScoped<Dialogs>();
         services.AddScoped<FileOpener>();
+        services.AddScoped<ComposeState>();
         var provider = services.BuildServiceProvider();
         ((WpfDesktop)provider.GetRequiredService<IDesktop>()).Services = provider;
         provider.GetRequiredService<MS3DPRINT.Manager.Desktop.Agenda.GoogleAgenda>().StartAutoSync(() => new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve());

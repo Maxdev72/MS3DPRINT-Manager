@@ -1,0 +1,89 @@
+@using MS3DPRINT.Manager.Core.Files
+@using MS3DPRINT.Manager.Desktop
+@inject IDesktop Desktop
+@inject FileOpener Opener
+@implements IDisposable
+
+@* The files joined to a message being written, each as a picture (image, 3D model) or its icon, with its size: a click
+   shows it, the cross takes it off; « Joindre un fichier » adds more. *@
+<div class="discussions-files">
+    @foreach (var file in Files.ToArray())
+    {
+        var name = Path.GetFileName(file);
+        <span class="attach-tile @(Drawn(file) ? "" : "thumb-none")" title="@file">
+            <button type="button" class="attach-open" aria-label="@("Voir " + name)" @onclick="() => Opener.Open(file)">
+                @if (Drawn(file)) { <img class="attach-thumb" loading="lazy" alt="" src="@($"{Thumbnails}?p={Uri.EscapeDataString(file)}")" onerror="this.closest('.attach-tile').classList.add('thumb-none')" /> }
+                <span class="attach-icon thumb-fallback"><Icon Name="@(ThreeDFileSupport.IsPreviewable(file) ? "cube" : "file")" Size="22" /></span>
+                <span class="attach-name">@name</span>
+                <span class="attach-size faint">@Size(SizeOf(file))</span>
+            </button>
+            <button type="button" class="attach-remove ibtn small" title="Retirer" aria-label="@("Retirer " + name)" @onclick="() => Remove(file)"><Icon Name="close" Size="12" /></button>
+        </span>
+    }
+    <button type="button" class="btn small" disabled="@Disabled" @onclick="Attach"><Icon Name="plus" Size="14" />Joindre un fichier</button>
+    @if (Files.Count > 1 || Total > Heavy)
+    {
+        <span class="attach-total @(Total > Heavy ? "warn" : "faint")" role="status">
+            @if (Total > Heavy) { <Icon Name="alert" Size="13" /> }
+            @Files.Count fichier@(Files.Count > 1 ? "s" : "") · @Size(Total)@(Total > Heavy ? " : trop lourd pour beaucoup de boîtes, le message risque d’être refusé" : "")
+        </span>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<string> Files { get; set; } = [];
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    // shortcut: 20 Mo is the common limit of mail servers (IONOS and Gmail accept a little more); read it from the server if a message is refused below it.
+    public const long Heavy = 20L * 1024 * 1024;
+    private const long LargestPicture = 15L * 1024 * 1024;
+    private string? thumbnails;
+
+    private long Total => Files.Sum(SizeOf);
+
+    private static long SizeOf(string file)
+    {
+        try { return new FileInfo(file).Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return 0; }
+    }
+
+    public static string Size(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} o",
+        < 1024 * 1024 => $"{bytes / 1024.0:0} Ko",
+        _ => $"{bytes / (1024.0 * 1024):0.#} Mo"
+    };
+
+    private static bool Drawn(string file) => PreviewFileSupport.GetKind(file) == PreviewFileKind.Image || ThreeDFileSupport.IsPreviewable(file);
+
+    /// <summary>The pictures of this list: only a file joined here is read (an image as it is, a 3D model drawn).</summary>
+    private string Thumbnails => thumbnails ??= WebResources.Add(async query =>
+    {
+        var path = System.Web.HttpUtility.ParseQueryString(query)["p"] ?? "";
+        if (!Files.Contains(path) || !File.Exists(path)) return null;
+        if (ThreeDFileSupport.IsPreviewable(path))
+            return await MS3DPRINT.Manager.Desktop.Viewer.ModelThumbnailFiles.GetAsync(path, MS3DPRINT.Manager.Desktop.Viewer.ModelThumbnailFiles.Size) is { } png ? new WebResource(png, "image/png") : null;
+        if (SizeOf(path) > LargestPicture) return null;
+        var type = Path.GetExtension(path).ToLowerInvariant() switch { ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".tif" or ".tiff" => "image/tiff", _ => "image/jpeg" };
+        return new WebResource(await File.ReadAllBytesAsync(path), type);
+    });
+
+    private async Task Attach()
+    {
+        foreach (var file in await Desktop.PickFiles("Joindre des fichiers"))
+            if (!Files.Contains(file)) Files.Add(file);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task Remove(string file)
+    {
+        Files.Remove(file);
+        await OnChanged.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        if (thumbnails is not null) WebResources.Remove(thumbnails);
+    }
+}

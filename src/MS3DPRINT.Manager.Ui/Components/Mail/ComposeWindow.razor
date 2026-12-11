@@ -1,0 +1,202 @@
+@using Microsoft.Extensions.DependencyInjection
+@using MS3DPRINT.Manager.Services
+@using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Ui.Pages
+@inject ComposeState State
+@inject IServiceProvider Services
+@inject Notifications Notifications
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+@* The new message, over every page (ComposeState): going to another page and back loses nothing, and it is kept in
+   Brouillons on the server 30 s after the last change. *@
+@if (State.Open && mail is { Accounts.Count: > 0 })
+{
+    @* A window of its own, like Thunderbird's: moved by its title bar, resized from its corner, folded down or enlarged; the page stays usable behind it. *@
+    <section class="compose-window @(State.Size)" role="dialog" aria-modal="false" aria-labelledby="compose-title" @onkeydown="Key">
+        <header class="compose-bar" data-drag-handle @ondblclick='() => Size(State.Size == "max" ? "" : "max")'>
+            <Icon Name="edit" Size="15" />
+            <strong id="compose-title">@(State.Subject.Trim().Length > 0 ? State.Subject : "Nouveau message")</strong>
+            <button type="button" class="ibtn small" title="@(State.Size == "min" ? "Rouvrir" : "Réduire")" aria-label="@(State.Size == "min" ? "Rouvrir la fenêtre" : "Réduire la fenêtre")" @onclick='() => Size(State.Size == "min" ? "" : "min")'><Icon Name="@(State.Size == "min" ? "chevron-up" : "minus")" Size="15" /></button>
+            <button type="button" class="ibtn small" title="@(State.Size == "max" ? "Taille normale" : "Agrandir")" aria-label="@(State.Size == "max" ? "Remettre à la taille normale" : "Agrandir la fenêtre")" @onclick='() => Size(State.Size == "max" ? "" : "max")'><Icon Name="@(State.Size == "max" ? "shrink" : "expand")" Size="15" /></button>
+            <button type="button" class="ibtn small" title="Fermer" aria-label="Fermer la fenêtre" @onclick="State.Close"><Icon Name="close" Size="15" /></button>
+        </header>
+        @if (State.Size != "min")
+        {
+            <fieldset class="compose-body" disabled="@busy">
+                <legend class="sr-only">Nouveau message</legend>
+                <div class="compose-fields">
+                    @if (mail.Accounts.Count > 1)
+                    {
+                        <label class="compose-row"><span>De</span><select @bind="State.From" @bind:after="Touched">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label>
+                    }
+                    <label class="compose-row"><span>À</span><input id="new-to" type="email" list="compose-addresses" @bind="State.To" @bind:event="oninput" @bind:after="Touched" /></label>
+                    <label class="compose-row"><span>Cc</span><input list="compose-addresses" @bind="State.Cc" @bind:event="oninput" @bind:after="Touched" placeholder="facultatif, adresses séparées par des virgules" /></label>
+                    <label class="compose-row"><span>Objet</span><input @bind="State.Subject" @bind:event="oninput" @bind:after="Touched" maxlength="250" /></label>
+                </div>
+                <datalist id="compose-addresses">@foreach (var c in mail.Conversations().DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
+                <RichEditor @ref="editor" @bind-Value="State.Body" @bind-Value:after="Touched" Label="Message" Rows="10" />
+                <div class="mail-compose-foot">
+                    <TemplateMenu Anchor="tpl-new" Templates="writing.Templates" Signed="@(writing.Signature.Trim().Length > 0)" OnPick="Insert" OnManage="ManageTemplates" />
+                    <AttachmentList Files="State.Files" Disabled="busy" OnChanged="Touched" />
+                </div>
+            </fieldset>
+            <footer class="compose-foot">
+                <button type="button" class="btn primary" disabled="@(busy || !CanSend)" @onclick="Send"><Icon Name="send" Size="15" />Envoyer</button>
+                <button type="button" class="btn" disabled="@(busy || !State.HasText && State.Subject.Trim().Length == 0)" @onclick="SaveDraft">Enregistrer le brouillon</button>
+                <span class="faint compose-hint">@(State.SavedAt is { } at ? $"Brouillon enregistré à {at.ToLocalTime():HH:mm}" : "Ctrl + Entrée pour envoyer")</span>
+            </footer>
+        }
+    </section>
+}
+
+@code {
+    private MailCenter? mail;
+    private QuoteInbox? inbox;
+    private MailCenter.Writing writing = MailCenter.DefaultWriting;
+    private RichEditor? editor;
+    private bool busy;
+    private CancellationTokenSource? pending;
+    // The automatic save in progress: sending waits for it, so the draft it leaves is the one removed.
+    private Task autosaving = Task.CompletedTask;
+    internal static readonly TimeSpan AutosaveDelay = TimeSpan.FromSeconds(30);
+
+    private bool CanSend => State.To.Trim().Length > 0 && State.Subject.Trim().Length > 0 && State.HasText;
+
+    protected override void OnInitialized()
+    {
+        mail = Services.GetService<MailCenter>();
+        inbox = Services.GetService<QuoteInbox>();
+        if (mail is not null) writing = mail.ReadWriting();
+        State.Changed += OnChanged;
+    }
+
+    private void OnChanged() => InvokeAsync(() =>
+    {
+        // Each opening takes the models and signature as Discussions › Modèles left them.
+        if (State.Focus && mail is not null) writing = mail.ReadWriting();
+        StateHasChanged();
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!State.Focus || !State.Open || State.Size == "min") return;
+        State.Focus = false;
+        await JS.InvokeVoidAsync("ms3d.focus", State.To.Length == 0 ? "#new-to" : ".compose-window:not(.reply-compose) [contenteditable]");
+    }
+
+    private void Size(string size) => (State.Size, State.Focus) = (size, size != "min");
+
+    private async Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && e.CtrlKey && !busy && CanSend) await Send();
+        else if (e.Key == "Escape" && State.Size != "min") Size("min");
+    }
+
+    /// <summary>A change: the message goes to Brouillons once nothing has been typed for a while.</summary>
+    private void Touched()
+    {
+        pending?.Cancel();
+        if (!State.HasText) return;
+        var cancel = pending = new CancellationTokenSource();
+        _ = Task.Delay(AutosaveDelay, cancel.Token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled) _ = InvokeAsync(() => autosaving = Autosave(cancel.Token));
+        }, TaskScheduler.Default);
+    }
+
+    private async Task Autosave(CancellationToken token)
+    {
+        if (busy || mail is null || !State.HasText || token.IsCancellationRequested) return;
+        try
+        {
+            // An address still being typed is left out of the draft rather than refused.
+            var to = MimeKit.MailboxAddress.TryParse(State.To.Trim(), out _) ? State.To : "";
+            State.Draft = await mail.SaveDraftAsync(State.From, to, State.Subject, State.Body, State.Parent, State.Files.ToArray(), Addresses(State.Cc), State.Draft);
+            State.SavedAt = DateTimeOffset.Now;
+        }
+        // shortcut: a failed automatic save says nothing (offline, bad Cc); the next change or « Enregistrer le brouillon » tries again.
+        catch (Exception ex) when (Discussions.MailFailure(ex)) { }
+        StateHasChanged();
+    }
+
+    private async Task Send()
+    {
+        pending?.Cancel();
+        await autosaving;
+        await Run(async () =>
+        {
+            await mail!.SendAsync(State.From, State.To, State.Subject, State.Body, State.Parent, State.Files.ToArray(), Addresses(State.Cc), html: true, draft: State.Draft);
+            State.Clear();
+        }, "Message envoyé.");
+    }
+
+    /// <summary>The message being written kept in Brouillons on the server (found again here, in Thunderbird or the webmail).</summary>
+    private async Task SaveDraft()
+    {
+        pending?.Cancel();
+        await autosaving;
+        await Run(async () =>
+        {
+            State.Draft = await mail!.SaveDraftAsync(State.From, State.To, State.Subject, State.Body, State.Parent, State.Files.ToArray(), Addresses(State.Cc), State.Draft);
+            State.SavedAt = DateTimeOffset.Now;
+        }, "Brouillon enregistré dans la boîte.");
+    }
+
+    /// <summary>The model where the caret is; its subject fills an empty Objet.</summary>
+    private async Task Insert(MailCenter.Template model)
+    {
+        var to = State.To.Trim();
+        var who = mail!.Conversations().FirstOrDefault(x => x.Address.Equals(to, StringComparison.OrdinalIgnoreCase));
+        var (clients, projects) = await Task.Run(Workshop);
+        var values = MailLinks.Values(who?.Address ?? to, who?.Name ?? "", clients, projects, inbox, writing);
+        if (!values.ContainsKey("lien_avis") && model.Text.Contains("{lien_avis}"))
+            Notifications.Notify("Le lien de votre page d’avis n’est pas encore réglé.", detail: "Ajoutez-le dans Paramètres › Connexions › Boîtes mail, puis remplacez « {lien_avis} » dans le message.");
+        var html = Discussions.Fill(model.Text, values);
+        if (State.Subject.Trim().Length == 0 && model.Subject.Length > 0) State.Subject = Discussions.Fill(model.Subject, values, html: false);
+        if (editor is not null) await editor.Insert(html);
+        else State.Body = State.HasText ? State.Body + "<br><br>" + html : html;
+        Touched();
+    }
+
+    private static (IReadOnlyList<ClientSummary>, IReadOnlyList<ProjectSummary>) Workshop()
+    {
+        try
+        {
+            var root = new WorkspaceLocation().Resolve();
+            return (new WorkspaceClientReader().Load(root), new WorkspaceProjectReader().Load(root));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return ([], []); }
+    }
+
+    private void ManageTemplates()
+    {
+        State.Minimize();
+        Nav.NavigateTo("discussions?modeles=1");
+    }
+
+    private static string[] Addresses(string list) => list.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private async Task Run(Func<Task> action, string done)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            await action();
+            Notifications.Notify(done);
+        }
+        catch (Exception ex) when (Discussions.MailFailure(ex)) { Notifications.Notify("La messagerie n’a pas pu terminer.", error: true, detail: Discussions.Explain(ex)); }
+        finally { busy = false; StateHasChanged(); }
+    }
+
+    public void Dispose()
+    {
+        pending?.Cancel();
+        State.Changed -= OnChanged;
+    }
+}

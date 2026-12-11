@@ -957,6 +957,18 @@ a.cal-row-title:hover { text-decoration: underline; }
 .discussions-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .discussions-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .discussions-files .badge { gap: 4px; }
+.attach-tile { position: relative; display: inline-flex; }
+.attach-open { display: grid; grid-template-columns: 44px auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; max-width: 220px; padding: 4px 26px 4px 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: inherit; text-align: left; cursor: pointer; transition: background var(--t-fast, .12s); }
+.attach-open:hover { background: var(--hover); }
+.attach-thumb, .attach-icon { grid-row: 1 / 3; width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--panel); }
+.attach-icon { align-items: center; justify-content: center; color: var(--muted); }
+.attach-tile:not(.thumb-none) .attach-icon { display: none; }
+.attach-tile.thumb-none .attach-icon { display: inline-flex; }
+.attach-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-size { font-size: 12px; }
+.attach-remove { position: absolute; top: 2px; right: 2px; }
+.attach-total { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.attach-total.warn { color: var(--warn); }
 @media (max-width: 1000px) { .discussions-layout { grid-template-columns: 1fr; } .page.discussions { height: auto; } .discussions-layout { grid-template-rows: auto; } .discussions-list { max-height: 40vh; } }
 .nav-count { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--panel); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
 .discussions-writing { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; }

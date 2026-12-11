@@ -1,0 +1,55 @@
+using MS3DPRINT.Manager.Services;
+
+namespace MS3DPRINT.Manager.Ui.Platform;
+
+/// <summary>
+/// The new message being written (ComposeWindow): kept by the window, not by a page, so going to Projets or Devis
+/// and back loses nothing. One per window (scoped).
+/// </summary>
+public sealed class ComposeState
+{
+    public bool Open { get; private set; }
+    /// <summary>"" normal, "min" folded down to its title bar, "max" over the whole page.</summary>
+    public string Size { get; set; } = "";
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+    public string Cc { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string Body { get; set; } = "";
+    public List<string> Files { get; } = [];
+    /// <summary>The draft on the server this message replaces when saved or sent.</summary>
+    public string? Draft { get; set; }
+    /// <summary>The message answered (a reply draft taken up).</summary>
+    public (string Id, string[] References)? Parent { get; set; }
+    /// <summary>When the message was last kept in Brouillons, for « Brouillon enregistré à… ».</summary>
+    public DateTimeOffset? SavedAt { get; set; }
+    /// <summary>Asks the window to put the caret in the message after its next render.</summary>
+    public bool Focus { get; set; }
+    public event Action? Changed;
+
+    public bool HasText => MailCenter.PlainText(Body).Trim().Length > 0;
+
+    /// <summary>A new message, emptied unless one is already begun.</summary>
+    public void Start(string from, string to = "")
+    {
+        if (!HasText) Fill(from, to, "", "", "", null, null);
+        else if (From.Length == 0) From = from;
+        Show();
+    }
+
+    /// <summary>Everything replaced (a forward, a draft taken up, a message prepared by another page).</summary>
+    public void Fill(string from, string to, string cc, string subject, string body, string? draft, (string Id, string[] References)? parent)
+    {
+        (From, To, Cc, Subject, Body, Draft, Parent, SavedAt) = (from, to, cc, subject, body, draft, parent, null);
+        Files.Clear();
+    }
+
+    public void Show() { (Open, Size, Focus) = (true, "", true); Notify(); }
+    public void Minimize() { if (Open) { Size = "min"; Notify(); } }
+    /// <summary>Closing keeps what is written (Écrire brings it back); an empty message is simply forgotten.</summary>
+    public void Close() { Open = false; Notify(); }
+    /// <summary>After sending: nothing left.</summary>
+    public void Clear() { Fill(From, "", "", "", "", null, null); Open = false; Notify(); }
+
+    public void Notify() => Changed?.Invoke();
+}

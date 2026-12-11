@@ -5,6 +5,7 @@
 @using MS3DPRINT.Manager.Core.Storage
 @using MS3DPRINT.Manager.Desktop.Dashboard
 @using MS3DPRINT.Manager.Desktop.Files
+@using MS3DPRINT.Manager.Ui.Components.Mail
 @inject IServiceProvider Services
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
@@ -12,11 +13,11 @@
 @inject FileOpener Opener
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject ComposeState Compose
 @implements IDisposable
 
 @* The IONOS and Gmail boxes like a mail program (MailCenter): folders of each box, messages grouped by subject, the message read beside.
    Boxes are set in Paramètres › Connexions. *@
-<NavigationLock OnBeforeInternalNavigation="BeforeNavigate" ConfirmExternalNavigation="@HasDraft" />
 <div class="page discussions" aria-busy="@busy.ToString().ToLowerInvariant()">
     @if (mail is null || mail.Accounts.Count == 0)
     {
@@ -159,45 +160,7 @@
     }
 </div>
 
-@if (composing)
-{
-    @* A window of its own, like Thunderbird's: moved by its title bar, resized from its corner, folded down or enlarged; the page stays usable behind it. *@
-    <section class="compose-window @(composeSize)" role="dialog" aria-modal="false" aria-labelledby="compose-title" @onkeydown="ComposeKey">
-        <header class="compose-bar" data-drag-handle @ondblclick='() => SizeCompose(composeSize == "max" ? "" : "max")'>
-            <Icon Name="edit" Size="15" />
-            <strong id="compose-title">@(newSubject.Trim().Length > 0 ? newSubject : "Nouveau message")</strong>
-            <button type="button" class="ibtn small" title="@(composeSize == "min" ? "Rouvrir" : "Réduire")" aria-label="@(composeSize == "min" ? "Rouvrir la fenêtre" : "Réduire la fenêtre")" @onclick='() => SizeCompose(composeSize == "min" ? "" : "min")'><Icon Name="@(composeSize == "min" ? "chevron-up" : "minus")" Size="15" /></button>
-            <button type="button" class="ibtn small" title="@(composeSize == "max" ? "Taille normale" : "Agrandir")" aria-label="@(composeSize == "max" ? "Remettre à la taille normale" : "Agrandir la fenêtre")" @onclick='() => SizeCompose(composeSize == "max" ? "" : "max")'><Icon Name="@(composeSize == "max" ? "shrink" : "expand")" Size="15" /></button>
-            <button type="button" class="ibtn small" title="Fermer" aria-label="Fermer la fenêtre" @onclick="CloseCompose"><Icon Name="close" Size="15" /></button>
-        </header>
-        @if (composeSize != "min")
-        {
-            <fieldset class="compose-body" disabled="@busy">
-                <legend class="sr-only">Nouveau message</legend>
-                <div class="compose-fields">
-                    @if (mail is not null && mail.Accounts.Count > 1)
-                    {
-                        <label class="compose-row"><span>De</span><select @bind="from">@foreach (var a in mail.Accounts) { <option value="@a.Id">@a.Address</option> }</select></label>
-                    }
-                    <label class="compose-row"><span>À</span><input id="new-to" type="email" list="discussions-addresses" @bind="newTo" @bind:event="oninput" /></label>
-                    <label class="compose-row"><span>Cc</span><input list="discussions-addresses" @bind="newCc" @bind:event="oninput" placeholder="facultatif, adresses séparées par des virgules" /></label>
-                    <label class="compose-row"><span>Objet</span><input @bind="newSubject" @bind:event="oninput" maxlength="250" /></label>
-                </div>
-                <datalist id="discussions-addresses">@foreach (var c in (mail?.Conversations() ?? []).DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
-                <RichEditor @ref="composeEditor" @bind-Value="newBody" Label="Message" Rows="10" />
-                <div class="mail-compose-foot">
-                @Writing(null)
-                @Attachments(newFiles)
-                </div>
-            </fieldset>
-            <footer class="compose-foot">
-                <button type="button" class="btn primary" disabled="@(busy || newTo.Length == 0 || newSubject.Trim().Length == 0 || Blank(newBody))" @onclick="() => Send(null)"><Icon Name="send" Size="15" />Envoyer</button>
-                <button type="button" class="btn" disabled="@(busy || Blank(newBody) && newSubject.Trim().Length == 0)" @onclick="() => SaveDraft(null)">Enregistrer le brouillon</button>
-                <span class="faint compose-hint">Ctrl + Entrée pour envoyer</span>
-            </footer>
-        }
-    </section>
-}
+<datalist id="discussions-addresses">@foreach (var c in (mail?.Conversations() ?? []).DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
 
 @if (replying && Current() is { } rc && folder is not ("drafts" or "junk" or "trash"))
 {
@@ -225,8 +188,8 @@
                 </div>
                 <RichEditor @ref="replyEditor" @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="10" />
                 <div class="mail-compose-foot">
-                @Writing(rc)
-                @Attachments(files)
+                <TemplateMenu Anchor="tpl-reply" Templates="templates" Signed="@(writing.Signature.Trim().Length > 0)" OnPick="model => InsertTemplate(model, rc)" OnManage="ManageTemplates" />
+                <AttachmentList Files="files" Disabled="busy" />
                 </div>
             </fieldset>
             <footer class="compose-foot">
@@ -242,13 +205,12 @@
     private MailCenter? mail;
     private QuoteInbox? inbox;
     private IReadOnlyList<ClientSummary> clients = [];
-    private string search = "", selected = "", from = "", newTo = "", subject = "", body = "", newSubject = "", newBody = "", replyCc = "", newCc = "";
+    private string search = "", selected = "", from = "", subject = "", body = "", replyCc = "";
     private bool showCc;
     // inbox, or one of the other folders of the boxes (drafts, junk, archive, dir:…).
     private string folder = "inbox", account = "";
-    // The drafts on the server the two messages being written come from, and the message the new one answers (a reply draft taken up).
-    private string? replyDraft, newDraft;
-    private (string Id, string[] References)? newParent;
+    // The draft on the server the reply being written comes from.
+    private string? replyDraft;
     private readonly HashSet<string> imagesShown = [], quotesShown = [], openMessages = [];
     private IReadOnlyList<MS3DPRINT.Manager.Core.Projects.ProjectSummary> projects = [];
     private bool focusRow;
@@ -256,16 +218,16 @@
     private ElementReference threadMenu, moveMenu;
     // The conversations ticked in the list, for actions on several at once.
     private readonly HashSet<string> picked = [];
-    private bool busy, composing, showLast, focusCompose;
-    // The new-message window: "" normal, "min" folded down to its title bar, "max" over the whole page.
-    private string composeSize = "", replySize = "";
+    private bool busy, showLast;
+    // The reply window: "" normal, "min" folded down to its title bar, "max" over the whole page.
+    private string replySize = "";
     // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
     private string view = "main";
     private static readonly (string Key, string Label)[] Views = [("main", "Principales"), ("unread", "Non lues"), ("other", "Autres")];
     private int limit = 100;
     private MailCenter.Writing writing = MailCenter.DefaultWriting;
-    // The reply under the thread and the new message in the drawer are two separate drafts.
-    private readonly List<string> files = [], newFiles = [];
+    // The reply under the thread; the new message lives in ComposeState, over every page.
+    private readonly List<string> files = [];
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
     // The reply under the thread survives a change of conversation, of folder or of page (for the session): nothing written is lost.
     private sealed record Reply(string Body, string Subject, string Cc, bool ShowCc, string[] Files, string? Draft);
@@ -274,7 +236,6 @@
     private readonly HashSet<string> hidden = [];
     private CancellationTokenSource? reading;
     private bool syncing;
-    private bool HasDraft => !Blank(newBody);
     private static string FolderLabel(string label, int unread) => unread > 0 ? $"{label} ({unread})" : label;
     private static bool Blank(string html) => MailCenter.PlainText(html).Trim().Length == 0;
     private static string Html(string text) => System.Net.WebUtility.HtmlEncode(text).Replace("\n", "<br>");
@@ -293,12 +254,12 @@
         // Paramètres › « Gérer les modèles » opens the models.
         var query = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
         if (query["modeles"] == "1") folder = "templates";
+        Nav.LocationChanged += Navigated;
         // From a request: write to its client, or open (and answer) one of its mails.
         if (query["ecrire"] is { } to && mail.Accounts.Count > 0)
         {
-            (newTo, newSubject, newBody, newCc, newDraft, newParent) = (to, query["objet"] ?? "", MailCenter.TextToHtml(query["texte"] ?? ""), "", null, null);
-            from = mail.ProAccount?.Id ?? from;
-            (composing, composeSize, focusCompose) = (true, "", true);
+            Compose.Fill(mail.ProAccount?.Id ?? from, to, "", query["objet"] ?? "", MailCenter.TextToHtml(query["texte"] ?? ""), null, null);
+            Compose.Show();
         }
         else if (query["message"] is { } wanted && mail.Find(wanted) is var (place, found))
         {
@@ -326,7 +287,6 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (Current() is not null) await JS.InvokeVoidAsync("ms3d.fitFrames");
-        if (focusCompose && composing) { focusCompose = false; await JS.InvokeVoidAsync("ms3d.focus", newTo.Length == 0 ? "#new-to" : ".compose-window [contenteditable]"); }
         if (focusReply) { focusReply = false; await JS.InvokeVoidAsync("ms3d.focus", ".reply-compose [contenteditable]"); }
         if (focusTemplate) { focusTemplate = false; await JS.InvokeVoidAsync("ms3d.select", "#tpl-name"); }
         if (focusRow) { focusRow = false; await JS.InvokeVoidAsync("ms3d.focus", ".mail-row.on .mail-row-main"); }
@@ -339,6 +299,13 @@
         Stash();
         reading?.Cancel();
         if (mail is not null) mail.Changed -= Changed;
+        Nav.LocationChanged -= Navigated;
+    }
+
+    // « Gérer les modèles » from the new-message window while this page is already open.
+    private void Navigated(object? sender, LocationChangedEventArgs e)
+    {
+        if (System.Web.HttpUtility.ParseQueryString(new Uri(e.Location).Query)["modeles"] == "1") _ = InvokeAsync(() => { ChangeFolder("", "templates"); StateHasChanged(); });
     }
 
     /// <summary>The reply being written kept for its conversation (an empty one forgotten).</summary>
@@ -380,10 +347,8 @@
 
     private bool IsMain(MailCenter.Conversation c) => !c.Automated || RequestOf(c.Address) is not null || ClientOf(c.Address) is not null;
 
-    private QuoteInbox.LocalQuote? RequestOf(string address) => inbox?.Current.Items.Values
-        .Where(x => x.Data.Email.Equals(address, StringComparison.OrdinalIgnoreCase)).MaxBy(x => x.Data.CreatedAt);
-    private ClientSummary? ClientOf(string address) => clients.FirstOrDefault(c =>
-        c.Profile?.PrimaryContact?.Email is { } email && email.Trim().Equals(address, StringComparison.OrdinalIgnoreCase));
+    private QuoteInbox.LocalQuote? RequestOf(string address) => MailLinks.RequestOf(inbox, address);
+    private ClientSummary? ClientOf(string address) => MailLinks.ClientOf(clients, address);
 
     private void ChangeFolder(string accountId, string id)
     {
@@ -457,8 +422,7 @@
 
     private static string Sender(MailCenter.Message m) => m.FromName.Length > 0 ? m.FromName : m.FromAddress;
 
-    private IReadOnlyList<MS3DPRINT.Manager.Core.Projects.ProjectSummary> ProjectsOf(ClientSummary client) =>
-        [.. projects.Where(p => p.ClientPath.Equals(client.ClientPath, StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.FolderName, StringComparer.OrdinalIgnoreCase)];
+    private IReadOnlyList<MS3DPRINT.Manager.Core.Projects.ProjectSummary> ProjectsOf(ClientSummary client) => MailLinks.ProjectsOf(projects, client);
 
     /// <summary>The attachments of a message copied into a project, each in the folder of its family with the project's reference (as an import).</summary>
     private Task SaveToProject(MailCenter.Message m, string? projectPath) => Run(async () =>
@@ -531,7 +495,7 @@
         if (everyone is not null) ReplyAll(everyone);
         (replying, focusReply, replySize) = (true, true, "");
         // One window in front at a time: the new message folds down beside.
-        if (composing) composeSize = "min";
+        Compose.Minimize();
     }
 
     /// <summary>The reply cleared, and « Rétablir » for a while in case it was a slip.</summary>
@@ -737,42 +701,15 @@
         }
     };
 
-    /// <summary>The models menu (searched, each with the start of its text) and the reminder that the signature goes with the message.</summary>
-    private RenderFragment Writing(MailCenter.Conversation? c) => __builder =>
-    {
-        var anchor = c is null ? "tpl-new" : "tpl-reply";
-        <div class="discussions-writing">
-            <button type="button" id="@anchor" class="btn small" aria-haspopup="menu" @onclick="() => OpenTemplateMenu(c is null)"><Icon Name="copy" Size="14" />Modèles</button>
-            <div class="pop tpl-menu" popover="auto" @ref="TemplateMenu(c is null)">
-                <label class="search-box"><Icon Name="search" Size="14" /><input type="search" autofocus placeholder="Chercher un modèle" aria-label="Chercher un modèle" @bind="tplSearch" @bind:event="oninput" /></label>
-                <div class="pop-list" role="menu" aria-label="Modèles">
-                    @foreach (var (model, _) in ShownTemplates(tplSearch))
-                    {
-                        <button type="button" class="pop-item tpl-item" role="menuitem" title="@Short(MailCenter.PlainText(model.Text), 400)" @onclick="() => InsertTemplate(model, c)">
-                            <strong>@model.Name</strong>
-                            <span class="faint">@Short(MailCenter.PlainText(model.Text), 90)</span>
-                        </button>
-                    }
-                    @if (templates.Count == 0) { <p class="faint tpl-none">Aucun modèle pour l’instant.</p> }
-                </div>
-                <button type="button" class="lnk-btn tpl-manage" @onclick="ManageTemplates"><Icon Name="edit" Size="13" />Gérer les modèles…</button>
-            </div>
-            <span class="faint">@(writing.Signature.Trim().Length > 0 ? "Signature ajoutée à l’envoi" : "Sans signature")
-                · <a class="lnk-btn" href="parametres?section=connexions">régler</a></span>
-        </div>
-    };
 
     // The models, edited in Discussions › Modèles and saved at once with the signature (MailCenter.SaveWriting).
     private List<MailCenter.Template> templates = [];
     private int tpl = -1;
-    private string tName = "", tSubject = "", tText = "", tplSearch = "";
-    private ElementReference tplMenuReply, tplMenuNew;
-    private RichEditor? replyEditor, composeEditor, templateEditor;
+    private string tName = "", tSubject = "", tText = "";
+    private RichEditor? replyEditor, templateEditor;
     private bool focusTemplate;
     private static readonly (string Key, string Label)[] Variables =
         [("prenom", "Prénom"), ("client", "Client"), ("reference", "Référence"), ("date", "Date du jour"), ("lien_avis", "Lien d’avis")];
-
-    private ref ElementReference TemplateMenu(bool forNew) => ref forNew ? ref tplMenuNew : ref tplMenuReply;
 
     private List<(MailCenter.Template Model, int Index)> ShownTemplates(string? query = null)
     {
@@ -787,57 +724,27 @@
         return line.Length > max ? line[..max] + "…" : line;
     }
 
-    private async Task OpenTemplateMenu(bool forNew)
+    private void ManageTemplates()
     {
-        tplSearch = "";
-        await JS.InvokeVoidAsync("ms3d.popover", TemplateMenu(forNew), forNew ? "tpl-new" : "tpl-reply");
-    }
-
-    private async Task ManageTemplates()
-    {
-        await JS.InvokeVoidAsync("ms3d.hidePopover", tplMenuReply);
-        await JS.InvokeVoidAsync("ms3d.hidePopover", tplMenuNew);
-        if (composing) composeSize = "min";
+        Compose.Minimize();
         ChangeFolder("", "templates");
     }
 
-    /// <summary>What the variables become for a correspondent (an address): first name, client, reference of its request or last project, today, review page.</summary>
-    private Dictionary<string, string> Values(string address, string name)
-    {
-        var client = ClientOf(address);
-        var firstName = client?.Profile?.PrimaryContact?.FirstName?.Trim() is { Length: > 0 } contact ? contact
-            : client is not null || name.Length == 0 || name.Equals(address, StringComparison.OrdinalIgnoreCase) ? "" : name.Split(' ')[0];
-        var reference = RequestOf(address)?.Data.Ref ?? (client is null ? null : ProjectsOf(client).FirstOrDefault()?.Reference) ?? "";
-        var values = new Dictionary<string, string>
-        {
-            ["prenom"] = firstName,
-            ["client"] = client?.DisplayName ?? (name.Equals(address, StringComparison.OrdinalIgnoreCase) ? "" : name),
-            ["reference"] = reference,
-            ["date"] = DateTime.Today.ToString("d MMMM yyyy", French)
-        };
-        // Without a page set, {lien_avis} stays visible so the message is not sent with a hole.
-        if (writing.ReviewLink.Contains("http")) values["lien_avis"] = writing.ReviewLink.Trim();
-        return values;
-    }
+    private Dictionary<string, string> Values(string address, string name) => MailLinks.Values(address, name, clients, projects, inbox, writing);
 
     private static readonly Dictionary<string, string> Sample = new()
     {
         ["prenom"] = "Marie", ["client"] = "Garage Dupont", ["reference"] = "D-2026-042", ["date"] = DateTime.Today.ToString("d MMMM yyyy", new System.Globalization.CultureInfo("fr-FR"))
     };
 
-    /// <summary>The model where the caret is; in a new message its subject fills an empty Objet.</summary>
-    private async Task InsertTemplate(MailCenter.Template model, MailCenter.Conversation? c)
+    /// <summary>The model where the caret is, in the reply (the new message has its own, ComposeWindow).</summary>
+    private async Task InsertTemplate(MailCenter.Template model, MailCenter.Conversation c)
     {
-        await JS.InvokeVoidAsync("ms3d.hidePopover", c is null ? tplMenuNew : tplMenuReply);
-        var who = c ?? Conversations().FirstOrDefault(x => x.Address.Equals(newTo.Trim(), StringComparison.OrdinalIgnoreCase));
-        var values = Values(who?.Address ?? newTo.Trim(), who?.Name ?? "");
+        var values = Values(c.Address, c.Name);
         if (!values.ContainsKey("lien_avis") && model.Text.Contains("{lien_avis}"))
             Notifications.Notify("Le lien de votre page d’avis n’est pas encore réglé.", detail: "Ajoutez-le dans Paramètres › Connexions › Boîtes mail, puis remplacez « {lien_avis} » dans le message.");
         var html = Fill(model.Text, values);
-        if (c is null && newSubject.Trim().Length == 0 && model.Subject.Length > 0) newSubject = Fill(model.Subject, values, html: false);
-        var editor = c is null ? composeEditor : replyEditor;
-        if (editor is not null) await editor.Insert(html);
-        else if (c is null) newBody = Blank(newBody) ? html : newBody + "<br><br>" + html;
+        if (replyEditor is not null) await replyEditor.Insert(html);
         else body = Blank(body) ? html : body + "<br><br>" + html;
     }
 
@@ -959,53 +866,19 @@
     };
 
 
-    private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
-    {
-        if (HasDraft && !await Dialogs.Ask(new("Quitter Discussions ?", "Le message en cours de rédaction n’est pas envoyé et sera perdu.", "Quitter sans envoyer", Destructive: true)))
-            context.PreventNavigation();
-    }
-
-    private RenderFragment Attachments(List<string> list) => __builder =>
-    {
-        <div class="discussions-files">
-            @foreach (var file in list.ToArray())
-            {
-                <span class="badge">@Path.GetFileName(file) <button type="button" class="lnk-btn" aria-label="Retirer @Path.GetFileName(file)" @onclick="() => list.Remove(file)"><Icon Name="close" Size="12" /></button></span>
-            }
-            <button type="button" class="btn small" disabled="@busy" @onclick="() => Attach(list)"><Icon Name="plus" Size="14" />Joindre un fichier</button>
-        </div>
-    };
-
-    private async Task Attach(List<string> list)
-    {
-        foreach (var file in await Desktop.PickFiles("Joindre des fichiers"))
-            if (!list.Contains(file)) list.Add(file);
-    }
-
     private void StartNew()
     {
-        if (Blank(newBody)) { newSubject = newCc = ""; newFiles.Clear(); newTo = Current()?.Address ?? ""; newDraft = null; newParent = null; }
         from = mail!.Accounts.FirstOrDefault(a => a.Id == from)?.Id ?? mail.Accounts[0].Id;
-        (composing, composeSize, focusCompose) = (true, "", true);
+        Compose.Start(from, Current()?.Address ?? "");
         if (replying) replySize = "min";
     }
 
-    private void SizeCompose(string size) => (composeSize, focusCompose) = (size, size != "min");
     private void SizeReply(string size) => (replySize, focusReply) = (size, size != "min");
 
     private async Task ReplyKey(KeyboardEventArgs e, MailCenter.Conversation c)
     {
         if (e.Key == "Enter" && e.CtrlKey && !busy && !Blank(body) && subject.Trim().Length > 0) await Send(c);
         else if (e.Key == "Escape" && replySize != "min") SizeReply("min");
-    }
-
-    /// <summary>Closing keeps what is written (Écrire brings it back); an empty message is simply forgotten.</summary>
-    private void CloseCompose() => composing = false;
-
-    private async Task ComposeKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter" && e.CtrlKey && !busy && newTo.Length > 0 && newSubject.Trim().Length > 0 && !Blank(newBody)) await Send(null);
-        else if (e.Key == "Escape" && composeSize != "min") SizeCompose("min");
     }
 
     private bool Own(string address) => mail!.Accounts.Any(a => a.Address.Equals(address, StringComparison.OrdinalIgnoreCase));
@@ -1024,18 +897,14 @@
     /// <summary>The message in the drawer, original text quoted and its attachments added (downloaded from the box).</summary>
     private async Task Forward(MailCenter.Message m, MailCenter.Conversation c)
     {
-        if (!Blank(newBody) && !await Dialogs.Ask(new("Remplacer le message en cours ?", "Le nouveau message commencé sera remplacé par le transfert.", "Remplacer", Destructive: true))) return;
+        if (Compose.HasText && !await Dialogs.Ask(new("Remplacer le message en cours ?", "Le nouveau message commencé sera remplacé par le transfert.", "Remplacer", Destructive: true))) return;
         var sender = m.Folder == "sent" ? mail!.Accounts.FirstOrDefault(a => a.Id == m.AccountId)?.Address ?? "" : $"{c.Name} <{m.FromAddress}>";
-        newTo = newCc = "";
-        newSubject = m.Subject.StartsWith("Tr:", StringComparison.OrdinalIgnoreCase) ? m.Subject : "Tr: " + m.Subject;
-        newBody = "<br><br>" + Html($"---------- Message transféré ----------\nDe : {sender}\nDate : {m.At.ToLocalTime().ToString("dddd d MMMM yyyy à HH:mm", French)}\nObjet : {m.Subject}\nÀ : {string.Join(", ", m.To)}")
+        var forwarded = m.Subject.StartsWith("Tr:", StringComparison.OrdinalIgnoreCase) ? m.Subject : "Tr: " + m.Subject;
+        var text = "<br><br>" + Html($"---------- Message transféré ----------\nDe : {sender}\nDate : {m.At.ToLocalTime().ToString("dddd d MMMM yyyy à HH:mm", French)}\nObjet : {m.Subject}\nÀ : {string.Join(", ", m.To)}")
             + "<blockquote>" + Html(m.Text) + "</blockquote>";
-        newFiles.Clear();
-        (newDraft, newParent) = (null, null);
-        from = MailCenter.IsReceived(m) ? m.AccountId : from;
-        composing = true;
-        if (m.Attachments.Length > 0)
-            await Run(async () => { for (var i = 0; i < m.Attachments.Length; i++) newFiles.Add(await mail!.SaveAttachmentAsync(m, i)); }, null);
+        Compose.Fill(MailCenter.IsReceived(m) ? m.AccountId : from, "", "", forwarded, text, null, null);
+        Compose.Show();
+        if (m.Attachments.Length > 0) await JoinAttachments(m);
     }
 
     /// <summary>The HTML of a message for a sandboxed frame: no script, no form, links open in the browser, distant images only when asked.</summary>
@@ -1083,45 +952,43 @@
 
     private static (string Id, string[] References)? Parent(MailCenter.Message? m) => m is null ? null : (m.MessageId, m.References);
 
-    private Task Send(MailCenter.Conversation? c) => Run(async () =>
+    private Task Send(MailCenter.Conversation c) => Run(async () =>
     {
-        var to = c?.Address ?? newTo;
-        var replyTo = c?.Messages.LastOrDefault(MailCenter.IsReceived);
-        if (c is not null) await mail!.SendAsync(from, to, subject, body, Parent(replyTo), files.ToArray(), Addresses(replyCc), html: true, draft: replyDraft);
-        else await mail!.SendAsync(from, to, newSubject, newBody, newParent, newFiles.ToArray(), Addresses(newCc), html: true, draft: newDraft);
-        if (c is null) { newBody = newSubject = newCc = ""; newFiles.Clear(); (newDraft, newParent) = (null, null); composing = false; }
-        else { Reset(); Replies.Remove(c.Id); }
-        showLast = c is not null;
+        await mail!.SendAsync(from, c.Address, subject, body, Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), html: true, draft: replyDraft);
+        Reset();
+        Replies.Remove(c.Id);
+        showLast = true;
     }, "Message envoyé.");
 
     /// <summary>The message being written kept in Brouillons on the server (found again here, in Thunderbird or the webmail).</summary>
-    private Task SaveDraft(MailCenter.Conversation? c) => Run(async () =>
-    {
-        if (c is not null) replyDraft = await mail!.SaveDraftAsync(from, c.Address, subject, body, Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), replyDraft);
-        else newDraft = await mail!.SaveDraftAsync(from, newTo, newSubject, newBody, newParent, newFiles.ToArray(), Addresses(newCc), newDraft);
-    }, "Brouillon enregistré dans la boîte.");
+    private Task SaveDraft(MailCenter.Conversation c) => Run(async () =>
+        replyDraft = await mail!.SaveDraftAsync(from, c.Address, subject, body, Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), replyDraft),
+        "Brouillon enregistré dans la boîte.");
 
     /// <summary>A draft (saved here or in another program) back in the new-message drawer, with its attachments.</summary>
     private async Task TakeUp(MailCenter.Message m)
     {
-        if (!Blank(newBody) && newDraft != m.MessageId
+        if (Compose.HasText && Compose.Draft != m.MessageId
             && !await Dialogs.Ask(new("Remplacer le message en cours ?", "Le nouveau message commencé sera remplacé par ce brouillon.", "Remplacer", Destructive: true))) return;
-        (newTo, newCc, newSubject) = (m.To.FirstOrDefault() ?? "", string.Join(", ", m.Cc ?? []), m.Subject);
-        newBody = m.Html ?? Html(m.Text);
-        (newDraft, from) = (m.MessageId, m.AccountId);
         // A reply draft keeps its thread: the last reference is the message answered.
-        newParent = m.References.Length > 0 ? (m.References[^1], m.References[..^1]) : null;
-        newFiles.Clear();
-        composing = true;
-        if (m.Attachments.Length > 0 && m.Uid != 0)
-            await Run(async () => { for (var i = 0; i < m.Attachments.Length; i++) newFiles.Add(await mail!.SaveAttachmentAsync(m, i)); }, null);
+        Compose.Fill(m.AccountId, m.To.FirstOrDefault() ?? "", string.Join(", ", m.Cc ?? []), m.Subject, m.Html ?? Html(m.Text), m.MessageId,
+            m.References.Length > 0 ? (m.References[^1], m.References[..^1]) : null);
+        Compose.Show();
+        if (m.Attachments.Length > 0 && m.Uid != 0) await JoinAttachments(m);
     }
+
+    /// <summary>The attachments of a message, downloaded from the box, joined to the new message.</summary>
+    private Task JoinAttachments(MailCenter.Message m) => Run(async () =>
+    {
+        for (var i = 0; i < m.Attachments.Length; i++) Compose.Files.Add(await mail!.SaveAttachmentAsync(m, i));
+        Compose.Notify();
+    }, null);
 
     private async Task DeleteDraft(MailCenter.Message m)
     {
         if (!await Dialogs.Ask(new("Supprimer ce brouillon ?", $"« {(m.Subject.Length > 0 ? m.Subject : "sans objet")} » est supprimé de la boîte.", "Supprimer", Destructive: true))) return;
         await Run(() => mail!.DeleteDraftAsync(m), "Brouillon supprimé.");
-        if (newDraft == m.MessageId) newDraft = null;
+        if (Compose.Draft == m.MessageId) Compose.Draft = null;
     }
 
     private async Task Move(MailCenter.Conversation c, string target)
@@ -1160,11 +1027,11 @@
         finally { syncing = false; StateHasChanged(); }
     }
 
-    private static bool MailFailure(Exception ex) => ex is ArgumentException or InvalidOperationException or IOException or OperationCanceledException
+    internal static bool MailFailure(Exception ex) => ex is ArgumentException or InvalidOperationException or IOException or OperationCanceledException
         or MailKit.ProtocolException or MailKit.CommandException or MailKit.Security.AuthenticationException or System.Net.Sockets.SocketException
         or MailKit.Security.SslHandshakeException;
 
-    private static string Explain(Exception ex) => ex switch
+    internal static string Explain(Exception ex) => ex switch
     {
         MailKit.Security.AuthenticationException => "Adresse ou mot de passe refusé. Vérifiez la boîte dans Paramètres › Connexions.",
         MailKit.Security.SslHandshakeException => "La connexion sécurisée au serveur de messagerie a échoué (réseau ou certificat). Réessayez plus tard.",

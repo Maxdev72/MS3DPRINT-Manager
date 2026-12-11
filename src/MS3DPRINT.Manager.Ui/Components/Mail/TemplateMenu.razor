@@ -1,0 +1,63 @@
+@using MS3DPRINT.Manager.Services
+@inject IJSRuntime JS
+
+@* The models menu (searched, each with the start of its text) and the reminder that the signature goes with the message. *@
+<div class="discussions-writing">
+    <button type="button" id="@Anchor" class="btn small" aria-haspopup="menu" @onclick="Open"><Icon Name="copy" Size="14" />Modèles</button>
+    <div class="pop tpl-menu" popover="auto" @ref="menu">
+        <label class="search-box"><Icon Name="search" Size="14" /><input type="search" autofocus placeholder="Chercher un modèle" aria-label="Chercher un modèle" @bind="search" @bind:event="oninput" /></label>
+        <div class="pop-list" role="menu" aria-label="Modèles">
+            @foreach (var model in Shown())
+            {
+                <button type="button" class="pop-item tpl-item" role="menuitem" title="@Short(MailCenter.PlainText(model.Text), 400)" @onclick="() => Pick(model)">
+                    <strong>@model.Name</strong>
+                    <span class="faint">@Short(MailCenter.PlainText(model.Text), 90)</span>
+                </button>
+            }
+            @if (Templates.Count == 0) { <p class="faint tpl-none">Aucun modèle pour l’instant.</p> }
+        </div>
+        <button type="button" class="lnk-btn tpl-manage" @onclick="Manage"><Icon Name="edit" Size="13" />Gérer les modèles…</button>
+    </div>
+    <span class="faint">@(Signed ? "Signature ajoutée à l’envoi" : "Sans signature")
+        · <a class="lnk-btn" href="parametres?section=connexions">régler</a></span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Anchor { get; set; } = "";
+    [Parameter] public IReadOnlyList<MailCenter.Template> Templates { get; set; } = [];
+    [Parameter] public bool Signed { get; set; }
+    [Parameter] public EventCallback<MailCenter.Template> OnPick { get; set; }
+    [Parameter] public EventCallback OnManage { get; set; }
+
+    private ElementReference menu;
+    private string search = "";
+    private static readonly System.Globalization.CultureInfo French = new("fr-FR");
+
+    private IEnumerable<MailCenter.Template> Shown() => Templates.Where(m => search.Trim().Length == 0
+        || French.CompareInfo.IndexOf(m.Name + " " + m.Subject + " " + MailCenter.PlainText(m.Text), search.Trim(),
+            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
+
+    private async Task Open()
+    {
+        search = "";
+        await JS.InvokeVoidAsync("ms3d.popover", menu, Anchor);
+    }
+
+    private async Task Pick(MailCenter.Template model)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", menu);
+        await OnPick.InvokeAsync(model);
+    }
+
+    private async Task Manage()
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", menu);
+        await OnManage.InvokeAsync();
+    }
+
+    private static string Short(string text, int max)
+    {
+        var line = string.Join(' ', text.Split((char[])['\n', '\r', '\t', ' '], StringSplitOptions.RemoveEmptyEntries));
+        return line.Length > max ? line[..max] + "…" : line;
+    }
+}
