@@ -7,7 +7,7 @@
     <UseWPF>true</UseWPF>
     <!-- Only for the notification area icon (NotifyIcon). -->
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>1.9.0</Version>
+    <Version>1.10.0</Version>
     <!-- Same executable name as the Avalonia version: installed copies update in place through Velopack. -->
     <AssemblyName>MS3DPRINT.Manager.Windows.App</AssemblyName>
     <ApplicationIcon>Assets/app-icon.ico</ApplicationIcon>

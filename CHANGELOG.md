@@ -2,6 +2,20 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.10.0 — 11 décembre 2026
+
+- La fiche d'un client rassemble tout ce qui le concerne : ses discussions, ses demandes, ses devis et ses projets dans des onglets, ses tâches ouvertes et les échéances de ses projets à droite, et ses notes. Chaque ligne ouvre la conversation, la demande, le devis ou le projet. « Écrire » ouvre un nouveau message déjà adressé au client.
+
+- « Écrire » depuis une demande demande avant de remplacer un message déjà commencé dans la fenêtre « Nouveau message ».
+
+- Les chiffres de l'accueil comptent comme la liste Projets qu'ils ouvrent : un devis archivé n'est plus compté dans « Devis en attente ».
+
+- Les bords des champs de saisie se voient mieux, en thème clair comme en sombre.
+
+- La copie locale des mails n'est réécrite que si quelque chose a changé, et elle est compressée : moins d'écriture disque à chaque relève. La relève des mails et des demandes reprend seule après une erreur imprévue au lieu de s'arrêter.
+
+- Le journal d'erreurs ne note plus « hôte inconnu » toutes les cinq minutes quand le PC est hors ligne.
+
 - La fenêtre « Nouveau message » reste ouverte sur toutes les pages : on peut aller voir un projet, un devis ou un prix et revenir, le texte, l'objet et les pièces jointes sont toujours là (plus de « Quitter sans envoyer ? »). Le message est enregistré seul dans Brouillons 30 secondes après la dernière modification, l'heure s'affiche au pied de la fenêtre.
 
 - Les pièces jointes d'un message en cours s'affichent en vignettes : la photo pour une image, le rendu pour un modèle 3D, une icône sinon, avec le poids de chaque fichier et le total. Un clic ouvre le fichier (aperçu d'image ou de PDF, visionneuse 3D) ; au-delà de 20 Mo, un avertissement prévient que le message risque d'être refusé.
