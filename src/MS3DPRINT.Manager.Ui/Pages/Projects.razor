@@ -186,7 +186,7 @@
                 <div class="tabs" role="group" aria-label="Statut">
                     @foreach (var (label, value) in StatusFilters)
                     {
-                        var count = all.Count(p => MatchesStatus(p, value));
+                        var count = all.Count(p => p.Matches(value));
                         if (value == "TODO" && count == 0 && status != value) continue;
                         var on = status == value || (value == "" && status is "A_FAIRE" or "EN_COURS");
                         <button aria-pressed="@on.ToString().ToLowerInvariant()" class="tab @(on ? "on" : "")" title="@(value == "TODO" ? "Projets sans fiche : ni client, ni statut, ni échéance renseignés" : null)" @onclick="() => { status = value; page = 0; }">@label<span class="tab-count num">@count</span></button>
@@ -466,22 +466,12 @@
 
     // ───────────── List ─────────────
 
-    /// <summary>An archived project only shows under « Archivés »; « Actifs » leaves the finished ones to their own tab.</summary>
-    private static bool MatchesStatus(ProjectSummary project, string filter) => filter switch
-    {
-        "ARCHIVES" => project.IsArchived,
-        _ when project.IsArchived => false,
-        "" => project.StatusLabel != "TERMINE",
-        "TODO" => project.Profile is null,
-        var s => project.StatusLabel == s
-    };
-
     private IReadOnlyList<ProjectSummary> Shown
     {
         get
         {
             var text = search.Trim();
-            var projects = (all ?? []).Where(p => MatchesStatus(p, status))
+            var projects = (all ?? []).Where(p => p.Matches(status))
                 .Where(p => priorityFilter.Length == 0 || p.Priority.ToString() == priorityFilter)
                 .Where(p => text.Length == 0 || $"{p.Reference} {p.ProjectName} {p.ClientFolderName}".Contains(text, StringComparison.CurrentCultureIgnoreCase))
                 .ToArray();
@@ -513,7 +503,7 @@
         get
         {
             if (all is null) return "Chargement des projets…";
-            var scope = all.Count(p => MatchesStatus(p, status));
+            var scope = all.Count(p => p.Matches(status));
             var shown = Shown.Count;
             return shown == scope ? scope switch { 0 => "Aucun projet", 1 => "1 projet", var n => $"{n} projets" } : $"{shown} sur {scope} projets";
         }

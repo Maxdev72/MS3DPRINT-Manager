@@ -60,12 +60,13 @@ public sealed class WorkspaceDashboardReader
         return new WorkspaceDashboard(
             clients.Count,
             projects.Count,
-            projects.Count(project => project.Status == ProjectStatus.Quote),
+            // Counted as the Projets list they open counts them (projets?statut=A_FAIRE, TODO).
+            projects.Count(project => project.Matches("A_FAIRE")),
             projects.Count(project => project.Status == ProjectStatus.InProgress),
             projects.Count(project => project.Status == ProjectStatus.Completed),
             recent,
             deadlines,
-            projects.Count(project => project.Profile is null),
+            projects.Count(project => project.Matches("TODO")),
             clients.Count(client => client.Profile is null))
         {
             WorkQueue = workQueue,

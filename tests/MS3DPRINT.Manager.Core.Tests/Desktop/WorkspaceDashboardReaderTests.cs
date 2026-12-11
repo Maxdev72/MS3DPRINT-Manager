@@ -34,6 +34,9 @@ public sealed class WorkspaceDashboardReaderTests
             // Neither the completed nor the archived project counts; the headline uses these, not the length of the queue.
             Assert.Equal(6, dashboard.ActiveCount);
             Assert.Equal(1, dashboard.LateCount);
+            // « Devis en attente » counts what projets?statut=A_FAIRE shows: not the archived one.
+            Assert.Equal(5, dashboard.QuoteCount);
+            Assert.Equal(5, new WorkspaceProjectReader().Load(root).Count(p => p.Matches("A_FAIRE")));
         }
         finally { Directory.Delete(root, true); }
     }

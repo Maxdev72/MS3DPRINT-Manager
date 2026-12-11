@@ -18,6 +18,19 @@ public sealed record ProjectSummary(string ClientFolderName, string ClientPath, 
         _ => "A_FAIRE"
     };
 
+    /// <summary>
+    /// Whether the project shows under a filter of the Projets list, which the home page counts with too: "" (active, not
+    /// finished), "ARCHIVES", "TODO" (no sheet yet) or a status label. An archived project only shows under « Archivés ».
+    /// </summary>
+    public bool Matches(string filter) => filter switch
+    {
+        "ARCHIVES" => IsArchived,
+        _ when IsArchived => false,
+        "" => StatusLabel != "TERMINE",
+        "TODO" => Profile is null,
+        var label => StatusLabel == label
+    };
+
     /// <summary>Where the project stands, from its status: nothing done, half way, finished.</summary>
     public int ProgressPercent => Status switch
     {
