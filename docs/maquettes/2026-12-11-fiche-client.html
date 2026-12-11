@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette — fiche client complète (lot 3)</title>
+<link rel="stylesheet" href="../../src/MS3DPRINT.Manager.Ui/wwwroot/app.css">
+<style>
+  /* Propre à la maquette : seulement la mise en page nouvelle. */
+  html, body { margin: 0; height: 100%; }
+  .client-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 40px; align-items: start; }
+  .client-side { display: flex; flex-direction: column; gap: 32px; }
+  .feed { list-style: none; margin: 0; padding: 0; }
+  .feed li a { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 14px 6px; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; border-radius: 8px; }
+  .feed li a:hover { background: var(--hover); }
+  .feed .when { color: var(--faint); font-size: 12.5px; text-align: right; }
+  .feed .sub { grid-column: 1 / -1; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed .unread strong::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+  .feed .when.warn { color: var(--warn); }
+  .tab-panel[hidden] { display: none; }
+  .more { margin-top: 12px; font-size: 13px; }
+  .mock-note { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; z-index: 10; }
+  @media (max-width: 1000px) { .client-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="shell" data-theme="dark">
+  <main class="panel separate"><div class="content">
+  <div class="page">
+
+    <header class="page-head">
+      <a class="lnk back-link" href="#">← Retour aux clients</a>
+      <div class="sheet-head">
+        <div>
+          <h1>Atelier Essai</h1>
+          <span class="muted">Professionnel · <span class="num">ESSAI</span> · 3 projets</span>
+        </div>
+        <div class="row-actions">
+          <button class="btn primary">✎ Écrire</button>
+          <button class="btn">+ Nouveau projet</button>
+          <button class="btn">Modifier la fiche</button>
+        </div>
+      </div>
+    </header>
+
+    <dl class="facts">
+      <div><dt>E-mail</dt><dd>lea@example.invalid</dd></div>
+      <div><dt>Portable</dt><dd>06 12 34 56 78</dd></div>
+      <div><dt>Adresse</dt><dd>12 rue de l’Atelier, 59000 Lille</dd></div>
+      <div><dt>SIRET</dt><dd class="faint">—</dd></div>
+    </dl>
+
+    <div class="client-grid">
+      <section>
+        <div class="section-head">
+          <div class="segmented" role="tablist" aria-label="Suivi du client">
+            <button role="tab" class="on" aria-selected="true" data-tab="mails">Discussions <span class="tab-count num">3</span></button>
+            <button role="tab" aria-selected="false" data-tab="demandes">Demandes <span class="tab-count num">1</span></button>
+            <button role="tab" aria-selected="false" data-tab="devis">Devis <span class="tab-count num">2</span></button>
+            <button role="tab" aria-selected="false" data-tab="projets">Projets <span class="tab-count num">3</span></button>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="mails" role="tabpanel">
+          <ul class="feed">
+            <li class="unread"><a href="#"><strong>Re: Devis figurine</strong><span class="when">aujourd’hui 09:12</span><span class="sub">Bonjour, c’est parfait pour moi, vous pouvez lancer l’impression…</span></a></li>
+            <li><a href="#"><strong>Photos du support</strong><span class="when">mar. 9 déc.</span><span class="sub">Vous : Voici deux photos du support avant ponçage · 2 pièces jointes</span></a></li>
+            <li><a href="#"><strong>Demande de devis — vase</strong><span class="when">28 nov.</span><span class="sub">Léa Essai : Serait-il possible d’avoir un vase de 25 cm…</span></a></li>
+          </ul>
+          <a class="lnk more" href="#">Tout voir dans Discussions →</a>
+        </div>
+
+        <div class="tab-panel" data-panel="demandes" role="tabpanel" hidden>
+          <ul class="feed">
+            <li><a href="#"><strong>D-2612-001 · Figurine 15 cm</strong><span class="when"><span class="badge info">Nouvelle</span></span><span class="sub">Reçue le 10 déc. depuis le site · « Une figurine de mon chien… »</span></a></li>
+          </ul>
+        </div>
+
+        <div class="tab-panel" data-panel="devis" role="tabpanel" hidden>
+          <ul class="feed">
+            <li><a href="#"><strong>Devis figurine</strong><span class="when num">84,00 €</span><span class="sub">ESSAI-2026-001 · envoyé le 10 déc. · en attente de réponse</span></a></li>
+            <li><a href="#"><strong>Devis support</strong><span class="when num">36,50 €</span><span class="sub">ESSAI-2026-002 · brouillon</span></a></li>
+          </ul>
+        </div>
+
+        <div class="tab-panel" data-panel="projets" role="tabpanel" hidden>
+          <ul class="feed">
+            <li><a href="#"><strong>Fabrication vase</strong><span class="when"><span class="badge info">En cours</span></span><span class="sub">ESSAI-2026-003 · pour le 18/12/2026</span></a></li>
+            <li><a href="#"><strong>Devis figurine</strong><span class="when"><span class="badge">À faire</span></span><span class="sub">ESSAI-2026-001</span></a></li>
+            <li><a href="#"><strong>Devis support</strong><span class="when"><span class="badge">À faire</span></span><span class="sub">ESSAI-2026-002</span></a></li>
+          </ul>
+        </div>
+      </section>
+
+      <aside class="client-side">
+        <section>
+          <div class="section-head"><h2>À faire</h2><a class="lnk" href="#">Toutes les tâches</a></div>
+          <ul class="feed">
+            <li><a href="#"><strong>Rappeler pour la couleur</strong><span class="when warn">hier</span><span class="sub">Fabrication vase</span></a></li>
+            <li><a href="#"><strong>Envoyer la facture</strong><span class="when">ven. 19 déc.</span><span class="sub">Devis figurine</span></a></li>
+          </ul>
+        </section>
+        <section>
+          <div class="section-head"><h2>Rendez-vous</h2><a class="lnk" href="#">Calendrier</a></div>
+          <ul class="feed">
+            <li><a href="#"><strong>Retrait du vase</strong><span class="when">jeu. 18 déc. · 17:30</span><span class="sub">À l’atelier</span></a></li>
+          </ul>
+        </section>
+        <section>
+          <div class="section-head"><h2>Notes du client</h2></div>
+          <p class="notes-text muted">Préfère être contactée par e-mail. Paiement par virement.</p>
+        </section>
+      </aside>
+    </div>
+
+  </div>
+  </div></main>
+</div>
+
+<div class="mock-note">
+  <button class="btn small" onclick="const s=document.querySelector('.shell');s.dataset.theme=s.dataset.theme==='dark'?'light':'dark'">Thème clair / sombre</button>
+</div>
+
+<script>
+  document.querySelectorAll('[role=tab]').forEach(tab => tab.addEventListener('click', () => {
+    document.querySelectorAll('[role=tab]').forEach(t => { const on = t === tab; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+    document.querySelectorAll('.tab-panel').forEach(p => p.hidden = p.dataset.panel !== tab.dataset.tab);
+  }));
+</script>
+</body>
+</html>

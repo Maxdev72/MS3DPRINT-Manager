@@ -73,6 +73,8 @@ Problème : `Attachments(...)` (`Discussions.razor` ≈ l. 968) n’affiche qu�
 
 ## Lot 3 — Fiche client complète (priorité 3, maquette d’abord)
 
+> Fait le 11 décembre 2026 : maquette `docs/maquettes/2026-12-11-fiche-client.html` validée, puis codée. Les rendez-vous Google ne sont rattachés à aucun client : la colonne de droite montre les échéances des projets du client. Discussions s’ouvre sur la conversation avec le paramètre `message=` qui existait déjà.
+
 Problème : `Clients.razor` ne connaît ni `MailCenter`, ni `QuoteInbox`, ni les devis.
 
 1. **Maquette** (avant tout code, à valider) : en-tête client, puis onglets ou colonnes

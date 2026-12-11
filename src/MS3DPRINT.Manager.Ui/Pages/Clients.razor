@@ -1,5 +1,10 @@
 @page "/clients"
+@using System.Globalization
 @using MS3DPRINT.Manager.Core.Clients
+@using MS3DPRINT.Manager.Core.Estimates
+@using MS3DPRINT.Manager.Core.Tasks
+@using MS3DPRINT.Manager.Services
+@using Microsoft.Extensions.DependencyInjection
 @using MS3DPRINT.Manager.Core.Naming
 @using MS3DPRINT.Manager.Core.Projects
 @using MS3DPRINT.Manager.Core.Storage
@@ -12,6 +17,7 @@
 @inject Dialogs Dialogs
 @inject Notifications Notifications
 @inject NavigationManager Nav
+@inject IServiceProvider Services
 
 @* Clients page and client sheet (MainWindow.Clients.cs). The sheet is ?fiche=<folder of the client>. *@
 <div class="page">
@@ -24,7 +30,15 @@
                     <h1>@sheet.Title()</h1>
                     <span class="muted">@sheet.ProfileLabel · <span class="num">@sheet.ClientCode</span> · @Plural(clientProjects?.Count ?? sheet.ProjectCount, "projet", "projets")</span>
                 </div>
-                <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
+                <div class="row-actions">
+                    @if (WriteUrl(sheet) is { } write)
+                    {
+                        <a class="btn primary" href="@write"><Icon Name="edit" Size="15" />Écrire</a>
+                    }
+                    <a class="btn @(WriteUrl(sheet) is null ? "primary" : "")" href="@("projets?nouveau=" + Uri.EscapeDataString(sheet.ClientPath))"><Icon Name="plus" Size="15" />Nouveau projet</a>
+                    <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
+                    <button class="btn" @onclick="() => ChangeCode(sheet)">Changer le code</button>
+                </div>
             </div>
         </header>
         <dl class="facts">
@@ -33,44 +47,117 @@
                 <div><dt>@label</dt><dd class="@(value is null ? "faint" : "")">@(value ?? "—")</dd></div>
             }
         </dl>
-        @if (!string.IsNullOrWhiteSpace(sheet.Profile?.Notes))
-        {
+        <div class="client-grid">
             <section>
-                <div class="section-head"><h2>Notes du client</h2></div>
-                <p class="notes-text">@sheet.Profile.Notes</p>
-            </section>
-        }
-        <div class="row-actions">
-            <a class="btn primary" href="@("projets?nouveau=" + Uri.EscapeDataString(sheet.ClientPath))"><Icon Name="plus" Size="15" />Nouveau projet</a>
-            <button class="btn" @onclick="() => ChangeCode(sheet)"><Icon Name="edit" Size="15" />Changer le code</button>
-        </div>
-        <section>
-            <div class="section-head"><h2>Projets</h2></div>
-            @if (clientProjects is null)
-            {
-                <p class="faint list-empty">Lecture des projets…</p>
-            }
-            else if (clientProjects.Count == 0)
-            {
-                <p class="empty list-empty">Aucun projet pour ce client.</p>
-            }
-            else
-            {
-                <table class="table">
-                    <thead><tr><th>Projet</th><th>Statut</th><th>Échéance</th></tr></thead>
-                    <tbody>
-                        @foreach (var project in clientProjects)
+                <div class="section-head">
+                    <div class="segmented" role="tablist" aria-label="Suivi du client">
+                        @foreach (var (id, label, count) in Tabs())
                         {
-                            <tr>
-                                <td><a class="row-link" href="@("projets?fiche=" + Uri.EscapeDataString(project.ProjectPath))"><strong>@project.Title()</strong><span class="faint num">@project.Reference</span></a></td>
-                                <td><span class="badge @StatusClass(project)">@StatusLabel(project)</span></td>
-                                <td class="num">@(project.Profile?.DueDate is { } due ? due.ToString("dd/MM/yyyy") : "—")</td>
-                            </tr>
+                            <button role="tab" aria-selected="@((tab == id).ToString().ToLowerInvariant())" class="@(tab == id ? "on" : "")" @onclick="() => tab = id">@label <span class="tab-count num">@(count?.ToString() ?? "…")</span></button>
                         }
-                    </tbody>
-                </table>
-            }
-        </section>
+                    </div>
+                </div>
+                <div role="tabpanel" aria-label="@Tabs().First(t => t.Id == tab).Label">
+                @switch (tab)
+                {
+                    case "mails":
+                        @if (activity is null) { <p class="faint list-empty">Lecture des messages…</p> }
+                        else if (activity.Mails.Count == 0) { <p class="empty list-empty">Aucun échange avec ce client.</p> }
+                        else
+                        {
+                            @foreach (var talk in activity.Mails.Take(8))
+                            {
+                                <a class="li @(talk.Unread > 0 ? "unread" : "")" href="@("discussions?message=" + Uri.EscapeDataString(talk.Last.Key))">
+                                    <span class="li-text"><span class="li-title">@(talk.Subject.Length > 0 ? talk.Subject : "(sans objet)")</span><span class="li-sub">@Preview(talk.Last)</span></span>
+                                    <span class="faint num">@When(talk.Last.At)</span>
+                                </a>
+                            }
+                            <a class="lnk more-link" href="discussions">Tout voir dans Discussions →</a>
+                        }
+                        break;
+                    case "demandes":
+                        @if (activity is null) { <p class="faint list-empty">Lecture des demandes…</p> }
+                        else if (activity.Requests.Count == 0) { <p class="empty list-empty">Aucune demande de ce client.</p> }
+                        else
+                        {
+                            @foreach (var r in activity.Requests)
+                            {
+                                <a class="li" href="@("demandes?ref=" + Uri.EscapeDataString(r.Data.Ref))">
+                                    <span class="li-text"><span class="li-title">@r.Data.Ref@(r.Data.ProjectType.Length > 0 ? " · " + r.Data.ProjectType : "")</span><span class="li-sub">Reçue @Day(DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(r.Data.CreatedAt).LocalDateTime)) · @QuoteInbox.SourceLabel(r.Data)</span></span>
+                                    <span class="badge">@Demandes.Stages.GetValueOrDefault(r.Pending?.Update.Status ?? r.Data.Status, r.Data.Status)</span>
+                                </a>
+                            }
+                        }
+                        break;
+                    case "devis":
+                        @if (activity is null) { <p class="faint list-empty">Lecture des devis…</p> }
+                        else if (activity.Estimates.Count == 0) { <p class="empty list-empty">Aucun devis enregistré pour ses projets.</p> }
+                        else
+                        {
+                            @foreach (var e in activity.Estimates)
+                            {
+                                <a class="li" href="@($"estimations?devis={e.Id}")">
+                                    <span class="li-text"><span class="li-title">@e.Name</span><span class="li-sub">@e.ProjectReference · @e.CreatedAt.ToLocalTime().ToString("d MMM yyyy", French)</span></span>
+                                    <span class="num">@Money(e.Result.FinalPrice)</span>
+                                </a>
+                            }
+                        }
+                        break;
+                    default:
+                        @if (clientProjects is null) { <p class="faint list-empty">Lecture des projets…</p> }
+                        else if (clientProjects.Count == 0) { <p class="empty list-empty">Aucun projet pour ce client.</p> }
+                        else
+                        {
+                            @foreach (var project in clientProjects)
+                            {
+                                <a class="li" href="@("projets?fiche=" + Uri.EscapeDataString(project.ProjectPath))">
+                                    <span class="li-text"><span class="li-title">@project.Title()</span><span class="li-sub">@project.Reference@(project.Profile?.DueDate is { } due ? " · pour le " + due.ToString("dd/MM/yyyy") : "")</span></span>
+                                    <span class="badge @StatusClass(project)">@StatusLabel(project)</span>
+                                </a>
+                            }
+                        }
+                        break;
+                }
+                </div>
+            </section>
+            <aside class="client-side">
+                <section>
+                    <div class="section-head"><h2>À faire</h2><a class="lnk" href="taches">Toutes les tâches</a></div>
+                    @if (activity is null) { <p class="faint list-empty">Lecture des tâches…</p> }
+                    else if (activity.Tasks.Count == 0) { <p class="empty list-empty">Aucune tâche ouverte.</p> }
+                    else
+                    {
+                        @foreach (var t in activity.Tasks.Take(6))
+                        {
+                            <a class="li" href="@("taches?tache=" + t.Id)">
+                                <span class="li-text"><span class="li-title">@t.Title</span>@if (ProjectOf(t) is { } p) { <span class="li-sub">@p.Title()</span> }</span>
+                                @if (t.DueDate is { } due) { <span class="num @(due < Today ? "late" : "faint")">@Day(due)</span> }
+                            </a>
+                        }
+                    }
+                </section>
+                @if (Deadlines() is { Count: > 0 } deadlines)
+                {
+                    <section>
+                        <div class="section-head"><h2>Échéances</h2><a class="lnk" href="calendrier">Calendrier</a></div>
+                        @foreach (var p in deadlines)
+                        {
+                            <a class="li" href="@("projets?fiche=" + Uri.EscapeDataString(p.ProjectPath))">
+                                <span class="li-text"><span class="li-title">@p.Title()</span><span class="li-sub">@p.Reference</span></span>
+                                <span class="num @(p.Profile!.DueDate < Today ? "late" : "faint")">@Day(p.Profile!.DueDate!.Value)</span>
+                            </a>
+                        }
+                    </section>
+                }
+                @if (!string.IsNullOrWhiteSpace(sheet.Profile?.Notes))
+                {
+                    <section>
+                        <div class="section-head"><h2>Notes du client</h2></div>
+                        <p class="notes-text">@sheet.Profile.Notes</p>
+                    </section>
+                }
+            </aside>
+        </div>
     }
     else
     {
@@ -231,6 +318,9 @@
     private string root = "";
     private IReadOnlyList<ClientSummary>? all;
     private IReadOnlyList<ProjectSummary>? clientProjects;
+    private ClientActivity? activity;
+    private string tab = "projets";
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private string? loadError, loadedSheet;
     private string kind = "", search = "";
     private int page;
@@ -255,6 +345,7 @@
         if (SheetPath == loadedSheet) return;
         loadedSheet = SheetPath;
         clientProjects = null;
+        activity = null;
         if (Selected is not { } client) return;
         try
         {
@@ -266,6 +357,57 @@
             clientProjects = [];
             Notifications.Notify("Impossible de lire les projets de ce client.", error: true, detail: exception.Message);
         }
+        tab = "projets";
+        StateHasChanged();
+        // shortcut: read once when the sheet opens, a mail arriving meanwhile shows on the next visit.
+        // The requests are copied here: their list is changed on the interface thread.
+        var (mail, requests, projects, path) = (Services.GetService<MailCenter>(), Services.GetService<QuoteInbox>()?.Current.Items.Values.ToArray() ?? [], clientProjects, SheetPath);
+        var found = await Task.Run(() => ClientActivity.For(client, projects, requests,
+            Read(() => mail?.Conversations() ?? []),
+            Read(() => new EstimateStore(root).LoadReadable()),
+            Read(() => new TaskStore(new WorkspaceMetadataPaths(root)).LoadActive())));
+        if (path != SheetPath) return;
+        activity = found;
+        tab = Tabs().FirstOrDefault(t => t.Count > 0).Id ?? "projets";
+    }
+
+    /// <summary>One source unreadable (a damaged copy, a locked file) leaves its tab empty, not the whole sheet.</summary>
+    private static IEnumerable<T> Read<T>(Func<IEnumerable<T>> read)
+    {
+        try { return read().ToArray(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException) { return []; }
+    }
+
+    private IEnumerable<(string Id, string Label, int? Count)> Tabs()
+    {
+        if (Services.GetService<MailCenter>() is not null) yield return ("mails", "Discussions", activity?.Mails.Count);
+        if (Services.GetService<QuoteInbox>() is not null) yield return ("demandes", "Demandes", activity?.Requests.Count);
+        yield return ("devis", "Devis", activity?.Estimates.Count);
+        yield return ("projets", "Projets", clientProjects?.Count);
+    }
+
+    private string? WriteUrl(ClientSummary client) =>
+        client.Profile?.PrimaryContact?.Email is { Length: > 0 } email && Services.GetService<MailCenter>() is { Accounts.Count: > 0 }
+            ? "discussions?ecrire=" + Uri.EscapeDataString(email.Trim()) : null;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+    private ProjectSummary? ProjectOf(WorkTask task) => clientProjects?.FirstOrDefault(p => task.ProjectId is { } id && p.Profile?.Id == id);
+    private List<ProjectSummary> Deadlines() => (clientProjects ?? []).Where(p => !p.IsArchived && p.Status != ProjectStatus.Completed && p.Profile?.DueDate is not null)
+        .OrderBy(p => p.Profile!.DueDate).Take(5).ToList();
+    private static string Money(decimal amount) => EstimateCalculatorV2.Money(amount).ToString("N2", French) + " €";
+    private static string Preview(MailCenter.Message m) => (MailCenter.IsReceived(m) ? (m.FromName.Length > 0 ? m.FromName : m.FromAddress) : "Vous") + " : " + m.Text.ReplaceLineEndings(" ").Trim();
+
+    private static string Day(DateOnly day) => (day.DayNumber - Today.DayNumber) switch
+    {
+        0 => "aujourd’hui", -1 => "hier", 1 => "demain",
+        _ => day.ToString(day.Year == Today.Year ? "ddd d MMM" : "d MMM yyyy", French)
+    };
+
+    private static string When(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        var day = DateOnly.FromDateTime(local.DateTime);
+        return day == Today ? "aujourd’hui " + local.ToString("HH:mm") : Day(day);
     }
 
     private async Task LoadAsync()

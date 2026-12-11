@@ -1153,3 +1153,12 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 .compose-window.reply-compose.min { right: 360px !important; }
 body:has(.compose-window:not(.min)) .compose-window.min { right: calc(min(640px, 100vw - 40px) + 40px) !important; }
 .compose-to { padding: 10px 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Fiche client : son suivi à gauche, ce qui est à faire à droite. */
+.client-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 40px; align-items: start; }
+.client-side { display: flex; flex-direction: column; gap: 32px; }
+.client-grid .li.unread .li-title { font-weight: 600; }
+.client-grid .li.unread .li-title::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.client-grid .late { color: var(--warn); }
+.client-grid .more-link { display: inline-block; margin-top: 12px; font-size: 13px; }
+@media (max-width: 1000px) { .client-grid { grid-template-columns: 1fr; } }

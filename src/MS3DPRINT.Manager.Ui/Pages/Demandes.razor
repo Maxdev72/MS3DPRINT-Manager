@@ -544,7 +544,7 @@
     }
     private Task Copy(string text, string done) => Run(async () => { await JS.InvokeVoidAsync("ms3d.copy", text); Notifications.Notify(done); });
 
-    private static readonly Dictionary<string, string> Stages = new()
+    internal static readonly Dictionary<string, string> Stages = new()
     {
         ["nouveau"] = "Nouvelle", ["infos_demandees"] = "Infos demandées", ["a_chiffrer"] = "À chiffrer",
         ["devis_envoye"] = "Devis envoyé", ["gagne"] = "Gagnée", ["perdu"] = "Perdue", ["spam"] = "Spam"
