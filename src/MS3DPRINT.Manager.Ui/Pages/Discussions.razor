@@ -257,10 +257,7 @@
         Nav.LocationChanged += Navigated;
         // From a request: write to its client, or open (and answer) one of its mails.
         if (query["ecrire"] is { } to && mail.Accounts.Count > 0)
-        {
-            Compose.Fill(mail.ProAccount?.Id ?? from, to, "", query["objet"] ?? "", MailCenter.TextToHtml(query["texte"] ?? ""), null, null);
-            Compose.Show();
-        }
+            _ = WriteTo(mail.ProAccount?.Id ?? from, to, query["objet"] ?? "", MailCenter.TextToHtml(query["texte"] ?? ""));
         else if (query["message"] is { } wanted && mail.Find(wanted) is var (place, found))
         {
             (folder, account) = (place, mail.Accounts.Count > 1 ? "" : found.Last.AccountId);
@@ -897,7 +894,7 @@
     /// <summary>The message in the drawer, original text quoted and its attachments added (downloaded from the box).</summary>
     private async Task Forward(MailCenter.Message m, MailCenter.Conversation c)
     {
-        if (Compose.HasText && !await Dialogs.Ask(new("Remplacer le message en cours ?", "Le nouveau message commencé sera remplacé par le transfert.", "Remplacer", Destructive: true))) return;
+        if (!await Compose.MayReplace(Dialogs, "le transfert")) return;
         var sender = m.Folder == "sent" ? mail!.Accounts.FirstOrDefault(a => a.Id == m.AccountId)?.Address ?? "" : $"{c.Name} <{m.FromAddress}>";
         var forwarded = m.Subject.StartsWith("Tr:", StringComparison.OrdinalIgnoreCase) ? m.Subject : "Tr: " + m.Subject;
         var text = "<br><br>" + Html($"---------- Message transféré ----------\nDe : {sender}\nDate : {m.At.ToLocalTime().ToString("dddd d MMMM yyyy à HH:mm", French)}\nObjet : {m.Subject}\nÀ : {string.Join(", ", m.To)}")
@@ -965,11 +962,22 @@
         replyDraft = await mail!.SaveDraftAsync(from, c.Address, subject, body, Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), replyDraft),
         "Brouillon enregistré dans la boîte.");
 
+    /// <summary>The message prepared by another page (a request's client); a message already begun is replaced only if the user agrees.</summary>
+    private async Task WriteTo(string account, string to, string subject, string html)
+    {
+        if (!await Compose.MayReplace(Dialogs, "le message au client"))
+        {
+            Compose.Show();
+            return;
+        }
+        Compose.Fill(account, to, "", subject, html, null, null);
+        Compose.Show();
+    }
+
     /// <summary>A draft (saved here or in another program) back in the new-message drawer, with its attachments.</summary>
     private async Task TakeUp(MailCenter.Message m)
     {
-        if (Compose.HasText && Compose.Draft != m.MessageId
-            && !await Dialogs.Ask(new("Remplacer le message en cours ?", "Le nouveau message commencé sera remplacé par ce brouillon.", "Remplacer", Destructive: true))) return;
+        if (Compose.Draft != m.MessageId && !await Compose.MayReplace(Dialogs, "ce brouillon")) return;
         // A reply draft keeps its thread: the last reference is the message answered.
         Compose.Fill(m.AccountId, m.To.FirstOrDefault() ?? "", string.Join(", ", m.Cc ?? []), m.Subject, m.Html ?? Html(m.Text), m.MessageId,
             m.References.Length > 0 ? (m.References[^1], m.References[..^1]) : null);

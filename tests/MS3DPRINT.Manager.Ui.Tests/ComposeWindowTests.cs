@@ -44,6 +44,22 @@ public sealed class ComposeWindowTests : BunitContext, IDisposable
     }
 
     [Fact]
+    public async Task AMessageBegunIsReplacedOnlyWhenTheUserAgrees()
+    {
+        var state = new ComposeState();
+        var dialogs = new Dialogs();
+        Assert.True(await state.MayReplace(dialogs, "le message au client"));
+        Assert.Null(dialogs.Current);
+
+        state.Body = "<p>Bonjour Léa</p>";
+        var asked = state.MayReplace(dialogs, "le message au client");
+        Assert.Equal("Remplacer le message en cours ?", dialogs.Current?.Heading);
+        Assert.True(dialogs.Current!.Destructive);
+        dialogs.Answer(false);
+        Assert.False(await asked);
+    }
+
+    [Fact]
     public void WritingAgainKeepsTheMessageBegunAndClosingKeepsIt()
     {
         var state = Services.GetRequiredService<ComposeState>();

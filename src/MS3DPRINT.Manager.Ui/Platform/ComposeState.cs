@@ -29,6 +29,11 @@ public sealed class ComposeState
 
     public bool HasText => MailCenter.PlainText(Body).Trim().Length > 0;
 
+    /// <summary>True when no message is begun, or when the user agrees to replace it (Annuler has the focus).</summary>
+    /// <param name="by">What replaces it, e.g. « le transfert ».</param>
+    public async Task<bool> MayReplace(Dialogs dialogs, string by) => !HasText
+        || await dialogs.Ask(new("Remplacer le message en cours ?", $"Le nouveau message commencé sera remplacé par {by}.", "Remplacer", Destructive: true));
+
     /// <summary>A new message, emptied unless one is already begun.</summary>
     public void Start(string from, string to = "")
     {
