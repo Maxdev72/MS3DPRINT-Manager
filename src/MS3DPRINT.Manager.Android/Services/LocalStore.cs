@@ -74,29 +74,6 @@ public sealed class LocalStore
     public string TaskChangesDirectory => Path.Combine(_directory, "task-changes");
     public string WorkshopDirectory => Path.Combine(_directory, "workshops");
     private string DataPath => Path.Combine(_directory, "compagnon.json");
-    private string SnapshotPathFor(string folderBookmark) => Path.Combine(_directory, "etat-pc-" +
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(folderBookmark))) + ".json");
-
-    public PcSnapshot? LoadSnapshot(string? folderBookmark)
-    {
-        if (string.IsNullOrEmpty(folderBookmark)) return null;
-        var path = SnapshotPathFor(folderBookmark);
-        return File.Exists(path) ? PcSnapshotFile.Parse(File.ReadAllBytes(path)) : null;
-    }
-
-    public void SaveSnapshot(string folderBookmark, byte[] bytes)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(folderBookmark);
-        _ = PcSnapshotFile.Parse(bytes);
-        var path = SnapshotPathFor(folderBookmark);
-        var temporary = path + ".tmp";
-        try
-        {
-            File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, path, true);
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
-    }
 
     public LocalData Load()
     {

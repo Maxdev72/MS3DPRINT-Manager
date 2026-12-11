@@ -54,17 +54,5 @@ public sealed class CompanionStorageTests : IDisposable
         Assert.False(File.Exists(Path.Combine(store.OutboxDirectory, "achat-new.json")));
     }
 
-    [Fact]
-    public void Snapshot_cache_is_bound_to_the_selected_folder_and_invalid_updates_keep_the_last_copy()
-    {
-        var store = new LocalStore(root);
-        var snapshot = new MS3DPRINT.Manager.Core.Mobile.PcSnapshot(DateTimeOffset.UtcNow, "Atelier A", [], [], new(2026, 0, 0, 0, [], 0, [], 0), []);
-        store.SaveSnapshot("bookmark-A", MS3DPRINT.Manager.Core.Mobile.PcSnapshotFile.Serialize(snapshot));
-        Assert.Equal("Atelier A", store.LoadSnapshot("bookmark-A")!.WorkshopName);
-        Assert.Null(store.LoadSnapshot("bookmark-B"));
-        Assert.Throws<System.Text.Json.JsonException>(() => store.SaveSnapshot("bookmark-A", "{broken"u8.ToArray()));
-        Assert.Equal("Atelier A", store.LoadSnapshot("bookmark-A")!.WorkshopName);
-    }
-
     public void Dispose() => Directory.Delete(root, true);
 }

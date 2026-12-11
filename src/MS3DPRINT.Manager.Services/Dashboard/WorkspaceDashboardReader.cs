@@ -9,8 +9,6 @@ public sealed record WorkspaceDashboard(
     int ClientCount,
     int ProjectCount,
     int QuoteCount,
-    int InProgressCount,
-    int CompletedCount,
     IReadOnlyList<ProjectSummary> RecentProjects,
     IReadOnlyList<ProjectSummary> Deadlines,
     int IncompleteProjects,
@@ -62,8 +60,6 @@ public sealed class WorkspaceDashboardReader
             projects.Count,
             // Counted as the Projets list they open counts them (projets?statut=A_FAIRE, TODO).
             projects.Count(project => project.Matches("A_FAIRE")),
-            projects.Count(project => project.Status == ProjectStatus.InProgress),
-            projects.Count(project => project.Status == ProjectStatus.Completed),
             recent,
             deadlines,
             projects.Count(project => project.Matches("TODO")),

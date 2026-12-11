@@ -17,7 +17,7 @@ public sealed class AutonomousWorkshopPublicationTests
             using var publisher = new MobilePublisher(new Notifications(), workshopProcessorFactory: workshopRoot => new WorkshopInboxProcessor(workshopRoot, Path.Combine(root.FullName, "private-receipts")));
             await publisher.PublishAsync(root.FullName, force: true);
             Assert.Null(MobileTaskWorkspace.Read(root.FullName));
-            Assert.Null(PcSnapshotFile.Read(root.FullName));
+            Assert.False(File.Exists(Path.Combine(MobileInbox.FolderFor(root.FullName), "etat-pc.json")));
             Assert.NotNull(publisher.Error);
         }
         finally { root.Delete(true); }
@@ -37,7 +37,7 @@ public sealed class AutonomousWorkshopPublicationTests
             using var publisher = new MobilePublisher(new Notifications(), workshopProcessorFactory: workshopRoot => new WorkshopInboxProcessor(workshopRoot, Path.Combine(root.FullName, "private-receipts")));
             await publisher.PublishAsync(root.FullName, force: true);
             Assert.Null(publisher.Error);
-            Assert.Null(PcSnapshotFile.Read(root.FullName));
+            Assert.False(File.Exists(Path.Combine(MobileInbox.FolderFor(root.FullName), "etat-pc.json")));
             Assert.Equal(task.Id, Assert.Single(new TaskStore(new MS3DPRINT.Manager.Core.Workspace.WorkspaceMetadataPaths(root.FullName)).LoadAll()).Id);
             var receipt = Path.Combine(root.FullName, WorkshopCodec.ReceiptPath(change.Id).Replace('/', Path.DirectorySeparatorChar));
             Assert.True(File.Exists(receipt));

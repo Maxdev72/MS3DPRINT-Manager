@@ -8,9 +8,6 @@ public readonly record struct MeshMeasures(double Volume, double SurfaceArea, bo
 /// <summary>A material the weight can be estimated for, optionally tied to a catalogue filament and its price.</summary>
 public sealed record MaterialChoice(string Label, double Density, decimal? PricePerKg = null, string? FilamentKey = null, string? MaterialName = null, double? MaxFlowMm3S = null);
 
-/// <summary>What the viewer hands to the estimate wizard: the model name, its estimated weight and the chosen filament.</summary>
-public sealed record ModelEstimateSeed(string Name, double? WeightGrams, string? FilamentKey, string ModelPath, double? DurationHours = null, string? PrinterModel = null);
-
 public static class MeshVolume
 {
     private const int MaxClosureCheckTriangles = 1_000_000;
