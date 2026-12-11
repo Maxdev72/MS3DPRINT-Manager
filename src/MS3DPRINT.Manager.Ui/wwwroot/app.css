@@ -1,15 +1,16 @@
-/* Design B — Épuré. Every colour is a token below; never write a hex value in a page. */
+/* Design B — Épuré. Every colour is a token below; never write a hex value in a page.
+   --field-line: the edge of a text field, 3:1 against its background (WCAG 1.4.11), where --line is only a separator. */
 @font-face { font-family: "Bricolage Grotesque"; src: url("fonts/BricolageGrotesque.ttf") format("truetype"); font-weight: 200 800; }
 
 .shell[data-theme="dark"] {
     --bg: #0B0B0D; --panel: #131316; --raised: #18181C; --hover: rgba(255,255,255,.05);
-    --line: rgba(255,255,255,.07); --text: #F4F4F5; --muted: #A1A1AA; --faint: #8B8B94;
+    --line: rgba(255,255,255,.07); --field-line: #6B6B73; --text: #F4F4F5; --muted: #A1A1AA; --faint: #8B8B94;
     --accent: #8CA0FF; --accent-soft: rgba(140,160,255,.12); --ok: #5EDB9C; --warn: #F2B94B; --danger: #F87171;
     --shadow: none; color-scheme: dark;
 }
 .shell[data-theme="light"] {
     --bg: #EFEFED; --panel: #FFFFFF; --raised: #FFFFFF; --hover: rgba(0,0,0,.04);
-    --line: rgba(0,0,0,.08); --text: #18181B; --muted: #52525B; --faint: #67676F;
+    --line: rgba(0,0,0,.08); --field-line: #8C8C94; --text: #18181B; --muted: #52525B; --faint: #67676F;
     --accent: #3454E6; --accent-soft: rgba(52,84,230,.08); --ok: #13804F; --warn: #9A5B00; --danger: #B42318;
     --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.04); color-scheme: light;
 }
@@ -116,7 +117,7 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: t
 .danger { color: var(--danger); }
 .ok { color: var(--ok); }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-.field input, .field select, .field textarea, .tier input { height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--text); font: inherit; font-size: 14px; }
+.field input, .field select, .field textarea, .tier input { height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--field-line); background: var(--raised); color: var(--text); font: inherit; font-size: 14px; }
 .field textarea { height: auto; min-height: 88px; padding: 10px 12px; resize: vertical; }
 .field input:focus, .field select:focus, .field textarea:focus, .tier input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 .form-row { display: flex; gap: 16px; flex-wrap: wrap; }
@@ -195,7 +196,7 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: t
 .clip { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-box { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 9px; background: var(--hover); color: var(--faint); }
 .search-box input { width: 180px; border: 0; background: none; outline: none; color: var(--text); font: inherit; font-size: 13.5px; }
-.task-add { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); }
+.task-add { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 12px; border: 1px solid var(--field-line); background: var(--raised); }
 .task-add:focus-within { border-color: var(--accent); }
 .task-add-input { flex: 1; min-width: 0; height: 36px; border: 0; background: none; outline: none; color: var(--text); font: inherit; font-size: 14.5px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; border: 0; background: var(--hover); color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
@@ -985,7 +986,7 @@ a.cal-row-title:hover { text-decoration: underline; }
 .rich-tool:hover, .rich-tool:focus-visible, .rich-tool[aria-expanded=true] { background: var(--hover, rgba(127,127,127,.12)); }
 .rich-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
 .rich-link input { width: 260px; height: 28px; }
-.rich-area { padding: 10px 12px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 10px; background: var(--field, transparent); line-height: 1.6; overflow-y: auto; max-height: 45vh; outline: none; overflow-wrap: anywhere; }
+.rich-area { padding: 10px 12px; border: 1px solid var(--field-line, rgba(127,127,127,.25)); border-radius: 10px; background: var(--field, transparent); line-height: 1.6; overflow-y: auto; max-height: 45vh; outline: none; overflow-wrap: anywhere; }
 .rich-area:focus { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #2563eb) 18%, transparent); }
 .rich-area:empty::before { content: attr(data-placeholder); color: var(--faint, rgba(127,127,127,.7)); pointer-events: none; }
 .rich-area ul, .rich-area ol { margin: 4px 0; padding-left: 22px; }
