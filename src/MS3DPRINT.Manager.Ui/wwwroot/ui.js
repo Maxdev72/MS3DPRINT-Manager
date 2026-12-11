@@ -171,11 +171,11 @@ window.ms3d.pdf = async (frame, url) => {
     frame.src = frame.dataset.blob;
 };
 
-// Full screen of an element (the Surveillance board); the host fills the screen with the window while it lasts.
+// Full screen of the Surveillance window's board (never the main window); the host fills the screen with the window while it lasts.
 window.ms3d.fullscreen = el => document.fullscreenElement ? document.exitFullscreen() : el?.requestFullscreen();
 document.addEventListener("keydown", e => {
     if (e.key !== "F11") return;
-    const board = document.querySelector(".board");
+    const board = document.querySelector(".board.separate");
     if (!board) return;
     e.preventDefault();
     window.ms3d.fullscreen(board);

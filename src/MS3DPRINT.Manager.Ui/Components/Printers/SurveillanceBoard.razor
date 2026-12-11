@@ -9,7 +9,7 @@
 
 @*
     The Surveillance cards and their counters (MainWindow.Monitoring*.cs), on the page or in their own window: Détaillées /
-    Compactes, card size (columns follow the width), full screen, a separate window to leave on a workshop screen.
+    Compactes, card size (columns follow the width), a separate window (the only one shown full screen) to leave on a workshop screen.
 *@
 <div class="board @(Separate ? "separate" : "")" @ref="board">
     @if (Title is not null || (Monitor.ReadError is null && Monitor.Printers.Count > 0))
@@ -39,8 +39,11 @@
                     <input type="range" min="280" max="900" step="20" aria-label="Taille des cartes" value="@CardWidth" @oninput="SetWidth" />
                 </label>
             }
-            <button class="btn small" title="Afficher la surveillance sur tout l’écran (F11 ; Échap pour quitter)" @onclick="FullScreen"><Icon Name="expand" Size="14" />Plein écran</button>
-            @if (!Separate)
+            @if (Separate)
+            {
+                <button class="btn small" title="Afficher la surveillance sur tout l’écran (F11 ; Échap pour quitter)" @onclick="FullScreen"><Icon Name="expand" Size="14" />Plein écran</button>
+            }
+            else
             {
                 <button class="btn small" title="Ouvrir la surveillance dans sa propre fenêtre" @onclick="OpenWindow"><Icon Name="camera" Size="14" />Fenêtre de surveillance</button>
             }
