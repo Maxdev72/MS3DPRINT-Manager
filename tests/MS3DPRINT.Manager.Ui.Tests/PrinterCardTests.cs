@@ -115,20 +115,26 @@ public sealed class PrinterCardTests : BunitContext
     }
 
     [Fact]
-    public void Counters_name_pauses_alerts_connecting_printers_and_the_next_end()
+    public void The_banner_puts_what_waits_first_the_worst_first_and_names_the_next_end()
     {
         var now = new DateTime(2026, 12, 2, 14, 0, 0);
-        var paused = Running() with { State = "PAUSE", RemainingMinutes = 30 };
-        var printers = new[] { Printer(Running()), Printer(paused), Printer(null, "Injoignable"), Printer(null) };
-        var c = SurveillanceBoard.Counters(printers, now).ToDictionary(x => x.Title);
-        Assert.Equal(("1", "sur 4 imprimantes"), (c["En impression"].Value, c["En impression"].Note));
-        Assert.Equal(("1", "Bambu Lab H2D", "stop warn"), (c["En pause"].Value, c["En pause"].Note, c["En pause"].Tone));
-        Assert.False(c.ContainsKey("En erreur"));
-        Assert.Equal(("2", "danger"), (c["Alertes"].Value, c["Alertes"].Tone));
-        Assert.Equal(("1", "1 en connexion", "warn"), (c["Hors ligne"].Value, c["Hors ligne"].Note, c["Hors ligne"].Tone));
-        Assert.Equal(("14:30", "aujourd’hui · Bambu Lab H2D"), (c["Prochaine fin"].Value, c["Prochaine fin"].Note));
-        var calm = SurveillanceBoard.Counters([Printer(new BambuStatus("IDLE", null, null, null, null, null, 0, 0, 0, 0, 0, [], []))], now).ToDictionary(x => x.Title);
-        Assert.Equal(("0", "Aucune alerte", ""), (calm["Alertes"].Value, calm["Alertes"].Note, calm["Alertes"].Tone));
-        Assert.Equal("Toutes répondent", calm["Hors ligne"].Note);
+        var paused = Printer(Running() with { State = "PAUSE", Alerts = [] });
+        paused.StoppedAt = now.AddMinutes(-26);
+        var failed = Printer(Running() with { State = "FAILED" });
+        var printing = Printer(Running() with { RemainingMinutes = 72 });
+        var printers = new[] { printing, paused, Printer(null, "Injoignable"), failed, Printer(null) };
+
+        var s = SurveillanceBoard.Summarize(printers, now);
+
+        Assert.Equal(["err", "pause", "off", "alert"], s.Needs.Select(n => n.Kind));
+        Assert.Equal(("En pause", "26 min"), (s.Needs[1].Label, s.Needs[1].Since));
+        Assert.Equal("1 alerte", s.Needs[3].Label); // still printing, its alert waits for a look
+        // Offline printers are left out of « sur N »; the one still connecting counts.
+        Assert.Equal((1, 4), (s.Printing, s.Online));
+        Assert.Same(printing, s.Next);
+        Assert.Equal(new DateTime(2026, 12, 2, 15, 12, 0), s.End);
+        var calm = SurveillanceBoard.Summarize([Printer(new BambuStatus("IDLE", null, null, null, null, null, 0, 0, 0, 0, 0, [], []))], now);
+        Assert.Empty(calm.Needs);
+        Assert.Null(calm.Next);
     }
 }

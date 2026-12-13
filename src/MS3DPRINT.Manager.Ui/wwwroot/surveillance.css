@@ -12,20 +12,47 @@
 .board-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-left: auto; }
 .size-slider { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .size-slider input { width: 180px; accent-color: var(--accent); }
-/* The summary is a sentence, not four boxes: figures in the text colour, words muted, red only for alerts. */
-.board-summary { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; font-size: 14.5px; color: var(--muted); }
-.sum { white-space: nowrap; }
-/* The dot ends a part, so a wrapped line never starts with one. */
-.sum:not(:last-child)::after { content: "·"; margin: 0 12px; color: var(--faint); }
-.sum strong { color: var(--text); font-weight: 600; }
-.sum.danger, .sum.danger strong { color: var(--danger); }
-.sum.warn strong { color: var(--warn); }
-.sum .faint { margin-left: .3em; }
-/* On the workshop screen (separate window or full screen) the summary is read from across the room: sized from the
-   screen width, figures in bold, about 36 px on a 1920 px screen. */
-.board.separate .board-summary, .board:fullscreen .board-summary { font-size: clamp(18px, 1.9vw, 56px); gap: .2em 0; letter-spacing: -.01em; }
-.board.separate .sum strong, .board:fullscreen .sum strong { font-weight: 700; }
-.board.separate .sum:not(:last-child)::after, .board:fullscreen .sum:not(:last-child)::after { margin: 0 .6em; }
+/* Banner (11 décembre 2026, docs/maquettes/2026-12-11-bandeau-surveillance.html): what waits for someone on the left as short
+   buttons, the worst first; the workshop at work on the right. Sized in em: on the workshop screen it grows with the screen. */
+.hud { display: flex; align-items: center; gap: .85em 2em; flex-wrap: wrap; font-size: 14px; }
+.board.separate .hud, .board:fullscreen .hud { font-size: clamp(15px, 1.35vw, 40px); }
+.needs { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; min-width: 0; }
+.need { --c: var(--warn); display: inline-flex; align-items: center; gap: .6em; height: 2.6em; padding: 0 1em 0 .85em; border-radius: 99px;
+        border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent);
+        color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; transition: background .15s; }
+.need:hover { background: color-mix(in srgb, var(--c) 24%, transparent); }
+.need:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+.need.err { --c: var(--danger); }
+/* Offline: no longer watched at all, so seen, never greyed out. */
+.need.off { --c: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); border-color: color-mix(in srgb, var(--text) 35%, transparent); }
+.need.alert { background: transparent; }
+.need i { width: .7em; height: .7em; border-radius: 50%; background: var(--c); flex: none; }
+/* Same beat as the outline of the stopped cards (pcard-signal, 1.6 s). */
+.need.err i, .need.pause i { box-shadow: 0 0 .8em .15em var(--c); animation: need-signal 1.6s ease-in-out infinite; }
+.need.off i { width: .6em; height: .6em; background: none; border: 2px solid var(--c); }
+.need b { font-weight: 600; }
+.need .what { color: var(--c); font-weight: 600; }
+.need.off .what { color: var(--text); }
+.need .since { color: var(--muted); font-variant-numeric: tabular-nums; }
+.more { height: 2.6em; padding: 0 1em; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.more:hover { color: var(--text); }
+.allgood { display: inline-flex; align-items: center; gap: .55em; color: var(--muted); }
+.allgood i { width: .6em; height: .6em; border-radius: 50%; background: var(--ok); }
+.calm { display: flex; align-items: center; gap: 1.6em; margin-left: auto; color: var(--muted); white-space: nowrap; }
+.calm strong { color: var(--text); font-weight: 600; }
+/* The next end in its frame: the time large, the machine and the time left under it, its bar at the bottom. */
+.calm .next { display: inline-grid; grid-template-columns: auto auto; align-items: center; gap: .15em .8em; padding: .5em 1em .6em; border-radius: .9em;
+              border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.calm .next-label { grid-row: span 2; font-size: .8em; line-height: 1.2; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.calm .next-time { font-size: 1.7em; font-weight: 700; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+.calm .next-who { font-size: .9em; }
+.calm .next-who b { color: var(--text); font-weight: 600; }
+.calm .bar { grid-column: 1 / -1; height: .3em; margin-top: .3em; border-radius: 99px; background: var(--hover); overflow: hidden; }
+.calm .bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .7s cubic-bezier(.33,1,.68,1); }
+/* A card reached from the banner: briefly framed (ms3d.spot). */
+@keyframes pcard-found { from { outline-color: var(--text); } to { outline-color: transparent; } }
+.pcard.found { outline: 3px solid transparent; outline-offset: 4px; animation: pcard-found 1.4s ease-out; }
+.pcard.stop.found { animation: pcard-signal 1.6s ease-in-out infinite, pcard-found 1.4s ease-out; }
 .cards { display: grid; gap: 24px; align-items: start; }
 
 .pcard { --tone: var(--muted); position: relative; container-type: inline-size; border-radius: 14px; border: 1px solid var(--line); background: var(--raised); overflow: hidden; }
@@ -111,15 +138,12 @@ button.pbadge:hover { text-decoration: underline; }
 .board-page > .board > .cards, .board:fullscreen > .cards { flex: 1 1 0; min-height: 0; overflow: auto; align-content: start; justify-content: center; }
 
 /* A machine that waits for someone (pause, failure) lights up: its outline pulses in its colour, its reason sits on the
-   image, and the summary line carries a blinking light (variante A, 11 décembre 2026). Still when motion is reduced. */
+   image, and its button in the banner above blinks with it (variante A, 11 décembre 2026). Still when motion is reduced. */
 @keyframes pcard-signal { 50% { box-shadow: 0 0 0 2px var(--tone), 0 0 34px 6px color-mix(in srgb, var(--tone) 45%, transparent); } }
-@keyframes sum-signal { 50% { opacity: .35; } }
+@keyframes need-signal { 50% { opacity: .35; } }
 .pcard.stop { overflow: visible; border-color: var(--tone); box-shadow: 0 0 0 1px var(--tone), 0 0 14px 0 color-mix(in srgb, var(--tone) 25%, transparent); animation: pcard-signal 1.6s ease-in-out infinite; }
 .pcard.stop .pcard-body { border-radius: inherit; overflow: hidden; }
 .pcard-stop { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; gap: .5em; padding: .55em .9em; background: color-mix(in srgb, var(--tone) 88%, black); color: #fff; font-size: 1.05em; }
 .pcard-stop strong { font-weight: 700; white-space: nowrap; }
 .pcard-stop small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
-.sum.stop.warn, .sum.stop.warn strong { color: var(--warn); }
-.sum.stop.danger, .sum.stop.danger strong { color: var(--danger); }
-.sum.stop::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .45em; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px 2px currentColor; vertical-align: .1em; animation: sum-signal 1.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .pcard.stop, .sum.stop::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pcard.stop, .need i, .pcard.found, .pcard.stop.found { animation: none; } .calm .bar i { transition: none; } }

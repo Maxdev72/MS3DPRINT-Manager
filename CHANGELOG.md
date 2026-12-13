@@ -2,7 +2,9 @@
 
 ## Prochaine version (non publiée)
 
-- Surveillance : une machine en pause ou arrêtée sur une erreur s'allume. Le contour de sa carte pulse en orange ou en rouge, la raison s'affiche sur l'image de la caméra (le texte de l'alerte, sinon depuis quand elle attend), et la ligne du haut annonce « 1 en pause » ou « 1 en erreur » avec le nom de la machine et un voyant qui clignote. Le signal reste fixe si les animations sont réduites dans Windows. Une machine en échec garde le nom de son fichier.
+- Le haut de la Surveillance devient un bandeau : à gauche, chaque machine qui attend quelqu'un a son bouton (erreur, puis pause, puis hors ligne, puis alerte sur une machine qui imprime encore), avec depuis combien de temps elle attend ; un clic amène à sa carte. Quatre boutons au plus, puis « + 2 autres ». Quand rien n'attend : « Tout tourne, rien n'attend ». À droite, le nombre d'impressions en cours sur les imprimantes qui répondent, et la prochaine fin dans son cadre : l'heure en grand, la machine, le temps restant et sa barre. Dans la fenêtre de surveillance, le bandeau grandit avec l'écran.
+
+- Surveillance : une machine en pause ou arrêtée sur une erreur s'allume. Le contour de sa carte pulse en orange ou en rouge, la raison s'affiche sur l'image de la caméra (le texte de l'alerte, sinon depuis quand elle attend), et un bandeau en haut de la page la nomme. Le signal reste fixe si les animations sont réduites dans Windows. Une machine en échec garde le nom de son fichier.
 
 - Le plein écran n'est plus proposé que dans la fenêtre de surveillance.
 

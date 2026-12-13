@@ -70,13 +70,40 @@
     }
     else
     {
-        @* One line of words: what runs, what needs a look, what does not answer, what ends next. *@
-        <p class="board-summary">
-            @foreach (var stage in Counters(Monitor.Printers, DateTime.Now))
-            {
-                @Stage(stage)
-            }
-        </p>
+        @* What waits for someone on the left (the worst first, a click reaches its card), the workshop at work on the right
+           (design 11 décembre 2026, maquette docs/maquettes/2026-12-11-bandeau-surveillance.html). *@
+        var summary = Summarize(Monitor.Printers, DateTime.Now);
+        <div class="hud">
+            <div class="needs">
+                @if (summary.Needs.Count == 0)
+                {
+                    <span class="allgood"><i aria-hidden="true"></i>@(summary.Printing > 0 ? "Tout tourne, rien n’attend" : "Rien n’attend")</span>
+                }
+                @foreach (var need in summary.Needs.Take(4))
+                {
+                    <button class="need @need.Kind" title="@("Aller à la carte de " + need.Printer.Printer.Name)" @onclick="() => Spot(need.Printer)">
+                        <i aria-hidden="true"></i><b>@need.Printer.Printer.Name</b><span class="what">@need.Label</span>
+                        @if (need.Since is { } since) { <span class="since">@since</span> }
+                    </button>
+                }
+                @if (summary.Needs.Count > 4)
+                {
+                    <button class="more" title="Aller à la suivante" @onclick="() => Spot(summary.Needs[4].Printer)">+ @(summary.Needs.Count - 4) autre@(summary.Needs.Count > 5 ? "s" : "")</button>
+                }
+            </div>
+            <div class="calm">
+                <span><strong class="num">@summary.Printing</strong> en impression sur @summary.Online</span>
+                @if (summary.Next is { } next)
+                {
+                    <span class="next">
+                        <span class="next-label">Prochaine<br />fin</span>
+                        <span class="next-time">@summary.End!.Value.ToString("HH:mm")</span>
+                        <span class="next-who"><b>@next.Printer.Name</b> · @(summary.End.Value.Date == DateTime.Today ? "dans " + Duration(next.Status!.RemainingMinutes!.Value) : PrinterCard.FinishDay(summary.End.Value))</span>
+                        <span class="bar" role="progressbar" aria-label="@("Avancement de " + next.Printer.Name)" aria-valuenow="@(next.Status!.Percent ?? 0)" aria-valuemin="0" aria-valuemax="100"><i style="width:@(next.Status!.Percent ?? 0)%"></i></span>
+                    </span>
+                }
+            </div>
+        </div>
 
         <div class="cards" @ref="cards" data-max="@CardWidth" style="grid-template-columns:repeat(auto-fill, minmax(min(100%, @(CardWidth)px), 1fr))">
             @foreach (var watched in Monitor.Printers)
@@ -115,56 +142,41 @@
     private bool Compact => Preferences.Surveillance.Compact;
     // The size is a setting of the separate window (other screen, TV); in the main window the cards keep the standard width.
     private int CardWidth => Separate ? Preferences.Surveillance.CardWidth : new SurveillanceView().CardWidth;
-    public sealed record Counter(string Title, string Icon, string Value, string Note, string Tone);
+    /// <summary>A machine that waits for someone: err (failed), pause, off (does not answer), alert (still printing).</summary>
+    public sealed record Need(WatchedPrinter Printer, string Kind, string Label, string? Since);
+    public sealed record Summary(IReadOnlyList<Need> Needs, int Printing, int Online, WatchedPrinter? Next, DateTime? End);
 
-    /// <summary>
-    /// What the workshop needs at a glance: prints running (pauses named), alerts and where, printers that do not answer
-    /// (still connecting apart), the next end. Colour only when there is something to see.
-    /// </summary>
-    public static IReadOnlyList<Counter> Counters(IReadOnlyList<WatchedPrinter> printers, DateTime now)
+    /// <summary>What waits for someone, the worst first, and the workshop at work: prints running among the printers that answer, the next end.</summary>
+    public static Summary Summarize(IReadOnlyList<WatchedPrinter> printers, DateTime now)
     {
-        var printing = printers.Count(p => p.Status?.State is "RUNNING" or "PREPARE" or "SLICING");
-        var paused = printers.Where(p => p.Offline is null && p.Status?.State == "PAUSE").ToList();
-        var failed = printers.Where(p => p.Offline is null && p.Status?.State == "FAILED").ToList();
-        var withAlerts = printers.Where(p => p.Status?.Alerts.Count > 0).ToList();
-        var alerts = withAlerts.Sum(p => p.Status!.Alerts.Count);
-        var offline = printers.Count(p => p.Offline is not null);
-        var connecting = printers.Count(p => p.Offline is null && p.Status is null);
-        var next = printers.Where(p => p.Status is { IsPrinting: true, RemainingMinutes: > 0 }).MinBy(p => p.Status!.RemainingMinutes);
-        var end = next is null ? (DateTime?)null : now.AddMinutes(next.Status!.RemainingMinutes!.Value);
-        var of = $"sur {printers.Count} imprimante{(printers.Count > 1 ? "s" : "")}";
-        static string Names(List<WatchedPrinter> list) => string.Join(" · ", list.Select(p => p.Printer.Name));
-        return
-        [
-            new("En impression", "play", printing.ToString(), printing == 0 ? "Aucune impression en cours" : of, ""),
-            // Shown only when a machine waits for someone, lit like its card.
-            .. paused.Count > 0 ? [new Counter("En pause", "pause", paused.Count.ToString(), Names(paused), "stop warn")] : Array.Empty<Counter>(),
-            .. failed.Count > 0 ? [new Counter("En erreur", "alert", failed.Count.ToString(), Names(failed), "stop danger")] : Array.Empty<Counter>(),
-            new("Alertes", "alert", alerts.ToString(), alerts == 0 ? "Aucune alerte" : string.Join(" · ", withAlerts.Select(p => p.Printer.Name)), alerts > 0 ? "danger" : ""),
-            new("Hors ligne", "printer", offline.ToString(), connecting > 0 ? $"{connecting} en connexion" : offline > 0 ? "Nouvel essai automatique" : "Toutes répondent", offline > 0 ? "warn" : ""),
-            new("Prochaine fin", "clock", end?.ToString("HH:mm") ?? "—", end is { } e ? $"{PrinterCard.FinishDay(e, now)} · {next!.Printer.Name}" : "Aucune fin prévue", ""),
-        ];
+        string? Since(WatchedPrinter p) => p.StoppedAt is { } at ? Duration((int)Math.Max(0, (now - at).TotalMinutes)) : null;
+        static string Alerts(int count) => $"{count} alerte{(count > 1 ? "s" : "")}";
+        var needs = printers.Select(p =>
+                p.Offline is not null ? new Need(p, "off", "Hors ligne", null)
+                : p.Status?.State == "FAILED" ? new Need(p, "err", "Erreur", Since(p))
+                : p.Status?.State == "PAUSE" ? new Need(p, "pause", "En pause", Since(p))
+                : p.Status?.Alerts.Count > 0 ? new Need(p, "alert", Alerts(p.Status.Alerts.Count), null)
+                : null)
+            .OfType<Need>().OrderBy(n => Array.IndexOf(Order, n.Kind)).ToArray();
+        var running = printers.Where(p => p.Offline is null && p.Status?.State is "RUNNING" or "PREPARE" or "SLICING").ToArray();
+        var next = running.Where(p => p.Status!.RemainingMinutes > 0).MinBy(p => p.Status!.RemainingMinutes);
+        return new(needs, running.Length, printers.Count(p => p.Offline is null), next, next is null ? null : now.AddMinutes(next.Status!.RemainingMinutes!.Value));
     }
 
-    private static RenderFragment Stage(Counter c) => __builder =>
+    private static readonly string[] Order = ["err", "pause", "off", "alert"];
+    private static string Duration(int minutes) => minutes >= 60 ? $"{minutes / 60} h {minutes % 60:00}" : $"{minutes} min";
+
+    private async Task Spot(WatchedPrinter printer)
     {
-        <span class="sum @c.Tone" title="@c.Note">
-            @if (c.Title == "Prochaine fin")
-            {
-                @("prochaine fin ")<strong class="num">@c.Value</strong>
-                @if (c.Value != "—") { <span class="faint">@c.Note.Split(" · ").Last()</span> }
-            }
-            else
-            {
-                <strong class="num">@c.Value</strong>@(" " + (c.Title == "Alertes" ? (c.Value is "0" or "1" ? "alerte" : "alertes") : c.Title.ToLowerInvariant()))
-                @if (c.Tone.StartsWith("stop")) { <span class="faint">@c.Note</span> }
-            }
-        </span>
-    };
+        try { await JS.InvokeVoidAsync("ms3d.spot", "card-" + printer.Printer.Id); }
+        catch (JSDisconnectedException) { }
+    }
 
     protected override async Task OnInitializedAsync()
     {
         Monitor.Changed += OnChanged;
+        // « 8 min » of a waiting machine moves on even when no printer reports.
+        clock = new Timer(_ => InvokeAsync(StateHasChanged), null, 30_000, 30_000);
         if (Monitor.Printers.Count == 0) await Refresh();
     }
 
@@ -183,5 +195,11 @@
 
     private void OpenWindow() => Desktop.OpenWindow(Pages.Surveillance.WindowPath, Pages.Surveillance.Title);
 
-    public void Dispose() => Monitor.Changed -= OnChanged;
+    private Timer? clock;
+
+    public void Dispose()
+    {
+        Monitor.Changed -= OnChanged;
+        clock?.Dispose();
+    }
 }

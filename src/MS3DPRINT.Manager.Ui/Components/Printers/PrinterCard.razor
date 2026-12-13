@@ -10,7 +10,7 @@
     edge to edge, thin progress line with a dot (a green check once done), three facts — or one panel when done or offline —
     then temperatures and AMS (not in compact mode). Every card keeps the same size whatever its state. Read only.
 *@
-<article class="pcard @Tone @(Stopped ? "stop" : "")" aria-label="@("Imprimante " + W.Printer.Name)">
+<article id="@("card-" + W.Printer.Id)" class="pcard @Tone @(Stopped ? "stop" : "")" aria-label="@("Imprimante " + W.Printer.Name)">
     <div class="pcard-body">
         <header class="pcard-head">
             <strong class="pcard-name">@W.Printer.Name</strong>

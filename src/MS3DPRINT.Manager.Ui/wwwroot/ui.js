@@ -40,6 +40,13 @@ window.ms3d.popover = (el, anchorId) => {
 };
 window.ms3d.hidePopover = el => { if (el?.matches(":popover-open")) el.hidePopover(); };
 window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+// A card reached from the Surveillance banner: brought to the middle, briefly framed so the eye finds it.
+window.ms3d.spot = id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("found"); void el.offsetWidth; el.classList.add("found");
+};
 window.ms3d.focus = selector => document.querySelector(selector)?.focus();
 // Discussions: an HTML message takes the height of its content (frame of the same origin, without scripts).
 // A received mail: as tall as its content (no scrollbar of its own) and, when it is laid out wider than the bubble (signatures
