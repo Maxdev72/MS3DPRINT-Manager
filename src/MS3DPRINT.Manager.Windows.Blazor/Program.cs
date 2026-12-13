@@ -52,6 +52,8 @@ internal static class Program
             // WebView2 rebuilds its Direct3D surface after a display change (sleep, screen off, resolution) and sometimes
             // fails once; it draws again at the next change. Closing the application for it would lose the user's work.
             if (e.Exception.StackTrace?.Contains("Microsoft.Web.WebView2.Wpf", StringComparison.Ordinal) == true) e.Handled = true;
+            // When it does not, the window concerned stays blank (seen after sleep with the window in the notification area).
+            if (e.Exception.StackTrace?.Contains("RecoverAfterDisplayChange", StringComparison.Ordinal) == true) MainWindow.OnDisplayLost();
         };
         // A background task that failed unobserved (fire and forget) still leaves its trace.
         TaskScheduler.UnobservedTaskException += (_, e) => { ErrorLog.Write(e.Exception); e.SetObserved(); };

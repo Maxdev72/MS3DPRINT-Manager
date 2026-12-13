@@ -135,7 +135,7 @@ button.pbadge:hover { text-decoration: underline; }
 
 /* Surveillance fits the window (or the screen, in full screen): the cards share the height left under the summary. */
 .board-page > .board { flex: 1 1 0; min-height: 0; }
-.board-page > .board > .cards, .board:fullscreen > .cards { flex: 1 1 0; min-height: 0; overflow: auto; align-content: start; justify-content: center; }
+.board-page > .board > .cards, .board:fullscreen > .cards { flex: 1 1 0; min-height: 0; overflow: auto; align-content: start; justify-content: center; scrollbar-gutter: stable; }
 
 /* A machine that waits for someone (pause, failure) lights up: its outline pulses in its colour, its reason sits on the
    image, and its button in the banner above blinks with it (variante A, 11 décembre 2026). Still when motion is reduced. */

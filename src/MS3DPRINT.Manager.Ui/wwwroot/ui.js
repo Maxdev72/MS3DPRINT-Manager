@@ -273,6 +273,10 @@ window.ms3d.fitCards = grid => {
             const w = Math.min((width - gapX * (c - 1)) / c, (height - gapY * (rows - 1)) / rows / ratio, max);
             if (w > best + 0.5) { best = w; columns = c; }
         }
+        // A few pixels either way are not worth a new layout: a card that wraps its file name onto another line, or a
+        // scrollbar that comes and goes, would otherwise resize the cards back and forth and the window would tremble.
+        if (best >= 260 && grid._fitted && grid._fitted.columns === columns && Math.abs(grid._fitted.width - best) < 6) return;
+        grid._fitted = best >= 260 ? { columns, width: best } : null;
         const value = best >= 260 ? `repeat(${columns}, ${Math.floor(best)}px)` : `repeat(auto-fill, minmax(min(100%, 260px), 1fr))`;
         if (grid.style.gridTemplateColumns !== value) grid.style.gridTemplateColumns = value;
     };

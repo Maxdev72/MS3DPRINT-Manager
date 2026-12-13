@@ -38,6 +38,13 @@ internal sealed class MainWindow : Window
         Content = NewView(services, startPath);
         StateChanged += (_, _) => Fit();
         IsVisibleChanged += (_, _) => Fit();
+        // After sleep WebView2 rebuilds its Direct3D surface; for a window hidden in the notification area or minimised it
+        // fails, and the page stays blank for good. Such a window gets a new view the next time it is shown or clicked.
+        Action lost = () => _redraw = true;
+        DisplayLost += lost;
+        Closed += (_, _) => DisplayLost -= lost;
+        Activated += (_, _) => Redraw(services, startPath);
+        _redrawView = () => Redraw(services, startPath);
 
         // Size and place kept between launches, in the files of the current version.
         var placement = startPath == "/" ? new WindowPlacementFile("window.json") : startPath.Contains("surveillance") ? new WindowPlacementFile("surveillance-window.json") : null;
@@ -61,6 +68,20 @@ internal sealed class MainWindow : Window
 
     private BlazorWebView? _view;
     private CoreWebView2? _web;
+    private bool _redraw;
+    private Action? _redrawView;
+    private static event Action? DisplayLost;
+
+    /// <summary>WebView2 could not rebuild its drawing surface after a display change (see Program).</summary>
+    internal static void OnDisplayLost() => DisplayLost?.Invoke();
+
+    private void Redraw(IServiceProvider services, string startPath)
+    {
+        if (!_redraw || !IsVisible || WindowState == WindowState.Minimized || _view is not { } view) return;
+        _redraw = false;
+        ErrorLog.Write(new InvalidOperationException("WebView2 : surface perdue après une mise en veille, vue reconstruite."));
+        Dispatcher.BeginInvoke(() => Recreate(view, services, startPath));
+    }
     private readonly Queue<DateTime> _recreations = new();
 
     // Out of sight (minimised or in the notification area), the pages give memory back; they keep running.
@@ -71,6 +92,7 @@ internal sealed class MainWindow : Window
         try
         {
             var hidden = WindowState == WindowState.Minimized || !IsVisible;
+            if (!hidden) _redrawView?.Invoke();
             view.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
             web.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
         }
