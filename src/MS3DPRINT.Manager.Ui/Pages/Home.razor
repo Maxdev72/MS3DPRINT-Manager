@@ -17,12 +17,14 @@
 @inject CameraHub Cameras
 @inject IServiceProvider Services
 @inject IJSRuntime JS
+@inject UiPreferences Preferences
 @implements IDisposable
 
 @*
     Tableau de bord (design 13 décembre 2026, docs/maquettes/2026-12-13-tableau-de-bord-v3.html): it fits the window,
-    never scrolls. « Maintenant » is the one thing to do; four figures; then three columns that share the height left —
-    the machines with a still of their camera, the day and the week, the tasks, the requests and the recent files.
+    never scrolls. « Maintenant » is the one thing to do; four figures; the machines with a still of their camera, the day
+    and the week, the tasks, the requests and the recent files. Each box sits on a 3 × 6 grid that fills the window, at one of the sizes drawn for it;
+    « Disposer » lets one move and resize them (ms3d.dashEdit), and the layout is kept in this PC's interface choices.
     A list shows the lines that fit whole, then « + N de plus » (ms3d.fitLists).
 *@
 <div class="home dash" @ref="page">
@@ -32,8 +34,18 @@
             <h1 class="hero">@greeting.Hello <span class="faint">@greeting.Sentence</span></h1>
         </div>
         <div class="row-actions wrap">
+            @if (editing)
+            {
+                <span class="faint arrange-hint">Glissez une case pour la déplacer ou l’échanger, son coin pour la redimensionner.</span>
+                <button class="btn" @onclick="ResetLayout">Rétablir</button>
+                <button class="btn primary" @onclick="() => Arrange(false)">Terminé</button>
+            }
+            else
+            {
+                <button class="btn arrange-btn" title="Déplacer et redimensionner les cases de l’accueil" @onclick="() => Arrange(true)"><Icon Name="grid" Size="15" />Disposer</button>
             <a class="btn" href="estimations"><Icon Name="calc" Size="15" />Nouvelle estimation</a>
             <a class="btn primary" href="projets?nouveau=1"><Icon Name="plus" Size="15" />Nouveau projet</a>
+            }
         </div>
     </header>
 
@@ -54,6 +66,8 @@
         else
         {
             var first = actions.FirstOrDefault();
+            <div class="board @(editing ? "editing" : "")" @ref="board">
+            <div class="tile" @attributes="@Tile("now")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }
             <section class="now @(first is null ? "calm" : "")" aria-labelledby="now-title">
                 <div class="now-label"><i aria-hidden="true"></i>Maintenant</div>
                 @if (first is null)
@@ -65,7 +79,7 @@
                 }
                 else
                 {
-                    <div>
+                    <div class="now-main" @key="first.Href">
                         <h2 id="now-title">@first.Title</h2>
                         <p>@first.Detail</p>
                         <div class="row-actions"><a class="btn primary" href="@first.Href">@first.Button</a></div>
@@ -81,17 +95,33 @@
                         </div>
                     }
                 }
-            </section>
+            </section></div>
 
-            <section class="kpis" aria-label="À traiter">
-                <a class="kpi" href="demandes"><span class="muted">Demandes à traiter</span><span class="kpi-value num @(toHandle > 0 ? "warn" : "")">@toHandle</span><span class="faint">nouvelles, à préciser ou à chiffrer</span></a>
-                <a class="kpi" href="projets?statut=A_FAIRE"><span class="muted">Devis en attente</span><span class="kpi-value num">@dashboard.QuoteCount</span><span class="faint">projets à chiffrer ou relancer</span></a>
-                <a class="kpi" href="projets"><span class="muted">Projets en cours</span><span class="kpi-value num">@dashboard.ActiveCount</span><span class="faint">@(dashboard.LateCount > 0 ? $"dont {dashboard.LateCount} en retard" : "aucun en retard")</span></a>
-                <a class="kpi" href="discussions"><span class="muted">Messages non lus</span><span class="kpi-value num">@unread</span><span class="faint">dans Discussions</span></a>
-            </section>
+            <div class="tile" @attributes="@Tile("kpis")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }<section class="kpis" aria-label="À traiter">
+                <a class="kpi @(toHandle > 0 ? "hot" : "zero")" href="demandes">
+                    <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="inbox" Size="15" /></span><span>Demandes à traiter</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
+                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@toHandle"><span class="sr-only">@toHandle</span></span>@if (NewRequests > 0) { <span class="kpi-pill">@NewRequests nouvelle@(NewRequests > 1 ? "s" : "")</span> }</span>
+                    <span class="kpi-sub">@(toHandle > 0 ? "à lire, à préciser ou à chiffrer" : "aucune en attente")</span>
+                </a>
+                <a class="kpi @(dashboard.QuoteCount > 0 ? "info" : "zero")" href="projets?statut=A_FAIRE">
+                    <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="file" Size="15" /></span><span>Devis en attente</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
+                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@dashboard.QuoteCount"><span class="sr-only">@dashboard.QuoteCount</span></span></span>
+                    <span class="kpi-sub">@(dashboard.QuoteCount > 0 ? "projets à chiffrer ou à relancer" : "aucun devis en suspens")</span>
+                </a>
+                <a class="kpi @(dashboard.ActiveCount > 0 ? "info" : "zero")" href="projets">
+                    <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="folder" Size="15" /></span><span>Projets en cours</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
+                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@dashboard.ActiveCount"><span class="sr-only">@dashboard.ActiveCount</span></span>@if (dashboard.LateCount > 0) { <span class="kpi-pill">@dashboard.LateCount en retard</span> }</span>
+                    <span class="kpi-sub">@(dashboard.LateCount > 0 ? "échéance dépassée à rattraper" : dashboard.ActiveCount > 0 ? "tous dans les temps" : "aucun projet ouvert")</span>
+                </a>
+                <a class="kpi @(unread > 0 ? "info" : "zero")" href="discussions">
+                    <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="mail" Size="15" /></span><span>Messages non lus</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
+                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@unread"><span class="sr-only">@unread</span></span></span>
+                    <span class="kpi-sub">@(unread > 0 ? "dans Discussions" : "boîtes à jour")</span>
+                </a>
+            </section></div>
 
-            <div class="colm">
-                <section class="block fill" aria-labelledby="w-title">
+            <div class="tile" @attributes="@Tile("atelier")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }
+                <section class="block" aria-labelledby="w-title">
                     <div class="section-head"><h2 id="w-title">À l’atelier</h2><a class="lnk" href="surveillance">Surveillance</a></div>
                     @if (Monitor.Printers.Count == 0)
                     {
@@ -99,30 +129,33 @@
                     }
                     else
                     {
-                        <div class="rig">
+                        @* Camera tiles as large as the block allows (4:3 to 2:1, one or two columns by its shape): the name and the state sit on the image. *@
+                        <div class="rig"><div class="rig-grid n@(Monitor.Printers.Count)" style="--r2:@((Monitor.Printers.Count + 1) / 2)">
                             @foreach (var w in Monitor.Printers)
                             {
                                 var (state, tone, percent) = Machine(w);
-                                <a class="machine @(tone == "warn" ? "paused" : "")" href="surveillance" title="Voir sur Surveillance">
-                                    <div class="shot">
-                                        @if (w.Offline is null && Feed(w) is { } feed)
-                                        {
-                                            @* One still every 30 s (camera.js, data-fps): the live video stays on Surveillance. *@
-                                            <img data-camera="@feed.Url" data-fps="0.0333" src="@feed.Url" alt="@("Caméra de " + w.Printer.Name)" />
-                                        }
-                                    </div>
+                                <a class="machine @tone" href="surveillance" title="Voir sur Surveillance">
+                                    @if (w.Offline is null && Feed(w) is { } feed)
+                                    {
+                                        @* One image every 5 s (camera.js, data-fps): alive without the cost of the live video of Surveillance. *@
+                                        <img data-camera="@feed.Url" data-fps="0.2" src="@feed.Url" alt="@("Caméra de " + w.Printer.Name)" />
+                                    }
+                                    else
+                                    {
+                                        <span class="no-shot" aria-hidden="true"><Icon Name="printer" Size="22" /></span>
+                                    }
                                     <span class="machine-name">@w.Printer.Name</span>
-                                    <span class="machine-state @tone"><span class="dot" aria-hidden="true"></span>@state</span>
+                                    <span class="machine-foot"><span class="machine-state @tone"><span class="dot" aria-hidden="true"></span>@state</span>@if (percent is { } pc) { <span class="num">@pc %</span> }</span>
                                     <span class="machine-bar" role="progressbar" aria-valuenow="@(percent ?? 0)" aria-valuemin="0" aria-valuemax="100" aria-label="@("Progression de " + w.Printer.Name)"><span style="width:@(percent ?? 0)%"></span></span>
                                 </a>
                             }
-                        </div>
+                        </div></div>
                     }
                 </section>
             </div>
 
-            <div class="colm">
-                <section class="block dayline fill" aria-labelledby="d-title">
+            <div class="tile" @attributes="@Tile("journee")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }
+                <section class="block dayline" aria-labelledby="d-title">
                     <div class="section-head"><h2 id="d-title">La journée</h2><a class="lnk" href="calendrier">Calendrier</a></div>
                     @if (day.Count == 0)
                     {
@@ -142,7 +175,9 @@
                     </div>
                     <a class="lnk more" href="calendrier" data-more="événement" hidden></a>
                 </section>
-                <section class="block week fill" aria-labelledby="wk-title">
+            </div>
+            <div class="tile" @attributes="@Tile("semaine")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }
+                <section class="block week" aria-labelledby="wk-title">
                     <div class="section-head"><h2 id="wk-title">Cette semaine</h2><a class="lnk" href="calendrier">Calendrier</a></div>
                     @if (week.Count == 0)
                     {
@@ -159,8 +194,8 @@
                 </section>
             </div>
 
-            <div class="colm">
-                <section class="block fill" aria-labelledby="t-title">
+            <div class="tile" @attributes="@Tile("taches")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }
+                <section class="block" aria-labelledby="t-title">
                     <div class="section-head"><h2 id="t-title">Tâches</h2><a class="lnk" href="taches">Toutes les tâches</a></div>
                     @if (dueTasks.Count == 0)
                     {
@@ -172,7 +207,7 @@
                             <h3 class="task-group @(group.Key ? "warn" : "")">@(group.Key ? "En retard" : "Aujourd’hui")</h3>
                             @foreach (var task in group)
                             {
-                                <div class="li home-task" @key="(task.Id, taskVersion)">
+                                <div class="li home-task @(leaving.Contains(task.Id) ? "leaving" : "")" @key="(task.Id, taskVersion)">
                                     <input type="checkbox" class="task-check" aria-label="@("Terminer : " + task.Title)" @onchange="e => Tick(task, e.Value is true)" />
                                     <a class="li-text row-link" href="@($"taches?tache={task.Id}")">
                                         <span class="li-title">@task.Title</span>
@@ -184,23 +219,29 @@
                     </div>
                     <a class="lnk more" href="taches" data-more="tâche" hidden></a>
                 </section>
+            </div>
+            <div class="tile" @attributes="@Tile("demandes")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }
                 <section class="block" aria-labelledby="r-title">
                     <div class="section-head"><h2 id="r-title">Demandes du site</h2><a class="lnk" href="demandes">Demandes</a></div>
                     <div class="stages">
                         @foreach (var s in stages)
                         {
-                            <a class="stage @(s.Attention ? "attn" : "")" href="demandes"><span class="name">@s.Label</span><span class="count num">@s.Count</span>
+                            <a class="stage @(s.Attention ? "attn" : "")" href="demandes"><span class="name">@s.Label</span><span class="count num" style="--v:@s.Count"><span class="sr-only">@s.Count</span></span>
                                 <span class="machine-bar" aria-hidden="true"><span style="width:@(stagesMax == 0 ? 0 : s.Count * 100 / stagesMax)%"></span></span></a>
                         }
                     </div>
                 </section>
-                @if (recent.Count > 0 || recentError is not null)
-                {
-                    <section class="block fill recent-block" aria-labelledby="f-title">
+            </div>
+            <div class="tile" @attributes="@Tile("recents")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }
+                    <section class="block recent-block" aria-labelledby="f-title">
                         <div class="section-head"><h2 id="f-title">Fichiers récents</h2></div>
                         @if (recentError is not null)
                         {
                             <p class="faint list-empty">Récents indisponibles. Les fichiers restent accessibles depuis vos projets et dossiers.</p>
+                        }
+                        else if (recent.Count == 0)
+                        {
+                            <p class="faint list-empty">Aucun fichier ouvert récemment.</p>
                         }
                         <div class="list">
                             @foreach (var item in recent)
@@ -215,7 +256,7 @@
                             }
                         </div>
                     </section>
-                }
+            </div>
             </div>
         }
     }
@@ -237,10 +278,16 @@
     private IReadOnlyList<Dashboard.Stage> stages = [];
     private (string Hello, string Sentence) greeting = ("Bonjour.", "");
     private int toHandle, stagesMax, unread;
+    private int NewRequests => stages.FirstOrDefault(s => s.Key == "nouveau")?.Count ?? 0;
     private QuoteInbox? inbox;
     private MailCenter? mail;
     private readonly Dictionary<Guid, CameraFeed> feeds = [];
     private Timer? clock;
+    private bool editing, editChanged;
+    private ElementReference board;
+    private DotNetObjectReference<Home>? self;
+    private IReadOnlyList<DashTile>? layoutCache;
+    private IReadOnlyList<DashTile> Layout => layoutCache ??= Dashboard.Valid(Preferences.Dashboard) ?? Dashboard.DefaultLayout;
 
     protected override async Task OnInitializedAsync()
     {
@@ -257,7 +304,15 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        try { await JS.InvokeVoidAsync("ms3d.fitLists", page); }
+        try
+        {
+            await JS.InvokeVoidAsync("ms3d.fitLists", page);
+            if (editChanged)
+            {
+                editChanged = false;
+                await JS.InvokeVoidAsync("ms3d.dashEdit", board, editing ? self ??= DotNetObjectReference.Create(this) : null);
+            }
+        }
         catch (JSDisconnectedException) { }
     }
 
@@ -284,13 +339,14 @@
         }
     }
 
-    /// <summary>Changes on every tick or undo, so a task brought back by « Annuler » gets a fresh, unticked box.</summary>
+    /// <summary>Changes on a tick or an undo only (never on a printer report, which would rebuild every line), so a task
+    /// brought back by « Annuler » gets a fresh, unticked box.</summary>
     private int taskVersion;
+    private readonly HashSet<Guid> leaving = [];
 
     private void Compute()
     {
         if (dashboard is null) return;
-        taskVersion++;
         var now = DateTime.Now;
         var tasks = (IReadOnlyList<WorkTask>?)sheet?.Tasks ?? [];
         dueTasks = tasks.Where(t => !t.IsDeleted && !t.IsCompleted && t.DueDate <= today).OrderBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).ToArray();
@@ -320,11 +376,18 @@
     private async Task Tick(WorkTask task, bool completed)
     {
         if (!completed || sheet is null) return;
+        leaving.Add(task.Id);
+        StateHasChanged();
+        await Task.Delay(380);
+        leaving.Remove(task.Id);
+        // A new key only here: a ticked box must not stay ticked on the line that takes its place.
+        taskVersion++;
         if (await sheet.ChangeAsync(task.Id, t => t with { CompletedAt = DateTimeOffset.UtcNow }) is { } failure) { Notifications.Notify(failure, error: true); return; }
         Compute();
         Notifications.Notify($"« {task.Title} » terminée.", action: ("Annuler", () => _ = InvokeAsync(async () =>
         {
             if (await sheet.ChangeAsync(task.Id, t => t with { CompletedAt = null }) is { } error) Notifications.Notify(error, error: true);
+            taskVersion++;
             Compute();
             StateHasChanged();
         })));
@@ -360,8 +423,55 @@
         else Notifications.Notify("Le dossier de ce fichier est indisponible.", error: true);
     }
 
+    /// <summary>Where a box sits on the grid, and in edit mode what the keyboard and a screen reader need to move it.</summary>
+    private Dictionary<string, object> Tile(string id)
+    {
+        var t = Layout.First(t => t.Id == id);
+        var (_, label, sizes) = Dashboard.Tiles.First(x => x.Id == id);
+        var attributes = new Dictionary<string, object>
+        {
+            ["data-tile"] = id, ["data-c"] = t.C, ["data-r"] = t.R, ["data-w"] = t.W, ["data-h"] = t.H,
+            ["data-sizes"] = string.Join(' ', sizes.Select(s => $"{s.W}x{s.H}")),
+            // order: the reading order once the window is too narrow for the grid (one column).
+            ["style"] = $"grid-area:{t.R} / {t.C} / span {t.H} / span {t.W};--h:{t.H};order:{t.R * Dashboard.Columns + t.C}"
+        };
+        if (editing)
+        {
+            attributes["tabindex"] = "0";
+            attributes["role"] = "group";
+            attributes["aria-label"] = $"{label} : colonne {t.C}, bande {t.R}, {t.W} sur {t.H}. Flèches pour déplacer, Maj et flèches pour changer de taille.";
+        }
+        return attributes;
+    }
+
+    private void Arrange(bool on)
+    {
+        editing = on;
+        editChanged = true;
+    }
+
+    private void ResetLayout()
+    {
+        layoutCache = Dashboard.DefaultLayout;
+        Preferences.Dashboard = null;
+    }
+
+    /// <summary>A layout from the page's editor: kept if it is one the page can show (checked again here), refused otherwise.</summary>
+    [JSInvokable]
+    public async Task<bool> Place(DashTile[] tiles)
+    {
+        var valid = Dashboard.Valid(tiles);
+        await InvokeAsync(() =>
+        {
+            if (valid is not null) { layoutCache = valid; Preferences.Dashboard = valid; }
+            StateHasChanged();
+        });
+        return valid is not null;
+    }
+
     public void Dispose()
     {
+        self?.Dispose();
         Opener.RecentChanged -= OnRecentChanged;
         Monitor.Changed -= OnMonitor;
         if (inbox is not null) inbox.Changed -= OnData;

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Tableau de bord — tailles cohérentes (proposition v6)</title>
+<style>
+  :root { --bg:#0F0F12; --raised:#18181D; --line:#2A2A31; --text:#F4F4F5; --muted:#A1A1AA; --faint:#71717A; --accent:#7C8CFF; --ok:#4ADE80; --warn:#F2B94B; --danger:#F87171; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 48px 40px 80px; }
+  h1 { font-size: 28px; font-weight: 500; letter-spacing: -.02em; margin: 0 0 6px; }
+  h2 { font-size: 18px; font-weight: 500; margin: 56px 0 14px; }
+  p.lead { color: var(--muted); max-width: 72ch; margin: 0; }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+  .rule { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
+  .rule div { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .rule b { display: block; font-weight: 500; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  td .why { color: var(--faint); font-size: 12.5px; }
+  .sizes { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .mini { display: grid; grid-template-columns: repeat(3, 14px); grid-template-rows: repeat(6, 9px); gap: 2px; }
+  .mini i { background: #24242B; border-radius: 2px; }
+  .mini b { border-radius: 2px; background: var(--accent); }
+  .layouts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 28px; }
+  .layout h3 { font-size: 14px; font-weight: 500; margin: 0 0 10px; }
+  .board { aspect-ratio: 16 / 10; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); grid-template-rows: repeat(6, minmax(0,1fr)); gap: 7px;
+           padding: 10px; background: #0B0B0E; border: 1px solid var(--line); border-radius: 12px; }
+  .box { background: var(--raised); border: 1px solid #26262D; border-radius: 8px; padding: 6px 8px; font-size: 11.5px; color: var(--muted); overflow: hidden; }
+  .box.now { border-left: 2px solid var(--accent); color: var(--text); }
+  .box.cam { background: linear-gradient(160deg, #2A2F38, #121418); color: var(--text); }
+  .note { margin-top: 10px; color: var(--faint); font-size: 12.5px; }
+  .edit { position: relative; }
+  .edit .box { outline: 1px dashed #3A3A44; outline-offset: 2px; }
+  .edit .box.drag { outline: 1.5px solid var(--accent); transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,.4); }
+  .edit .box.ghost { background: transparent; border: 1.5px dashed var(--accent); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; background: #23232A; color: var(--muted); font-size: 12px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Accueil : des tailles cohérentes</h1>
+  <p class="lead">Aujourd’hui, chaque case accepte n’importe quelle taille de la grille 12 × 12. J’ai mesuré les huit cases à chaque taille (de 3 à 12 colonnes, de 2 à 12 rangées, sur 1366 × 680, 1440 × 860 et 1920 × 1040). Résultat : beaucoup de tailles donnent soit du contenu qui ne tient pas, soit une case aux trois quarts vide. Proposition : un jeu de tailles court, où chaque taille a été pensée pour son contenu.</p>
+
+  <h2>Ce que montre la mesure</h2>
+  <table>
+    <tr><th>Case</th><th>Ce qu’elle contient</th><th>Mesure</th></tr>
+    <tr><td>Maintenant</td><td>Contenu fixe : une action, son détail, « Ensuite »</td><td>Déborde sous 3 rangées (étroite) ou 4 rangées (large). À 6 rangées et plus, moitié vide (50 %), un quart à 12.</td></tr>
+    <tr><td>Chiffres</td><td>Quatre chiffres</td><td>Déborde sur 2 rangées. Plus grand, les chiffres s’étirent sans rien montrer de plus.</td></tr>
+    <tr><td>Demandes du site</td><td>Contenu fixe : quatre étapes</td><td>Pleine sur 2 rangées ; 57 % sur 3, 34 % sur 4, 11 % sur 12.</td></tr>
+    <tr><td>À l’atelier</td><td>Les caméras</td><td>S’adapte à toute taille dès 3 rangées. Sur 2 rangées, les vignettes ne tiennent pas (251 %).</td></tr>
+    <tr><td>La journée, Cette semaine, Fichiers récents</td><td>Listes</td><td>Plus de place = plus de lignes. Sur 2 rangées : 1 ligne et « + 2 de plus ».</td></tr>
+    <tr><td>Tâches</td><td>Liste groupée (En retard / Aujourd’hui)</td><td>Sur 2 à 4 rangées, le titre du groupe prend la place d’une tâche : il faut 2 bandes au moins.</td></tr>
+  </table>
+
+  <h2>La règle proposée</h2>
+  <div class="rule">
+    <div><b>3 colonnes × 6 bandes</b><span class="muted">La largeur d’une case : un tiers, deux tiers ou toute la largeur. Sa hauteur : de 1 à 6 bandes. Plus de tailles « entre deux ».</span></div>
+    <div><b>Chaque case a ses tailles</b><span class="muted">Les cases à contenu fixe ont une hauteur fixe ; les listes et les caméras grandissent. Le coin saute d’une taille permise à la suivante.</span></div>
+    <div><b>Pas de trou</b><span class="muted">Après un déplacement, les cases remontent pour combler les vides. La page reste pleine, alignée, sans espace mort.</span></div>
+  </div>
+
+  <h2>Les tailles permises, case par case</h2>
+  <table>
+    <tr><th>Case</th><th>Tailles</th><th>Pourquoi</th></tr>
+    <tr><td>Maintenant</td><td><div class="sizes" data-sizes="1x2 2x2 3x2"></div></td><td class="why">Toujours 2 bandes : assez pour l’action et « Ensuite », jamais de vide.</td></tr>
+    <tr><td>Chiffres</td><td><div class="sizes" data-sizes="1x2 2x1 3x1"></div></td><td class="why">Un tiers : 2 × 2. Plus large : les quatre sur une ligne, sur 1 bande (variante en ligne à créer).</td></tr>
+    <tr><td>Demandes du site</td><td><div class="sizes" data-sizes="1x1 2x1 3x1"></div></td><td class="why">1 bande : les quatre étapes tiennent, rien de vide.</td></tr>
+    <tr><td>À l’atelier</td><td><div class="sizes" data-sizes="1x2 1x4 1x6 2x2 2x3 2x4 3x2 3x3"></div></td><td class="why">De 2 à 6 bandes, toute largeur : les caméras se répartissent sur 1, 2 ou 4 colonnes selon la forme.</td></tr>
+    <tr><td>La journée, Cette semaine, Fichiers récents</td><td><div class="sizes" data-sizes="1x1 1x2 1x3 1x4 1x6 2x1 2x2 2x3"></div></td><td class="why">Listes : de 1 à 6 bandes. En deux tiers, la liste passe sur deux colonnes.</td></tr>
+    <tr><td>Tâches</td><td><div class="sizes" data-sizes="1x2 1x3 1x4 1x6 2x2 2x3"></div></td><td class="why">2 bandes au moins, pour voir un groupe et ses tâches.</td></tr>
+  </table>
+  <p class="note">Le mini-plan de chaque taille représente l’écran entier (3 colonnes × 6 bandes).</p>
+
+  <h2>Trois dispositions possibles</h2>
+  <div class="layouts">
+    <div class="layout"><h3>Par défaut</h3><div class="board" data-layout="now:1,1,2,2 kpis:3,1,1,2 atelier:1,3,1,4 journee:2,3,1,2 semaine:2,5,1,2 taches:3,3,1,2 demandes:3,5,1,1 recents:3,6,1,1"></div>
+      <p class="note">Celle d’aujourd’hui, posée sur les bandes.</p></div>
+    <div class="layout"><h3>Atelier en grand</h3><div class="board" data-layout="atelier:1,1,2,3 now:3,1,1,2 kpis:3,3,1,2 journee:1,4,1,2 taches:2,4,1,3 demandes:3,5,1,1 recents:3,6,1,1 semaine:1,6,1,1"></div>
+      <p class="note">Pour une journée de production : les caméras d’abord.</p></div>
+    <div class="layout"><h3>Agenda d’abord</h3><div class="board" data-layout="now:1,1,2,2 kpis:3,1,1,2 journee:1,3,2,2 taches:3,3,1,2 semaine:1,5,2,1 atelier:3,5,1,2 demandes:1,6,1,1 recents:2,6,1,1"></div>
+      <p class="note">La journée et la semaine sur deux tiers, en deux colonnes de lignes.</p></div>
+  </div>
+
+  <h2>Le mode « Disposer », plus calme</h2>
+  <div class="layouts" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center;">
+    <div class="board edit" data-layout="now:1,1,2,2 kpis:3,1,1,2 atelier:1,3,1,4 journee:2,3,1,2 semaine:2,5,1,2 taches:3,3,1,2 demandes:3,5,1,1 recents:3,6,1,1" data-drag="taches"></div>
+    <div class="muted">
+      <p>Les cases gardent un cadre pointillé léger, qui ne s’affirme qu’au survol. Rien ne reste allumé après avoir lâché une case.</p>
+      <p>Pendant un glisser, la case se soulève et une <b style="font-weight:500;color:var(--text)">empreinte</b> montre où elle va tomber, déjà à la bonne taille permise. Les autres cases s’écartent ou remontent en direct.</p>
+      <p>Au clavier : les flèches déplacent d’une colonne ou d’une bande, Maj + flèches passent à la taille permise suivante.</p>
+    </div>
+  </div>
+</main>
+<script>
+  const names = { now: "Maintenant", kpis: "Chiffres", atelier: "À l’atelier", journee: "La journée", semaine: "Cette semaine", taches: "Tâches", demandes: "Demandes du site", recents: "Fichiers récents" };
+  document.querySelectorAll("[data-sizes]").forEach(el => el.dataset.sizes.split(" ").forEach(s => {
+    const [w, h] = s.split("x").map(Number), m = document.createElement("span");
+    m.className = "mini"; m.title = `${w} colonne${w > 1 ? "s" : ""} × ${h} bande${h > 1 ? "s" : ""}`;
+    for (let i = 0; i < 18; i++) m.appendChild(document.createElement("i"));
+    const b = document.createElement("b"); b.style.gridArea = `1 / 1 / span ${h} / span ${w}`; m.appendChild(b);
+    m.querySelectorAll("i").forEach((c, i) => { c.style.gridArea = `${Math.floor(i / 3) + 1} / ${i % 3 + 1}`; });
+    el.appendChild(m);
+  }));
+  document.querySelectorAll("[data-layout]").forEach(board => board.dataset.layout.split(" ").forEach(part => {
+    const [id, pos] = part.split(":"), [c, r, w, h] = pos.split(",").map(Number), box = document.createElement("div");
+    box.className = "box" + (id === "now" ? " now" : id === "atelier" ? " cam" : "") + (board.dataset.drag === id ? " drag" : "");
+    box.style.gridArea = `${r} / ${c} / span ${h} / span ${w}`; box.textContent = names[id];
+    board.appendChild(box);
+  }));
+  const edit = document.querySelector(".board.edit");
+  if (edit) { const g = document.createElement("div"); g.className = "box ghost"; g.style.gridArea = "5 / 3 / span 2 / span 1"; edit.appendChild(g); }
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@ using MS3DPRINT.Manager.Core.Tasks;
 using MS3DPRINT.Manager.Desktop;
 using MS3DPRINT.Manager.Desktop.Printers;
 using MS3DPRINT.Manager.Services;
+using UiDashTile = MS3DPRINT.Manager.Ui.Platform.DashTile;
 
 namespace MS3DPRINT.Manager.Ui.Components.Home;
 
@@ -114,6 +115,61 @@ public static class Dashboard
         var running = printing.Length == 1 ? "1 impression tourne" : $"{printing.Length} impressions tournent";
         return (hello, running + (night == 0 ? "." : now.Hour >= 17 ? $", {night} continuer{(night > 1 ? "ont" : "a")} cette nuit." : $", {night} jusqu’à demain."));
     }
+
+    /// <summary>
+    /// The boxes of the home page, in reading order, with the sizes each is drawn for (width in thirds, height in bands
+    /// of the 3 × 6 grid). Measured on 13 December 2026 (docs/maquettes/2026-12-13-tableau-de-bord-v6-tailles.html): a
+    /// fixed content (« Maintenant », the figures, the requests) has a fixed height, never cut and never half empty;
+    /// the lists and the cameras grow.
+    /// </summary>
+    public static readonly (string Id, string Label, (int W, int H)[] Sizes)[] Tiles =
+    [
+        ("now", "Maintenant", [(1, 2), (2, 2), (3, 2)]),
+        ("kpis", "Chiffres", [(1, 2), (2, 1), (3, 1)]),
+        ("atelier", "À l’atelier", Sizes(1..3, 2..6)),
+        ("journee", "La journée", Sizes(1..2, 1..6)),
+        ("semaine", "Cette semaine", Sizes(1..2, 1..6)),
+        ("taches", "Tâches", Sizes(1..2, 2..6)),
+        ("demandes", "Demandes du site", [(1, 1), (2, 1), (3, 1)]),
+        ("recents", "Fichiers récents", Sizes(1..2, 1..6))
+    ];
+
+    public const int Columns = 3, Bands = 6;
+
+    /// <summary>The layout it ships with: « Maintenant » and the figures on top, then the machines, the day and the week, the tasks, the requests and the files.</summary>
+    public static readonly IReadOnlyList<UiDashTile> DefaultLayout =
+    [
+        new("now", 1, 1, 2, 2), new("kpis", 3, 1, 1, 2),
+        new("atelier", 1, 3, 1, 4), new("journee", 2, 3, 1, 2), new("semaine", 2, 5, 1, 2),
+        new("taches", 3, 3, 1, 2), new("demandes", 3, 5, 1, 1), new("recents", 3, 6, 1, 1)
+    ];
+
+    /// <summary>
+    /// A layout the page can show: every box once, at one of its sizes, inside the grid, none over another.
+    /// Anything else (an older file, a box added since, a hand-edited file) gives null, and the page keeps its layout.
+    /// </summary>
+    public static IReadOnlyList<UiDashTile>? Valid(IReadOnlyList<UiDashTile>? layout)
+    {
+        if (layout is null || layout.Count != Tiles.Length) return null;
+        var taken = new bool[Columns, Bands];
+        foreach (var (id, _, sizes) in Tiles)
+        {
+            if (layout.Count(t => t.Id == id) != 1) return null;
+            var t = layout.First(t => t.Id == id);
+            if (!sizes.Contains((t.W, t.H)) || t.C < 1 || t.R < 1 || t.C + t.W - 1 > Columns || t.R + t.H - 1 > Bands) return null;
+            for (var c = t.C - 1; c < t.C - 1 + t.W; c++)
+                for (var r = t.R - 1; r < t.R - 1 + t.H; r++)
+                {
+                    if (taken[c, r]) return null;
+                    taken[c, r] = true;
+                }
+        }
+        return Tiles.Select(tile => layout.First(t => t.Id == tile.Id)).ToArray();
+    }
+
+    private static (int W, int H)[] Sizes(Range widths, Range heights) =>
+        [.. from w in Enumerable.Range(widths.Start.Value, widths.End.Value - widths.Start.Value + 1)
+            from h in Enumerable.Range(heights.Start.Value, heights.End.Value - heights.Start.Value + 1) select (w, h)];
 
     public static string Duration(TimeSpan span) => span.TotalMinutes < 60 ? $"{Math.Max(0, (int)span.TotalMinutes)} min" : $"{(int)span.TotalHours} h {span.Minutes:00}";
     private static string Ago(DateOnly day, DateOnly today) => (today.DayNumber - day.DayNumber) switch { <= 0 => "arrivée aujourd’hui", 1 => "arrivée hier", var d => $"arrivée il y a {d} j" };

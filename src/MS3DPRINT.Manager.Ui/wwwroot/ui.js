@@ -49,6 +49,9 @@ window.ms3d.fitLists = page => {
         const list = block.querySelector('.list'), more = block.querySelector('[data-more]');
         if (!list) return;
         const right = list.getBoundingClientRect().left + 4, past = el => el.getBoundingClientRect().left > right;
+        // Not one line fits beside its heading (a short window, a long title): the headings give way to the first line.
+        list.classList.remove('squeeze');
+        if (list.querySelector('.task-group') && ![...list.children].some(c => c.matches('.li') && !past(c))) list.classList.add('squeeze');
         list.querySelectorAll('.task-group').forEach(g => g.style.visibility = g.nextElementSibling && past(g.nextElementSibling) ? 'hidden' : '');
         if (!more) return;
         const hidden = [...list.children].filter(c => c.matches('.li') && past(c)).length;
@@ -56,8 +59,179 @@ window.ms3d.fitLists = page => {
         more.textContent = `+ ${hidden} ${more.dataset.more}${hidden > 1 ? 's' : ''} de plus`;
     });
     fit();
-    if (!page._fitLists) { page._fitLists = new ResizeObserver(fit); page._fitLists.observe(page); }
+    // Each list is watched: its height follows the window's, not always the page's box. observe() twice is harmless.
+    page._fitLists ??= new ResizeObserver(fit);
+    page.querySelectorAll('.block .list').forEach(list => page._fitLists.observe(list));
 };
+// Home layout editor (« Disposer »), on the 3 × 6 grid of the home page. A box keeps to the sizes drawn for it
+// (data-sizes). Dragged, it lifts and follows the pointer while a footprint shows where it will land: dropped on a box,
+// the two swap places; elsewhere, the boxes in the way move down. Then every box rises, and one above a gap at the foot of a
+// column grows into it, so the page keeps no holes. Its corner steps through its sizes. Keyboard: arrows move, Shift + arrows change size. A layout that
+// would not fit the grid is refused (red footprint). The page checks each layout again before keeping it.
+window.ms3d.dashEdit = (board, page) => {
+    board?._dashOff?.();
+    if (!board || !page) return;
+    const C = 3, R = 6, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const read = el => ({ el, id: el.dataset.tile, c: +el.dataset.c, r: +el.dataset.r, w: +el.dataset.w, h: +el.dataset.h,
+        sizes: el.dataset.sizes.split(' ').map(s => s.split('x').map(Number)) });
+    const boxes = () => [...board.children].filter(el => el.classList.contains('tile')).map(read);
+    const over = (a, b) => a.c < b.c + b.w && b.c < a.c + a.w && a.r < b.r + b.h && b.r < a.r + a.h;
+    const area = b => `${b.r} / ${b.c} / span ${b.h} / span ${b.w}`;
+    const inside = b => b.c >= 1 && b.r >= 1 && b.c + b.w - 1 <= C && b.r + b.h - 1 <= R;
+    // The fixed boxes stay; each other box, from the top, moves down below what it meets; then all rise as far as they can.
+    const settle = (all, fixed) => {
+        const placed = fixed.map(b => ({ ...b }));
+        for (const b of all.filter(b => !fixed.some(f => f.id === b.id)).map(b => ({ ...b })).sort((a, b) => a.r - b.r || a.c - b.c)) {
+            let hit;
+            while ((hit = placed.filter(p => over(b, p))).length) b.r = Math.max(...hit.map(p => p.r + p.h));
+            placed.push(b);
+        }
+        const done = [];
+        for (const b of placed.sort((a, b) => a.r - b.r || a.c - b.c)) {
+            while (b.r > 1 && !done.some(p => over({ ...b, r: b.r - 1 }, p))) b.r--;
+            done.push(b);
+        }
+        if (!done.every(inside)) return null;
+        // A gap left at the foot of a column: the box above it grows into it, if a size drawn for it allows (never the
+        // box just moved or resized: its size is the one asked for).
+        for (const b of [...done].sort((a, b) => b.r + b.h - a.r - a.h)) {
+            if (fixed.some(f => f.id === b.id)) continue;
+            while (b.r + b.h <= R && b.sizes.some(([w, h]) => w === b.w && h === b.h + 1) && !done.some(p => p !== b && over({ ...b, h: b.h + 1 }, p))) b.h++;
+        }
+        return done;
+    };
+    // Where `t` goes at (c, r): onto a box, the two swap places (each keeps its size); otherwise the others make room.
+    const plan = (all, t, c, r) => {
+        const m = { ...t, c, r };
+        if (!inside(m)) return null;
+        const under = all.find(o => o.id !== t.id && over(m, o) && c >= o.c && c < o.c + o.w && r >= o.r && r < o.r + o.h);
+        if (under) {
+            const swapped = settle(all, [m, { ...under, c: t.c, r: t.r }].filter(inside));
+            if (swapped && swapped.length === all.length) return swapped;
+        }
+        return settle(all, [m]) ?? columns(all, t, c);
+    };
+    // Last resort for a box one third wide that fits nowhere in another column: over the bands it covers, the two
+    // columns trade what they hold (only boxes one third wide, none sticking out above or below), so a tall box can
+    // still go from one side to the other.
+    const columns = (all, t, c) => {
+        if (t.w !== 1 || c === t.c) return null;
+        const band = b => b.r <= t.r + t.h - 1 && b.r + b.h - 1 >= t.r;
+        const trade = all.filter(b => band(b) && [t.c, c].some(x => b.c <= x && x <= b.c + b.w - 1));
+        if (trade.some(b => b.w !== 1 || b.r < t.r || b.r + b.h > t.r + t.h)) return null;
+        return settle(all, trade.map(b => ({ ...b, c: b.c === t.c ? c : t.c })));
+    };
+    // Shows a layout; the boxes that move glide to their place (FLIP), the one being dragged stays under the pointer.
+    const show = (all, layout, still) => {
+        const before = new Map(all.map(b => [b.el, b.el.getBoundingClientRect()]));
+        for (const b of layout ?? all) all.find(x => x.id === b.id).el.style.gridArea = area(b);
+        if (calm) return;
+        for (const b of all) {
+            if (b.el === still) continue;
+            const a = before.get(b.el), n = b.el.getBoundingClientRect();
+            if (Math.abs(a.left - n.left) + Math.abs(a.top - n.top) > 1)
+                b.el.animate([{ transform: `translate(${a.left - n.left}px, ${a.top - n.top}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        }
+    };
+    const cell = (x, y) => {
+        const r = board.getBoundingClientRect(), cs = getComputedStyle(board);
+        const gx = parseFloat(cs.columnGap) || 0, gy = parseFloat(cs.rowGap) || 0;
+        const clamp = (v, n) => Math.min(n, Math.max(1, v));
+        return { c: clamp(Math.floor((x - r.left + gx / 2) / ((r.width + gx) / C)) + 1, C), r: clamp(Math.floor((y - r.top + gy / 2) / ((r.height + gy) / R)) + 1, R) };
+    };
+    const send = layout => page.invokeMethodAsync('Place', layout.map(({ id, c, r, w, h }) => ({ id, c, r, w, h })))
+        .then(ok => { if (!ok) { const all = boxes(); show(all, null); } }, () => { const all = boxes(); show(all, null); });
+    const ghost = document.createElement('div');
+    ghost.className = 'tile-ghost';
+    let drag = null;
+    const down = e => {
+        const el = e.target.closest('.tile');
+        if (!el || el.parentElement !== board || e.button !== 0) return;
+        // No focus on a click: it would leave the box framed after the drop. The keyboard reaches it with Tab.
+        e.preventDefault();
+        const all = boxes(), t = all.find(b => b.el === el), p = cell(e.clientX, e.clientY);
+        drag = { all, t, resize: !!e.target.closest('.tile-size'), dc: p.c - t.c, dr: p.r - t.r, x: e.clientX, y: e.clientY, layout: null, id: e.pointerId };
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('dragging');
+        ghost.style.gridArea = area(t);
+        ghost.classList.remove('bad');
+        board.append(ghost);
+    };
+    const move = e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const { all, t } = drag, p = cell(e.clientX, e.clientY);
+        let target;
+        if (drag.resize) {
+            // The size drawn for this box nearest to the pointer, among those that fit where it starts.
+            const want = [p.c - t.c + 1, p.r - t.r + 1];
+            const [w, h] = t.sizes.filter(([w, h]) => inside({ ...t, w, h }))
+                .sort((a, b) => Math.abs(a[0] - want[0]) + Math.abs(a[1] - want[1]) - Math.abs(b[0] - want[0]) - Math.abs(b[1] - want[1]))[0] ?? [t.w, t.h];
+            target = { ...t, w, h };
+            drag.layout = settle(all, [target]);
+        } else {
+            target = { ...t, c: Math.min(C - t.w + 1, Math.max(1, p.c - drag.dc)), r: Math.min(R - t.h + 1, Math.max(1, p.r - drag.dr)) };
+            drag.layout = plan(all, t, target.c, target.r);
+            t.el.style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px)`;
+        }
+        const landing = drag.layout?.find(b => b.id === t.id) ?? target;
+        ghost.style.gridArea = area(landing);
+        ghost.classList.toggle('bad', !drag.layout);
+        show(all, drag.layout ?? all, drag.resize ? null : t.el);
+        if (drag.resize) t.el.style.gridArea = area(drag.layout ? landing : t);
+    };
+    const up = e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const { all, t, layout } = drag;
+        drag = null;
+        ghost.remove();
+        // The box glides from under the pointer to its slot.
+        const from = t.el.getBoundingClientRect();
+        t.el.style.transform = '';
+        t.el.classList.remove('dragging');
+        show(all, layout ?? all, t.el);
+        const to = t.el.getBoundingClientRect();
+        if (!calm) t.el.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        if (layout) send(layout);
+    };
+    const key = e => {
+        const el = e.target;
+        if (!el.classList?.contains('tile') || el.parentElement !== board) return;
+        const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const all = boxes(), t = all.find(b => b.el === el);
+        let layout;
+        if (e.shiftKey) {
+            // The next size drawn for it in that direction: wider, narrower, taller or shorter, the other side as close as can be.
+            const [w, h] = t.sizes.filter(([w, h]) => (d[0] ? Math.sign(w - t.w) === d[0] : Math.sign(h - t.h) === d[1]) && inside({ ...t, w, h }))
+                .sort((a, b) => (d[0] ? Math.abs(a[0] - t.w) - Math.abs(b[0] - t.w) || Math.abs(a[1] - t.h) - Math.abs(b[1] - t.h)
+                                      : Math.abs(a[1] - t.h) - Math.abs(b[1] - t.h) || Math.abs(a[0] - t.w) - Math.abs(b[0] - t.w)))[0] ?? [];
+            layout = w && settle(all, [{ ...t, w, h }]);
+        } else {
+            // One step that way; down or right lands on the box beside it, so the two swap.
+            const c = d[0] > 0 ? t.c + t.w : t.c + d[0], r = d[1] > 0 ? t.r + t.h : t.r + d[1];
+            layout = plan(all, t, d[0] > 0 ? Math.min(c, C - t.w + 1) : c, d[1] > 0 ? Math.min(r, R - t.h + 1) : r);
+        }
+        if (!layout) return;
+        show(all, layout, null);
+        send(layout);
+    };
+    board.addEventListener('pointerdown', down);
+    board.addEventListener('pointermove', move);
+    board.addEventListener('pointerup', up);
+    board.addEventListener('pointercancel', up);
+    board.addEventListener('keydown', key);
+    board._dashOff = () => {
+        board.removeEventListener('pointerdown', down);
+        board.removeEventListener('pointermove', move);
+        board.removeEventListener('pointerup', up);
+        board.removeEventListener('pointercancel', up);
+        board.removeEventListener('keydown', key);
+        ghost.remove();
+        board._dashOff = null;
+    };
+};
+
 window.ms3d.spot = id => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -327,3 +501,51 @@ document.addEventListener("pointerdown", e => {
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
 });
+
+// Pointer light, the whole application: a soft, slightly blue halo follows the mouse while it moves, a thin ring marks each
+// click. Drawn above everything but never in the way (pointer-events: none), outside Blazor's tree (on <body>).
+// None on touch or a pen, none when Windows asks for less motion.
+(() => {
+    if (!matchMedia('(pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const root = document.documentElement, halo = document.createElement('div');
+    halo.className = 'cursor-halo';
+    halo.setAttribute('aria-hidden', 'true');
+    let x = 0, y = 0, hx = 0, hy = 0, frame = 0, seen = '', still = 0;
+    // The theme can change at any time (Paramètres): the halo follows it.
+    const tint = () => {
+        const theme = document.querySelector('.shell')?.dataset.theme === 'light' ? 'light' : 'dark';
+        if (theme !== seen) root.dataset.halo = seen = theme;
+    };
+    // The halo glides after the pointer (a quarter of the way each frame) rather than sticking to it.
+    const glide = () => {
+        hx += (x - hx) * .22; hy += (y - hy) * .22;
+        halo.style.transform = `translate(${hx.toFixed(1)}px, ${hy.toFixed(1)}px)`;
+        frame = Math.abs(x - hx) + Math.abs(y - hy) > .5 ? requestAnimationFrame(glide) : 0;
+    };
+    addEventListener('pointermove', e => {
+        // The browser also sends moves when an animation passes under a resting pointer: same place, not a move.
+        if (e.pointerType !== 'mouse' || (e.clientX === x && e.clientY === y)) return;
+        x = e.clientX; y = e.clientY;
+        if (!halo.isConnected) { document.body.append(halo); hx = x; hy = y; }
+        tint();
+        if (!halo.classList.contains('on')) { if (!frame) { hx = x; hy = y; } halo.classList.add('on'); }
+        frame ||= requestAnimationFrame(glide);
+        // Only while the mouse moves: it fades out once the pointer rests.
+        clearTimeout(still);
+        still = setTimeout(() => halo.classList.remove('on'), 600);
+    }, { passive: true });
+    const off = () => halo.classList.remove('on');
+    root.addEventListener('pointerleave', off);
+    addEventListener('blur', off);
+    addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        tint();
+        const ring = document.createElement('div');
+        ring.className = 'cursor-ring';
+        ring.setAttribute('aria-hidden', 'true');
+        ring.style.left = e.clientX + 'px';
+        ring.style.top = e.clientY + 'px';
+        document.body.append(ring);
+        ring.addEventListener('animationend', () => ring.remove());
+    }, { passive: true });
+})();

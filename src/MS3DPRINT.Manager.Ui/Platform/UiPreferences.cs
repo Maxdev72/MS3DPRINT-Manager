@@ -6,10 +6,13 @@ namespace MS3DPRINT.Manager.Ui.Platform;
 /// <summary>Détaillées or Compactes, and the width of a card (the number of columns follows the window).</summary>
 public sealed record SurveillanceView(bool Compact = false, int CardWidth = 420);
 
+/// <summary>A box of the home page on its 3 × 6 grid: column and band of its top-left slot (from 1), width and height in slots.</summary>
+public sealed record DashTile(string Id, int C, int R, int W, int H);
+
 /// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
 public sealed class UiPreferences
 {
-    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null);
+    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null);
 
     private readonly string _path;
     private Saved _saved;
@@ -44,6 +47,13 @@ public sealed class UiPreferences
     {
         get => _saved.Surveillance ?? new();
         set { _saved = _saved with { Surveillance = value }; Save(); Changed?.Invoke(); }
+    }
+
+    /// <summary>The layout of the home page's boxes, null for the one it ships with. Not raised to other windows: only the home page reads it.</summary>
+    public IReadOnlyList<DashTile>? Dashboard
+    {
+        get => _saved.Board;
+        set { _saved = _saved with { Board = value?.ToArray() }; Save(); }
     }
 
     private void Save()

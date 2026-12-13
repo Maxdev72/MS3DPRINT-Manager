@@ -2,6 +2,15 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.12.0 — 13 décembre 2026
+
+- Accueil à disposer soi-même : « Disposer » fait glisser chaque case sur une grille de trois colonnes et six bandes. Lâchée sur une autre, les deux échangent leur place ; ailleurs, les cases gênantes descendent puis tout remonte, sans laisser de trou. Le coin d'une case passe d'une taille prévue pour elle à la suivante : « Maintenant », les chiffres et les demandes gardent une hauteur fixe (jamais coupés, jamais à moitié vides), les listes et les caméras grandissent. Au clavier : flèches pour déplacer, Maj + flèches pour changer de taille. « Rétablir » remet la disposition d'origine. La disposition est gardée sur ce PC.
+- Vignettes caméra de l'accueil plus grandes et vivantes (une image toutes les 5 secondes, nom et état sur l'image, barre d'avancement), chiffres qui comptent à l'arrivée, cadre des chiffres retravaillé, petites animations au survol et à la coche d'une tâche.
+- Un halo bleuté discret suit la souris dans tout le logiciel, seulement quand elle bouge, avec un petit cercle au clic. Rien si les animations sont réduites dans Windows.
+
+- L'accueil ne clignote plus : les tâches étaient redessinées à chaque nouvelle d'une imprimante.
+- Plus rien n'est coupé sur l'accueil : les textes passent à la ligne, le point de l'heure et les barres d'avancement s'affichent en entier, et une case trop petite défile au lieu de couper.
+
 ## Version 1.11.0 — 13 décembre 2026
 
 - Nouvel accueil en tableau de bord, sur un seul écran sans défilement. « Maintenant » montre la seule chose à faire (machine arrêtée, tâche en retard, demande à répondre ou à chiffrer, projet en retard) et les deux suivantes. À côté : les demandes à traiter, les devis en attente, les projets en cours et les messages non lus. Dessous, trois colonnes encadrées : les machines avec une image de leur caméra toutes les 30 secondes, la journée (fins d'impression, ligne de l'heure) et la semaine, puis les tâches, les demandes du site par étape et les fichiers récents. Une liste trop longue n'est jamais coupée en deux : elle annonce « + N de plus ». En fenêtre étroite, une colonne qui défile.

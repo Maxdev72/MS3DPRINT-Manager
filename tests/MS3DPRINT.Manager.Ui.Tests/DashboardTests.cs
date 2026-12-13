@@ -4,6 +4,7 @@ using MS3DPRINT.Manager.Core.Tasks;
 using MS3DPRINT.Manager.Desktop.Printers;
 using MS3DPRINT.Manager.Services;
 using MS3DPRINT.Manager.Ui.Components.Home;
+using MS3DPRINT.Manager.Ui.Platform;
 
 namespace MS3DPRINT.Manager.Ui.Tests;
 
@@ -56,5 +57,25 @@ public sealed class DashboardTests
 
         var stages = Dashboard.Stages([Request("1", "nouveau", 0), Request("2", "devis_envoye", 3), Request("3", "spam", 0)]);
         Assert.Equal([("nouveau", 1, true), ("infos_demandees", 0, false), ("a_chiffrer", 0, false), ("devis_envoye", 1, false)], stages.Select(s => (s.Key, s.Count, s.Attention)));
+    }
+
+    [Fact]
+    public void A_layout_is_kept_only_whole_inside_the_grid_at_the_sizes_drawn_and_without_overlap()
+    {
+        Assert.NotNull(Dashboard.Valid(Dashboard.DefaultLayout));
+        Assert.All(Dashboard.DefaultLayout, t => Assert.Contains((t.W, t.H), Dashboard.Tiles.Single(x => x.Id == t.Id).Sizes));
+        // Two boxes of the same size swapped stay valid, and come back in reading order.
+        var swapped = Dashboard.DefaultLayout.Select(t => t.Id switch { "journee" => t with { C = 3 }, "taches" => t with { C = 2 }, _ => t }).ToArray();
+        Assert.Equal(Dashboard.Tiles.Select(t => t.Id), Dashboard.Valid(swapped.Reverse().ToArray())!.Select(t => t.Id));
+
+        DashTile[] Change(string id, Func<DashTile, DashTile> change) => Dashboard.DefaultLayout.Select(t => t.Id == id ? change(t) : t).ToArray();
+        Assert.Null(Dashboard.Valid(null));
+        Assert.Null(Dashboard.Valid(Dashboard.DefaultLayout.Skip(1).ToArray()));                     // a box missing
+        Assert.Null(Dashboard.Valid(Change("kpis", t => t with { C = 2 })));                           // over « Maintenant »
+        Assert.Null(Dashboard.Valid(Change("recents", t => t with { R = 7 })));                        // past the last band
+        Assert.NotNull(Dashboard.Valid(Change("now", t => t with { W = 1 })));                       // a size drawn for it, a free slot left
+        Assert.Null(Dashboard.Valid(Change("now", t => t with { W = 1, H = 1 })));                     // not a size drawn for it (cut)
+        Assert.Null(Dashboard.Valid(Change("kpis", t => t with { H = 1 })));                           // nor this one
+        Assert.Null(Dashboard.Valid([.. Dashboard.DefaultLayout.Take(7), new DashTile("autre", 3, 6, 1, 1)])); // a box it does not know
     }
 }
