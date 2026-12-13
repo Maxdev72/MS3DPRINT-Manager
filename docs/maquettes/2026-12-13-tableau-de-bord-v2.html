@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette — tableau de bord (version 2)</title>
+<style>
+/* Copie des couleurs et des classes de base de app.css : la maquette s'ouvre seule, même en double-cliquant le fichier. */
+.shell[data-theme="dark"] {
+    --bg: #0B0B0D; --panel: #131316; --raised: #18181C; --hover: rgba(255,255,255,.05);
+    --line: rgba(255,255,255,.07); --field-line: #6B6B73; --text: #F4F4F5; --muted: #A1A1AA; --faint: #8B8B94;
+    --accent: #8CA0FF; --accent-soft: rgba(140,160,255,.12); --ok: #5EDB9C; --warn: #F2B94B; --danger: #F87171;
+    --shadow: none; color-scheme: dark;
+}
+.shell[data-theme="light"] {
+    --bg: #EFEFED; --panel: #FFFFFF; --raised: #FFFFFF; --hover: rgba(0,0,0,.04);
+    --line: rgba(0,0,0,.08); --field-line: #8C8C94; --text: #18181B; --muted: #52525B; --faint: #67676F;
+    --accent: #3454E6; --accent-soft: rgba(52,84,230,.08); --ok: #13804F; --warn: #9A5B00; --danger: #B42318;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.04); color-scheme: light;
+}
+.shell { display: flex; height: 100%; background: var(--bg); color: var(--text); transition: background .3s, color .3s; }
+.panel { flex: 1; min-width: 0; margin: 10px 10px 10px 0; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; transition: background .3s; }
+.content { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background .2s, opacity .2s; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--text); color: var(--panel); border-color: transparent; }
+.btn.primary:hover { opacity: .85; }
+<style>
+  html, body { margin: 0; height: 100%; }
+  .shell { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+  .shell button, .shell a { font-family: inherit; }
+  .mock-tools { position: fixed; right: 18px; bottom: 16px; z-index: 5; display: flex; gap: 8px; }
+  .shell[data-theme="dark"] .panel { background: #111114; }
+
+  /* Version 2 : trois idées neuves. « Maintenant » (la prochaine chose à faire, une seule), les machines vues par
+     leur caméra, et « La journée » qui met sur une même ligne du temps impressions, tâches et échéances.
+     Toujours uniquement des données que l'application a déjà ; aucun chiffre d'affaires (Indy). */
+  .dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; padding: 30px 38px 40px; max-width: 1680px; margin: 0 auto; }
+  .tile { position: relative; border: 1px solid var(--line); border-radius: 18px; background: var(--raised); box-shadow: var(--shadow); padding: 20px 22px; min-width: 0; }
+  .tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .tile-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+  .tile-head a { color: var(--muted); font-size: 12.5px; text-decoration: none; }
+  .tile-head a:hover { color: var(--text); }
+  .eyebrow { color: var(--faint); font-size: 12px; letter-spacing: .02em; }
+
+  /* ── En-tête : la date, puis l'état du jour en une phrase, chiffres soulignés. ── */
+  .head { grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+  .head h1 { margin: 6px 0 0; font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.25; }
+  .head h1 em { font-style: normal; color: var(--faint); font-weight: 500; }
+  .head h1 a { color: inherit; text-decoration: none; border-bottom: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+  .head .acts { display: flex; gap: 10px; }
+
+  /* ── Maintenant : une seule action mise en avant, avec ses boutons ; les deux suivantes en petit. ── */
+  .now { grid-column: span 5; display: flex; flex-direction: column; overflow: hidden;
+         background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 13%, var(--raised)) 0%, var(--raised) 60%); }
+  .now .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 600; }
+  .now .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: breathe 2.4s ease-in-out infinite; }
+  .now h3 { margin: 14px 0 6px; font-size: 21px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+  .now p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .now .go { display: flex; gap: 10px; margin-top: 18px; }
+  .then { margin-top: auto; padding-top: 18px; display: flex; flex-direction: column; gap: 0; }
+  .then .eyebrow { color: var(--faint); font-weight: 400; margin-bottom: 4px; }
+  .then a { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 13px; }
+  .then a span:last-child { color: var(--faint); white-space: nowrap; }
+  .then a:hover span:first-child { color: var(--accent); }
+
+  /* ── Indicateurs, en 2 × 3 : chiffre, sens, petite tendance sur 14 jours quand elle existe. ── */
+  .kpis { grid-column: span 7; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; overflow: hidden; }
+  .k { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); color: inherit; text-decoration: none; transition: background .2s; }
+  .k:nth-child(3n+1) { border-left: 0; } .k:nth-child(-n+3) { border-top: 0; }
+  .k:hover { background: var(--hover); }
+  .k-label { color: var(--muted); font-size: 12.5px; }
+  .k-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .k-value { font-size: 32px; font-weight: 600; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .k-note { color: var(--faint); font-size: 12px; }
+  .k.attn .k-value { color: var(--warn); }
+  .spark { width: 84px; height: 28px; }
+  .spark path { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .spark .area { fill: color-mix(in srgb, var(--accent) 14%, transparent); stroke: none; }
+
+  /* ── Machines : la caméra en vignette, l'anneau d'avancement par-dessus. ── */
+  .machines { grid-column: span 8; }
+  .mgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .m { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); color: inherit; text-decoration: none; transition: transform .2s, border-color .2s; }
+  .m:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--text) 18%, transparent); }
+  .cam { position: relative; aspect-ratio: 4 / 3; background: radial-gradient(120% 90% at 50% 30%, #3a3a42 0%, #1a1a1f 55%, #0d0d10 100%); }
+  .cam::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 45%, rgba(0,0,0,.72)); }
+  .cam .obj { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); width: 34%; height: 40%; border-radius: 40% 40% 8px 8px; background: linear-gradient(160deg, #55555f, #26262c); }
+  .cam .bed { position: absolute; left: 12%; right: 12%; bottom: 20%; height: 7%; border-radius: 3px; background: #2c2c33; }
+  .ring { position: absolute; right: 10px; bottom: 10px; z-index: 1; width: 52px; height: 52px; }
+  .ring circle { fill: none; stroke-width: 4; }
+  .ring .bg { stroke: rgba(255,255,255,.16); }
+  .ring .fg { stroke: var(--c, #8CA0FF); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; }
+  .ring text { fill: #fff; font-size: 13px; font-weight: 600; text-anchor: middle; dominant-baseline: central; font-family: inherit; }
+  .cam .tag { position: absolute; left: 10px; bottom: 12px; z-index: 1; color: #fff; font-size: 12px; line-height: 1.35; }
+  .cam .tag b { display: block; font-size: 13px; }
+  .cam .tag span { color: rgba(255,255,255,.72); }
+  .cam .liv { position: absolute; left: 9px; top: 9px; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 99px; background: rgba(0,0,0,.55); color: #fff; font-size: 10.5px; }
+  .cam .liv i { width: 6px; height: 6px; border-radius: 50%; background: #F87171; }
+  .m-foot { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 12px; color: var(--faint); }
+  .m-foot b { color: var(--text); font-weight: 600; }
+  .m.paused { border-color: color-mix(in srgb, #F2B94B 70%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, #F2B94B 35%, transparent); animation: glow 1.6s ease-in-out infinite; }
+  .m.paused .m-foot b { color: var(--warn); }
+  @keyframes glow { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, #F2B94B 18%, transparent); } }
+
+  /* ── La journée : une ligne du temps verticale, impressions, tâches et échéances mêlées. ── */
+  .day { grid-column: span 4; grid-row: span 2; display: flex; flex-direction: column; }
+  .tl { position: relative; margin-left: 52px; padding-left: 18px; border-left: 2px solid var(--line); }
+  .ev { position: relative; padding: 0 0 18px; }
+  .ev time { position: absolute; left: -72px; top: 1px; width: 44px; text-align: right; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .ev::before { content: ""; position: absolute; left: -25px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--raised); border: 2px solid var(--c, var(--accent)); }
+  .ev .t { font-size: 13.5px; } .ev .s { color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .ev.print { --c: var(--accent); } .ev.task { --c: var(--muted); } .ev.due { --c: var(--warn); } .ev.done { opacity: .55; }
+  .ev.task label { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
+  .ev.task input { margin: 2px 0 0; accent-color: var(--accent); }
+  .nowline { position: relative; height: 0; margin: 2px 0 20px; }
+  .nowline::before { content: ""; position: absolute; left: -26px; right: 0; top: 0; border-top: 1.5px dashed color-mix(in srgb, var(--danger) 70%, transparent); }
+  .nowline span { position: absolute; left: -76px; top: -8px; width: 44px; text-align: right; color: var(--danger); font-size: 11.5px; font-weight: 600; }
+  .late { margin-bottom: 16px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 12.5px; color: var(--warn); }
+  .late a { color: inherit; font-weight: 600; }
+
+  /* ── Deux semaines : chaque jour, ses échéances et les fins d'impression. ── */
+  .weeks { grid-column: span 8; }
+  .days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; }
+  .d { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 9px 0 10px; border-radius: 11px; background: var(--hover); min-height: 74px; }
+  .d small { color: var(--faint); font-size: 10.5px; text-transform: lowercase; }
+  .d b { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .d.today { background: var(--text); color: var(--panel); } .d.today small { color: inherit; opacity: .7; }
+  .d.we { background: transparent; border: 1px dashed var(--line); }
+  .dots { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; padding: 0 4px; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+  .wlegend { display: flex; gap: 16px; margin-top: 12px; color: var(--faint); font-size: 11.5px; }
+  .wlegend span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+
+  /* ── Demandes : un mini tableau en colonnes, les clients en pastilles. ── */
+  .flow { grid-column: span 6; }
+  .cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .col { border-radius: 12px; background: var(--hover); padding: 10px; min-height: 120px; }
+  .col h4 { margin: 0 0 8px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .col h4 span { color: var(--faint); font-weight: 400; }
+  .col.attn h4 { color: var(--warn); }
+  .card { display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin-top: 6px; border-radius: 9px; background: var(--raised); border: 1px solid var(--line); font-size: 12px; }
+  .av { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; font-size: 10px; font-weight: 700; color: #111; background: var(--c); }
+  .card small { display: block; color: var(--faint); font-size: 11px; }
+
+  /* ── Projets : en barre par étape, les plus pressés dessous. ── */
+  .projects { grid-column: span 6; }
+  .steps { display: flex; height: 10px; border-radius: 99px; overflow: hidden; gap: 3px; margin: 2px 0 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--faint); font-size: 11.5px; margin-bottom: 8px; }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+  .proj { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+  .proj .t { font-size: 13.5px; font-weight: 500; } .proj .s { color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .why { font-size: 12px; color: var(--muted); white-space: nowrap; } .why.hot { color: var(--warn); }
+
+  @keyframes breathe { 50% { opacity: .35; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .dash > * { animation: rise .5s cubic-bezier(.2,.8,.2,1) both; }
+  .dash > *:nth-child(2) { animation-delay: .05s } .dash > *:nth-child(3) { animation-delay: .1s } .dash > *:nth-child(4) { animation-delay: .15s }
+  .dash > *:nth-child(5) { animation-delay: .2s } .dash > *:nth-child(6) { animation-delay: .25s } .dash > *:nth-child(7) { animation-delay: .3s } .dash > *:nth-child(8) { animation-delay: .35s }
+  .ring .fg { animation: draw 1.1s cubic-bezier(.2,.8,.2,1) both .3s; }
+  @keyframes draw { from { stroke-dashoffset: 138; } }
+  @media (prefers-reduced-motion: reduce) { .dash > *, .ring .fg, .m.paused, .now .eyebrow i { animation: none !important; } }
+  @media (max-width: 1240px) { .now, .kpis, .machines, .day, .weeks, .flow, .projects { grid-column: span 12; grid-row: auto; } .mgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<div class="shell" data-theme="dark">
+<main class="panel"><div class="content">
+<div class="dash">
+
+  <header class="head">
+    <div>
+      <div class="eyebrow">Samedi 13 décembre · 17:47</div>
+      <h1>Bonjour. <em><a href="#">3 impressions</a> tournent, <a href="#">2 demandes</a> attendent un prix.</em></h1>
+    </div>
+    <div class="acts"><a class="btn">Nouvelle estimation</a><a class="btn primary">Nouveau projet</a></div>
+  </header>
+
+  <section class="tile now" aria-labelledby="now">
+    <div class="eyebrow" id="now"><i></i>Maintenant</div>
+    <h3>Relancer Mme Durand</h3>
+    <p>Devis du vase personnalisé envoyé il y a 9 jours, sans réponse. C’est le plus ancien en attente.</p>
+    <div class="go"><a class="btn primary">Écrire la relance</a><a class="btn">Voir le devis</a><a class="btn">Plus tard</a></div>
+    <div class="then">
+      <div class="eyebrow">Ensuite</div>
+      <a href="#"><span>Chiffrer la demande « Lampe articulée »</span><span>arrivée hier</span></a>
+      <a href="#"><span>Reprendre la P1S, en pause</span><span>depuis 26 min</span></a>
+    </div>
+  </section>
+
+  <section class="tile kpis" aria-label="Indicateurs">
+    <a class="k attn"><span class="k-label">Demandes à traiter</span><div class="k-row"><span class="k-value">4</span><svg class="spark" viewBox="0 0 84 28"><path class="area" d="M0 22 L12 20 L24 24 L36 16 L48 18 L60 10 L72 14 L84 6 L84 28 L0 28Z"/><path d="M0 22 L12 20 L24 24 L36 16 L48 18 L60 10 L72 14 L84 6"/></svg></div><span class="k-note">2 nouvelles · 2 à chiffrer</span></a>
+    <a class="k"><span class="k-label">Devis en attente</span><div class="k-row"><span class="k-value">3</span></div><span class="k-note">le plus ancien : 9 jours</span></a>
+    <a class="k"><span class="k-label">Projets en cours</span><div class="k-row"><span class="k-value">11</span><svg class="spark" viewBox="0 0 84 28"><path class="area" d="M0 18 L12 18 L24 16 L36 16 L48 12 L60 14 L72 10 L84 9 L84 28 L0 28Z"/><path d="M0 18 L12 18 L24 16 L36 16 L48 12 L60 14 L72 10 L84 9"/></svg></div><span class="k-note">1 en retard</span></a>
+    <a class="k attn"><span class="k-label">Tâches en retard</span><div class="k-row"><span class="k-value">2</span></div><span class="k-note">3 autres aujourd’hui</span></a>
+    <a class="k"><span class="k-label">Messages non lus</span><div class="k-row"><span class="k-value">5</span></div><span class="k-note">dans Discussions</span></a>
+    <a class="k"><span class="k-label">Machines</span><div class="k-row"><span class="k-value">3<small style="font-size:16px;color:var(--faint);font-weight:500"> / 4</small></span></div><span class="k-note">en impression · 1 en pause</span></a>
+  </section>
+
+  <section class="tile machines" aria-labelledby="mach">
+    <div class="tile-head"><h2 id="mach">Atelier</h2><a href="#">Surveillance →</a></div>
+    <div class="mgrid">
+      <a class="m"><div class="cam"><span class="liv"><i></i>En direct</span><span class="bed"></span><span class="obj"></span>
+        <div class="tag"><b>H2D</b><span>Fan_Speed_Test</span></div>
+        <svg class="ring" viewBox="0 0 52 52"><circle class="bg" cx="26" cy="26" r="22"/><circle class="fg" cx="26" cy="26" r="22" stroke-dasharray="138" stroke-dashoffset="97"/><text x="26" y="26">30</text></svg></div>
+        <div class="m-foot"><span>fin <b>18:44</b></span><span>dans 57 min</span></div></a>
+      <a class="m"><div class="cam"><span class="liv"><i></i>En direct</span><span class="bed"></span><span class="obj" style="height:52%"></span>
+        <div class="tag"><b>A1</b><span>Boule de noël gothique</span></div>
+        <svg class="ring" viewBox="0 0 52 52"><circle class="bg" cx="26" cy="26" r="22"/><circle class="fg" cx="26" cy="26" r="22" stroke-dasharray="138" stroke-dashoffset="17"/><text x="26" y="26">88</text></svg></div>
+        <div class="m-foot"><span>fin <b>21:33</b></span><span>dans 3 h 46</span></div></a>
+      <a class="m paused"><div class="cam"><span class="liv"><i></i>En direct</span><span class="bed"></span><span class="obj" style="height:24%;width:50%"></span>
+        <div class="tag"><b>P1S</b><span>Support mural ×4</span></div>
+        <svg class="ring" viewBox="0 0 52 52" style="--c:#F2B94B"><circle class="bg" cx="26" cy="26" r="22"/><circle class="fg" cx="26" cy="26" r="22" stroke-dasharray="138" stroke-dashoffset="81"/><text x="26" y="26">41</text></svg></div>
+        <div class="m-foot"><span><b>En pause</b></span><span>depuis 26 min</span></div></a>
+      <a class="m"><div class="cam"><span class="liv"><i></i>En direct</span><span class="bed"></span><span class="obj" style="height:46%;width:44%"></span>
+        <div class="tag"><b>H2S</b><span>Tête de Haka – Final</span></div>
+        <svg class="ring" viewBox="0 0 52 52"><circle class="bg" cx="26" cy="26" r="22"/><circle class="fg" cx="26" cy="26" r="22" stroke-dasharray="138" stroke-dashoffset="55"/><text x="26" y="26">60</text></svg></div>
+        <div class="m-foot"><span>fin <b>dem. 13:08</b></span><span>19 h 21</span></div></a>
+    </div>
+  </section>
+
+  <section class="tile day" aria-labelledby="day">
+    <div class="tile-head"><h2 id="day">La journée</h2><a href="#">Agenda →</a></div>
+    <div class="late">2 tâches en retard : <a href="#">Relancer Mme Durand</a>, <a href="#">Commander PETG noir</a></div>
+    <div class="tl">
+      <div class="ev task done"><time>09:00</time><label><input type="checkbox" checked><div><div class="t">Photos du vase pour le site</div></div></label></div>
+      <div class="ev print done"><time>13:20</time><div class="t">P1S bureau a terminé</div><div class="s">Boîtier capteur ×6</div></div>
+      <div class="nowline"><span>17:47</span></div>
+      <div class="ev print"><time>18:44</time><div class="t">Fin de l’H2D</div><div class="s">Fan_Speed_Test · machine libre ensuite</div></div>
+      <div class="ev task"><time>—</time><label><input type="checkbox"><div><div class="t">Emballer la commande Haka</div><div class="s">Tête de Haka · aujourd’hui</div></div></label></div>
+      <div class="ev print"><time>21:33</time><div class="t">Fin de l’A1</div><div class="s">Boule de noël gothique · 8 / 12</div></div>
+      <div class="ev due"><time>lun.</time><div class="t">Livraison Tête de Haka</div><div class="s">dans 2 jours · PH-2026-001</div></div>
+    </div>
+  </section>
+
+  <section class="tile weeks" aria-labelledby="wk">
+    <div class="tile-head"><h2 id="wk">Deux semaines</h2><a href="#">Calendrier →</a></div>
+    <div class="days">
+      <div class="d today"><small>sam.</small><b>13</b><div class="dots"><i style="--c:var(--accent)"></i><i style="--c:var(--accent)"></i></div></div>
+      <div class="d we"><small>dim.</small><b>14</b><div class="dots"><i style="--c:var(--accent)"></i></div></div>
+      <div class="d"><small>lun.</small><b>15</b><div class="dots"><i style="--c:var(--warn)"></i><i style="--c:var(--muted)"></i></div></div>
+      <div class="d"><small>mar.</small><b>16</b><div class="dots"><i style="--c:var(--muted)"></i></div></div>
+      <div class="d"><small>mer.</small><b>17</b><div class="dots"></div></div>
+      <div class="d"><small>jeu.</small><b>18</b><div class="dots"><i style="--c:var(--muted)"></i><i style="--c:var(--muted)"></i></div></div>
+      <div class="d"><small>ven.</small><b>19</b><div class="dots"><i style="--c:var(--warn)"></i></div></div>
+      <div class="d we"><small>sam.</small><b>20</b><div class="dots"></div></div>
+      <div class="d we"><small>dim.</small><b>21</b><div class="dots"></div></div>
+      <div class="d"><small>lun.</small><b>22</b><div class="dots"><i style="--c:var(--warn)"></i><i style="--c:var(--warn)"></i></div></div>
+      <div class="d"><small>mar.</small><b>23</b><div class="dots"><i style="--c:var(--muted)"></i></div></div>
+      <div class="d"><small>mer.</small><b>24</b><div class="dots"></div></div>
+      <div class="d"><small>jeu.</small><b>25</b><div class="dots"></div></div>
+      <div class="d"><small>ven.</small><b>26</b><div class="dots"><i style="--c:var(--muted)"></i></div></div>
+    </div>
+    <div class="wlegend"><span style="--c:var(--warn)">échéance de projet</span><span style="--c:var(--muted)">tâche</span><span style="--c:var(--accent)">fin d’impression</span></div>
+  </section>
+
+  <section class="tile flow" aria-labelledby="flow">
+    <div class="tile-head"><h2 id="flow">Demandes du site</h2><a href="#">Demandes →</a></div>
+    <div class="cols">
+      <div class="col attn"><h4>Nouvelles <span>2</span></h4>
+        <div class="card"><span class="av" style="--c:#8CA0FF">LM</span><div>Lampe articulée<small>hier · Lucas M.</small></div></div>
+        <div class="card"><span class="av" style="--c:#5EDB9C">SB</span><div>Pièce de drone<small>aujourd’hui · Sarah B.</small></div></div></div>
+      <div class="col"><h4>Infos demandées <span>1</span></h4>
+        <div class="card"><span class="av" style="--c:#F2B94B">TR</span><div>Maquette archi<small>il y a 3 j · Thomas R.</small></div></div></div>
+      <div class="col attn"><h4>À chiffrer <span>2</span></h4>
+        <div class="card"><span class="av" style="--c:#F87171">PH</span><div>Masques ×20<small>il y a 2 j · Pacific Hakas</small></div></div>
+        <div class="card"><span class="av" style="--c:#C4B5FD">JD</span><div>Figurine chien<small>il y a 4 j · Julie D.</small></div></div></div>
+      <div class="col"><h4>Devis envoyé <span>3</span></h4>
+        <div class="card"><span class="av" style="--c:#F9A8D4">MD</span><div>Vase personnalisé<small>il y a 9 j · Mme Durand</small></div></div>
+        <div class="card"><span class="av" style="--c:#67E8F9">BC</span><div>Supports muraux<small>il y a 2 j · Bois & Co</small></div></div></div>
+    </div>
+  </section>
+
+  <section class="tile projects" aria-labelledby="pr">
+    <div class="tile-head"><h2 id="pr">Projets en cours</h2><a href="#">Tous les projets →</a></div>
+    <div class="steps" aria-hidden="true"><i style="flex:3;background:color-mix(in srgb,var(--warn) 65%,transparent)"></i><i style="flex:5;background:var(--accent)"></i><i style="flex:2;background:color-mix(in srgb,var(--accent) 45%,transparent)"></i><i style="flex:1;background:var(--ok)"></i></div>
+    <div class="legend"><span style="--c:color-mix(in srgb,var(--warn) 65%,transparent)">3 à faire</span><span style="--c:var(--accent)">5 en fabrication</span><span style="--c:color-mix(in srgb,var(--accent) 45%,transparent)">2 en finition</span><span style="--c:var(--ok)">1 à livrer</span></div>
+    <a class="proj"><div><div class="t">Tête de Haka</div><div class="s">Pacific Hakas · emballer et livrer</div></div><span class="why hot">livraison lundi</span></a>
+    <a class="proj"><div><div class="t">Boules de Noël gothiques ×12</div><div class="s">Marché de Noël · 8 / 12 imprimées, sur l’A1</div></div><span class="why">19 déc.</span></a>
+    <a class="proj"><div><div class="t">Supports muraux</div><div class="s">Atelier Bois & Co · impression en pause sur la P1S</div></div><span class="why hot">à reprendre</span></a>
+  </section>
+
+</div>
+</div></main>
+</div>
+<div class="mock-tools"><button class="btn" onclick="const s=document.querySelector('.shell');s.dataset.theme=s.dataset.theme==='dark'?'light':'dark'">Clair / sombre</button></div>
+</body>
+</html>

@@ -41,6 +41,23 @@ window.ms3d.popover = (el, anchorId) => {
 window.ms3d.hidePopover = el => { if (el?.matches(":popover-open")) el.hidePopover(); };
 window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: "center", behavior: "smooth" });
 // A card reached from the Surveillance banner: brought to the middle, briefly framed so the eye finds it.
+// Home lists: count the lines that wrapped into the hidden column (the list never cuts a line), show « + N de plus »,
+// and hide a heading (« Aujourd'hui ») left alone without its first line. Again whenever the window is resized.
+window.ms3d.fitLists = page => {
+    if (!page) return;
+    const fit = () => page.querySelectorAll('.block').forEach(block => {
+        const list = block.querySelector('.list'), more = block.querySelector('[data-more]');
+        if (!list) return;
+        const right = list.getBoundingClientRect().left + 4, past = el => el.getBoundingClientRect().left > right;
+        list.querySelectorAll('.task-group').forEach(g => g.style.visibility = g.nextElementSibling && past(g.nextElementSibling) ? 'hidden' : '');
+        if (!more) return;
+        const hidden = [...list.children].filter(c => c.matches('.li') && past(c)).length;
+        more.hidden = hidden === 0;
+        more.textContent = `+ ${hidden} ${more.dataset.more}${hidden > 1 ? 's' : ''} de plus`;
+    });
+    fit();
+    if (!page._fitLists) { page._fitLists = new ResizeObserver(fit); page._fitLists.observe(page); }
+};
 window.ms3d.spot = id => {
     const el = document.getElementById(id);
     if (!el) return;

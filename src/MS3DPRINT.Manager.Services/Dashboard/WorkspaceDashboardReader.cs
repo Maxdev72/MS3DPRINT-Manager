@@ -20,6 +20,8 @@ public sealed record WorkspaceDashboard(
     public int ActiveCount { get; init; }
     /// <summary>Active projects past their due date.</summary>
     public int LateCount { get; init; }
+    /// <summary>Active projects due from today to six days ahead, then the late ones (the home page's day, week and « Maintenant »).</summary>
+    public IReadOnlyList<ProjectSummary> Dated { get; init; } = [];
 }
 
 /// <summary>Reads the existing workspace without changing its files or metadata.</summary>
@@ -68,6 +70,8 @@ public sealed class WorkspaceDashboardReader
             WorkQueue = workQueue,
             ActiveCount = projects.Count(project => !project.IsArchived && project.Status != ProjectStatus.Completed),
             LateCount = projects.Count(project => !project.IsArchived && project.Status != ProjectStatus.Completed && project.Profile?.DueDate < today),
+            Dated = projects.Where(project => !project.IsArchived && project.Status != ProjectStatus.Completed && project.Profile?.DueDate <= today.AddDays(6))
+                .OrderBy(project => project.Profile!.DueDate).ToArray(),
             // Checklists not yet moved out of their project sheet still count until the « Tâches » page moves them.
             Tasks = new TaskStore(paths).LoadActive().Concat(projects.Where(p => p.Profile is not null).SelectMany(p => TaskMigration.Legacy(p.Profile!))).DistinctBy(t => t.Id).ToArray()
         };

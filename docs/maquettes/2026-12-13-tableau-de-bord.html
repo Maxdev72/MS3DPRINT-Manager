@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette — tableau de bord (version 1)</title>
+<style>
+/* Copie des couleurs et des classes de base de app.css : la maquette s'ouvre seule, même en double-cliquant le fichier. */
+.shell[data-theme="dark"] {
+    --bg: #0B0B0D; --panel: #131316; --raised: #18181C; --hover: rgba(255,255,255,.05);
+    --line: rgba(255,255,255,.07); --field-line: #6B6B73; --text: #F4F4F5; --muted: #A1A1AA; --faint: #8B8B94;
+    --accent: #8CA0FF; --accent-soft: rgba(140,160,255,.12); --ok: #5EDB9C; --warn: #F2B94B; --danger: #F87171;
+    --shadow: none; color-scheme: dark;
+}
+.shell[data-theme="light"] {
+    --bg: #EFEFED; --panel: #FFFFFF; --raised: #FFFFFF; --hover: rgba(0,0,0,.04);
+    --line: rgba(0,0,0,.08); --field-line: #8C8C94; --text: #18181B; --muted: #52525B; --faint: #67676F;
+    --accent: #3454E6; --accent-soft: rgba(52,84,230,.08); --ok: #13804F; --warn: #9A5B00; --danger: #B42318;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.04); color-scheme: light;
+}
+.shell { display: flex; height: 100%; background: var(--bg); color: var(--text); transition: background .3s, color .3s; }
+.panel { flex: 1; min-width: 0; margin: 10px 10px 10px 0; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; transition: background .3s; }
+.content { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background .2s, opacity .2s; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--text); color: var(--panel); border-color: transparent; }
+.btn.primary:hover { opacity: .85; }
+.panel { position: relative; }
+</style>
+<style>
+  html, body { margin: 0; height: 100%; }
+  .shell { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+  .shell button, .shell a { font-family: inherit; }
+  .mock-tools { position: fixed; right: 18px; bottom: 16px; z-index: 5; display: flex; gap: 8px; }
+
+  /* Uniquement des données que l'application a déjà : imprimantes en direct, demandes du site, devis, projets, tâches,
+     échéances, messages, fichiers récents. Aucun chiffre d'affaires (la comptabilité reste dans Indy). */
+  .dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; padding: 34px 40px 40px; max-width: 1680px; margin: 0 auto; }
+  .dash-head { grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 6px; }
+  .dash-head .date { color: var(--faint); font-size: 13px; }
+  .dash-head h1 { margin: 6px 0 0; font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
+  .dash-head h1 span { color: var(--faint); font-weight: 500; }
+  .dash-head .acts { display: flex; gap: 10px; }
+
+  .tile { position: relative; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); box-shadow: var(--shadow); padding: 20px 22px; min-width: 0; }
+  .tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .tile-head h2 { margin: 0; font-size: 14.5px; font-weight: 600; }
+  .tile-head a { color: var(--muted); font-size: 12.5px; text-decoration: none; }
+  .tile-head a:hover { color: var(--text); }
+  .live { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; color: var(--faint); font-size: 12px; font-weight: 400; }
+  .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .35; } }
+
+  /* ── Indicateurs : un chiffre, ce qu'il veut dire, où il mène. Couleur seulement quand il faut agir. ── */
+  .kpi-t { grid-column: span 12; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; overflow: hidden; }
+  .k { display: flex; flex-direction: column; gap: 6px; padding: 18px 22px 18px; border-left: 1px solid var(--line); color: inherit; text-decoration: none; transition: background .2s; }
+  .k:first-child { border-left: 0; }
+  .k:hover { background: var(--hover); }
+  .k-label { color: var(--muted); font-size: 12.5px; display: flex; align-items: center; gap: 7px; }
+  .k-value { font-size: 34px; font-weight: 600; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .k-note { color: var(--faint); font-size: 12px; }
+  .k.attn .k-value { color: var(--warn); }
+  .k.attn .k-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+  .k-spark { display: flex; align-items: flex-end; gap: 3px; height: 22px; margin-top: 2px; }
+  .k-spark i { flex: 1; max-width: 9px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .k-spark i:last-child { background: var(--accent); }
+
+  /* ── Atelier en direct ── */
+  .workshop { grid-column: span 8; }
+  .prow { display: grid; grid-template-columns: 180px minmax(0, 1fr) 118px 132px; align-items: center; gap: 16px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .prow:first-of-type { border-top: 0; }
+  .pname { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pjob { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .ptrack { height: 6px; border-radius: 99px; background: var(--hover); overflow: hidden; }
+  .ptrack i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  .prow.paused .ptrack i { background: var(--warn); } .prow.err .ptrack i { background: var(--danger); }
+  .ppct { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); text-align: right; }
+  .pstate { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); justify-self: end; white-space: nowrap; }
+  .pstate i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .prow.paused .pstate { color: var(--warn); } .prow.paused .pstate i { background: var(--warn); animation: breathe 1.6s infinite; }
+  .prow.err .pstate { color: var(--danger); } .prow.err .pstate i { background: var(--danger); animation: breathe 1.6s infinite; }
+  .prow.off { opacity: .65; } .prow.off .pstate i { background: none; border: 2px solid var(--muted); width: 5px; height: 5px; }
+
+  /* Frise des fins d'impression : maintenant → +12 h, chaque machine posée à l'heure où elle se libère. */
+  .timeline { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .tl-label { display: flex; justify-content: space-between; color: var(--faint); font-size: 11.5px; margin-bottom: 8px; }
+  .tl { position: relative; height: 46px; }
+  .tl::before { content: ""; position: absolute; left: 0; right: 0; top: 22px; height: 2px; background: var(--line); border-radius: 2px; }
+  .tl .now { position: absolute; left: 0; top: 14px; width: 2px; height: 18px; background: var(--text); border-radius: 2px; }
+  .tl .tick { position: absolute; top: 34px; transform: translateX(-50%); font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .tl .tick::before { content: ""; position: absolute; left: 50%; top: -12px; width: 1px; height: 6px; background: var(--line); }
+  .tl .end { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .tl .end b { font-size: 11.5px; font-weight: 600; white-space: nowrap; background: var(--raised); padding: 0 4px; }
+  .tl .end i { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); border: 2px solid var(--raised); box-shadow: 0 0 0 1px var(--accent); }
+  .tl .end.later b { color: var(--faint); font-weight: 500; }
+  .tl .end.edge { transform: translateX(-100%); align-items: flex-end; }
+
+  /* ── Aujourd'hui ── */
+  .today { grid-column: span 4; display: flex; flex-direction: column; }
+  .group { font-size: 11.5px; color: var(--faint); text-transform: none; margin: 4px 0 6px; }
+  .group.late { color: var(--warn); }
+  .task { display: flex; align-items: flex-start; gap: 11px; padding: 8px 0; }
+  .task input { margin-top: 2px; accent-color: var(--accent); width: 15px; height: 15px; }
+  .task .t { font-size: 13.5px; } .task .s { color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .due { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .due:first-of-type { border-top: 0; }
+  .due .d { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--hover); line-height: 1.05; }
+  .due .d b { font-size: 15px; } .due .d small { font-size: 10px; color: var(--faint); }
+  .due .t { font-size: 13.5px; } .due .s { color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .due.soon .d { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+  .sep { height: 1px; background: var(--line); margin: 14px 0 12px; }
+
+  /* ── Demandes du site : du premier message au devis gagné ── */
+  .funnel { grid-column: span 5; }
+  .stage { display: grid; grid-template-columns: 118px minmax(0, 1fr) 28px; align-items: center; gap: 12px; padding: 7px 0; color: inherit; text-decoration: none; border-radius: 8px; }
+  .stage:hover .bar i { filter: brightness(1.15); }
+  .stage .n { font-size: 13px; color: var(--muted); }
+  .stage .bar { height: 22px; border-radius: 6px; background: var(--hover); overflow: hidden; }
+  .stage .bar i { display: block; height: 100%; border-radius: 6px; background: color-mix(in srgb, var(--accent) 55%, transparent); transition: filter .2s; }
+  .stage.attn .bar i { background: color-mix(in srgb, var(--warn) 60%, transparent); }
+  .stage.won .bar i { background: color-mix(in srgb, var(--ok) 55%, transparent); }
+  .stage .c { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  .funnel-foot { display: flex; gap: 22px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+  .funnel-foot b { color: var(--text); font-size: 15px; font-weight: 600; margin-right: 4px; }
+
+  /* ── À reprendre ── */
+  .queue { grid-column: span 7; }
+  .proj { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 11px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+  .proj:first-of-type { border-top: 0; }
+  .proj .t { font-size: 13.5px; font-weight: 500; } .proj .s { color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .why { font-size: 12px; color: var(--muted); white-space: nowrap; } .why.late { color: var(--warn); }
+  .pill { font-size: 11.5px; padding: 3px 9px; border-radius: 99px; background: var(--hover); color: var(--muted); white-space: nowrap; }
+  .pill.info { background: var(--accent-soft); color: var(--accent); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+  .steps { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; margin-bottom: 8px; }
+  .steps i { display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--faint); font-size: 11.5px; margin-bottom: 14px; }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+
+  /* ── Récents ── */
+  .recent { grid-column: span 12; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 22px; }
+  .recent h2 { margin: 0 8px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); font-size: 12.5px; color: var(--text); }
+  .chip small { color: var(--faint); }
+
+  /* Entrée : les tuiles arrivent une à une, une seule fois. */
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .dash > * { animation: rise .45s cubic-bezier(.2,.8,.2,1) both; }
+  .dash > *:nth-child(2) { animation-delay: .04s } .dash > *:nth-child(3) { animation-delay: .08s } .dash > *:nth-child(4) { animation-delay: .12s }
+  .dash > *:nth-child(5) { animation-delay: .16s } .dash > *:nth-child(6) { animation-delay: .2s } .dash > *:nth-child(7) { animation-delay: .24s }
+  @media (prefers-reduced-motion: reduce) { .dash > *, .live i, .pstate i { animation: none !important; } }
+
+  @media (max-width: 1180px) {
+    .workshop, .today, .funnel, .queue { grid-column: span 12; }
+    .kpi-t { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="shell" data-theme="dark">
+<main class="panel"><div class="content">
+<div class="dash">
+
+  <header class="dash-head">
+    <div>
+      <div class="date">Samedi 13 décembre</div>
+      <h1>Bonjour. <span>3 impressions en cours, 2 demandes à chiffrer.</span></h1>
+    </div>
+    <div class="acts">
+      <a class="btn">Nouvelle estimation</a>
+      <a class="btn primary">Nouveau projet</a>
+    </div>
+  </header>
+
+  <section class="tile kpi-t" aria-label="Indicateurs">
+    <a class="k attn"><span class="k-label">Demandes à traiter</span><span class="k-value">4</span><span class="k-note">2 à chiffrer · 2 nouvelles</span></a>
+    <a class="k"><span class="k-label">Devis envoyés</span><span class="k-value">3</span><span class="k-note">en attente de réponse · le plus ancien 9 j</span></a>
+    <a class="k"><span class="k-label">Projets en cours</span><span class="k-value">11</span><span class="k-note">dont 1 en retard</span></a>
+    <a class="k attn"><span class="k-label">Tâches</span><span class="k-value">2</span><span class="k-note">en retard · 3 prévues aujourd’hui</span></a>
+    <a class="k"><span class="k-label">Messages non lus</span><span class="k-value">5</span><span class="k-note">dont 2 de clients</span></a>
+  </section>
+
+  <section class="tile workshop" aria-labelledby="w">
+    <div class="tile-head"><h2 id="w">Atelier <span class="live"><i></i>en direct</span></h2><a href="#">Surveillance →</a></div>
+    <div class="prow"><div><div class="pname">Bambu Lab H2D</div><div class="pjob">Fan_Speed_Test</div></div><div class="ptrack"><i style="width:30%"></i></div><span class="ppct">30 % · 18:44</span><span class="pstate"><i></i>Impression</span></div>
+    <div class="prow"><div><div class="pname">Bambu Lab A1</div><div class="pjob">Sculpture boule de noël gothique</div></div><div class="ptrack"><i style="width:88%"></i></div><span class="ppct">88 % · 21:33</span><span class="pstate"><i></i>Impression</span></div>
+    <div class="prow paused"><div><div class="pname">Bambu Lab P1S</div><div class="pjob">Support mural ×4</div></div><div class="ptrack"><i style="width:41%"></i></div><span class="ppct">41 %</span><span class="pstate"><i></i>En pause 26 min</span></div>
+    <div class="prow"><div><div class="pname">Bambu Lab H2S</div><div class="pjob">Tête de Haka – Final</div></div><div class="ptrack"><i style="width:60%"></i></div><span class="ppct">60 % · dem. 13:08</span><span class="pstate"><i></i>Impression</span></div>
+    <div class="timeline">
+      <div class="tl-label"><span>Fins d’impression, sur les 12 prochaines heures</span><span>1 machine libre</span></div>
+      <div class="tl">
+        <span class="now"></span>
+        <span class="end" style="left:9%"><b>H2D 18:44</b><i></i></span>
+        <span class="end" style="left:33%"><b>A1 21:33</b><i></i></span>
+        <span class="end later edge" style="left:100%"><b>H2S demain</b><i></i></span>
+        <span class="tick" style="left:0%">17:47</span><span class="tick" style="left:25%">21:00</span><span class="tick" style="left:50%">00:00</span><span class="tick" style="left:75%">03:00</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="tile today" aria-labelledby="t">
+    <div class="tile-head"><h2 id="t">Aujourd’hui</h2><a href="#">Toutes les tâches →</a></div>
+    <div class="group late">En retard</div>
+    <label class="task"><input type="checkbox"><div><div class="t">Relancer Mme Durand pour le devis</div><div class="s">Vase personnalisé · prévue le 11/12</div></div></label>
+    <label class="task"><input type="checkbox"><div><div class="t">Commander PETG noir</div><div class="s">prévue le 12/12</div></div></label>
+    <div class="group">Aujourd’hui</div>
+    <label class="task"><input type="checkbox"><div><div class="t">Emballer la commande Haka</div><div class="s">Tête de Haka</div></div></label>
+    <label class="task"><input type="checkbox"><div><div class="t">Photos du vase pour le site</div></div></label>
+    <div class="sep"></div>
+    <div class="tile-head" style="margin-bottom:6px"><h2>Échéances</h2><a href="#">Calendrier →</a></div>
+    <div class="due soon"><span class="d"><b>15</b><small>déc.</small></span><div><div class="t">Tête de Haka – livraison</div><div class="s">dans 2 jours · PH-2026-001</div></div></div>
+    <div class="due"><span class="d"><b>19</b><small>déc.</small></span><div><div class="t">Boules de Noël ×12</div><div class="s">dans 6 jours · MLFDSC-2026-002</div></div></div>
+  </section>
+
+  <section class="tile funnel" aria-labelledby="f">
+    <div class="tile-head"><h2 id="f">Demandes du site</h2><a href="#">Demandes →</a></div>
+    <a class="stage attn"><span class="n">Nouvelles</span><span class="bar"><i style="width:40%"></i></span><span class="c">2</span></a>
+    <a class="stage"><span class="n">Infos demandées</span><span class="bar"><i style="width:20%"></i></span><span class="c">1</span></a>
+    <a class="stage attn"><span class="n">À chiffrer</span><span class="bar"><i style="width:40%"></i></span><span class="c">2</span></a>
+    <a class="stage"><span class="n">Devis envoyé</span><span class="bar"><i style="width:60%"></i></span><span class="c">3</span></a>
+    <a class="stage won"><span class="n">Gagnées</span><span class="bar"><i style="width:100%"></i></span><span class="c">5</span></a>
+    <div class="funnel-foot"><span><b>5 / 8</b>devis acceptés sur 30 jours</span><span><b>1,4 j</b>pour répondre en moyenne</span></div>
+  </section>
+
+  <section class="tile queue" aria-labelledby="q">
+    <div class="tile-head"><h2 id="q">Projets en cours</h2><a href="#">Tous les projets →</a></div>
+    <div class="steps" aria-hidden="true">
+      <i style="flex:3;background:color-mix(in srgb,var(--warn) 65%,transparent)"></i><i style="flex:5;background:var(--accent)"></i><i style="flex:2;background:color-mix(in srgb,var(--accent) 45%,transparent)"></i><i style="flex:1;background:var(--ok)"></i>
+    </div>
+    <div class="legend"><span style="--c:color-mix(in srgb,var(--warn) 65%,transparent)">3 à faire</span><span style="--c:var(--accent)">5 en fabrication</span><span style="--c:color-mix(in srgb,var(--accent) 45%,transparent)">2 en finition</span><span style="--c:var(--ok)">1 à livrer</span></div>
+    <a class="proj"><div><div class="t">Tête de Haka</div><div class="s">Pacific Hakas — emballer et livrer</div></div><span class="why late">livraison dans 2 j</span><span class="pill warn">À livrer</span></a>
+    <a class="proj"><div><div class="t">Boules de Noël gothiques ×12</div><div class="s">Marché de Noël — 8 / 12 imprimées</div></div><span class="why">sur l’A1</span><span class="pill info">Fabrication</span></a>
+    <a class="proj"><div><div class="t">Vase personnalisé</div><div class="s">Mme Durand — devis envoyé il y a 9 j</div></div><span class="why late">à relancer</span><span class="pill">À faire</span></a>
+    <a class="proj"><div><div class="t">Supports muraux</div><div class="s">Atelier Bois & Co — impression en pause</div></div><span class="why">sur la P1S</span><span class="pill info">Fabrication</span></a>
+  </section>
+
+  <section class="tile recent" aria-label="Fichiers récents">
+    <h2>Récents</h2>
+    <span class="chip">Tete_Haka_Final.3mf <small>17:02</small></span>
+    <span class="chip">Devis_Durand.pdf <small>hier</small></span>
+    <span class="chip">Boule_noel_gothique_v3.stl <small>hier</small></span>
+    <span class="chip">Support_mural.step <small>11/12</small></span>
+  </section>
+
+</div>
+</div></main>
+</div>
+<div class="mock-tools"><button class="btn" onclick="const s=document.querySelector('.shell');s.dataset.theme=s.dataset.theme==='dark'?'light':'dark'">Clair / sombre</button></div>
+</body>
+</html>

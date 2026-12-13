@@ -2,6 +2,7 @@
 
 ## Prochaine version (non publiée)
 
+- Nouvel accueil en tableau de bord, sur un seul écran sans défilement. « Maintenant » montre la seule chose à faire (machine arrêtée, tâche en retard, demande à répondre ou à chiffrer, projet en retard) et les deux suivantes. À côté : les demandes à traiter, les devis en attente, les projets en cours et les messages non lus. Dessous, trois colonnes encadrées : les machines avec une image de leur caméra toutes les 30 secondes, la journée (fins d'impression, ligne de l'heure) et la semaine, puis les tâches, les demandes du site par étape et les fichiers récents. Une liste trop longue n'est jamais coupée en deux : elle annonce « + N de plus ». En fenêtre étroite, une colonne qui défile.
 - Bandeau de la Surveillance plus sobre : une barre de la même matière que les cartes, à la largeur de leur grille, plus petite sur l'écran d'atelier. La prochaine fin perd son cadre coloré et s'écrit comme une case de carte, avec sa barre d'avancement.
 
 - Après une mise en veille, la fenêtre principale restée dans la zone de notification ne reste plus vide : elle se redessine à sa prochaine ouverture.
