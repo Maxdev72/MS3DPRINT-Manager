@@ -2,55 +2,57 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Maquette — bandeau de la Surveillance (version 3)</title>
+<title>Maquette — bandeau de la Surveillance (version 4)</title>
 <link rel="stylesheet" href="../../src/MS3DPRINT.Manager.Ui/wwwroot/app.css">
 <link rel="stylesheet" href="../../src/MS3DPRINT.Manager.Ui/wwwroot/surveillance.css">
 <style>
   html, body { margin: 0; }
   .mock-tools { display: flex; gap: 8px; flex-wrap: wrap; }
-  .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  .cards { grid-template-columns: repeat(auto-fill, 330px); justify-content: center; }
+  .board.separate .cards { grid-template-columns: repeat(auto-fill, 420px); }
 
   /* Un seul rythme : celui du contour des cartes (pcard-signal, 1,6 s). Les voyants du bandeau battent au même tempo. */
   @keyframes lamp { 50% { opacity: .35; } }
 
-  /* ── Bandeau, version 3 ─────────────────────────────────────────────────────── */
-  .hud { --u: 1px; display: flex; align-items: center; gap: calc(12 * var(--u)) calc(28 * var(--u)); flex-wrap: wrap; font-size: calc(14 * var(--u)); }
-  .board.separate .hud { --u: clamp(1px, .1vw, 2.6px); }
+  /* ── Bandeau, version 4 ─────────────────────────────────────────────────────── */
+  /* Une barre de la même matière que les cartes (fond, trait, arrondi), alignée sur la largeur de la grille :
+     le bandeau fait partie du tableau au lieu de flotter au-dessus. Sur l'écran d'atelier il grandit, mais moins vite. */
+  .hud { display: flex; align-items: center; gap: .6em 1.6em; flex-wrap: wrap; font-size: 14px; width: 100%; box-sizing: border-box;
+         max-width: var(--grid-w, none); margin-inline: auto; padding: .55em .6em .55em .6em;
+         border: 1px solid var(--line); border-radius: 14px; background: var(--raised); }
+  .board.separate .hud { font-size: clamp(14px, .95vw, 26px); }
 
-  /* À gauche, ce qui attend : des boutons courts, une ligne, le plus grave d'abord. */
-  .needs { display: flex; align-items: center; gap: calc(8 * var(--u)); flex-wrap: wrap; min-width: 0; }
-  .need { --c: var(--warn); display: inline-flex; align-items: center; gap: .6em; height: 2.6em; padding: 0 1em 0 .85em; border-radius: 99px;
-          border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent);
+  /* À gauche, ce qui attend : des boutons courts, le plus grave d'abord. */
+  .needs { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; min-width: 0; }
+  .need { --c: var(--warn); display: inline-flex; align-items: center; gap: .55em; height: 2.3em; padding: 0 .9em 0 .75em; border-radius: 99px;
+          border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 12%, transparent);
           color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; transition: background .15s; }
-  .need:hover { background: color-mix(in srgb, var(--c) 24%, transparent); }
+  .need:hover { background: color-mix(in srgb, var(--c) 22%, transparent); }
   .need:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
   .need.err { --c: var(--danger); }
-  .need.off { --c: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); border-color: color-mix(in srgb, var(--text) 35%, transparent); }
-  .need.alert { --c: var(--warn); background: transparent; }
-  .need i { width: .7em; height: .7em; border-radius: 50%; background: var(--c); flex: none; }
-  .need.err i, .need.pause i { box-shadow: 0 0 .8em .15em var(--c); animation: lamp 1.6s ease-in-out infinite; }
-  .need.off i { background: none; border: 2px solid var(--c); width: .6em; height: .6em; }
+  .need.off { --c: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+  .need.alert { background: transparent; }
+  .need i { width: .6em; height: .6em; border-radius: 50%; background: var(--c); flex: none; }
+  .need.err i, .need.pause i { box-shadow: 0 0 .7em .1em var(--c); animation: lamp 1.6s ease-in-out infinite; }
+  .need.off i { background: none; border: 2px solid var(--c); width: .5em; height: .5em; }
   .need b { font-weight: 600; }
   .need .what { color: var(--c); font-weight: 600; }
   .need.off .what { color: var(--text); }
   .need .since { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .more { height: 2.6em; padding: 0 1em; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+  .more { height: 2.3em; padding: 0 .9em; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+  .allgood { display: inline-flex; align-items: center; gap: .55em; padding-left: .4em; color: var(--muted); }
+  .allgood i { width: .55em; height: .55em; border-radius: 50%; background: var(--ok); }
 
-  /* Rien n'attend : une ligne discrète. */
-  .allgood { display: inline-flex; align-items: center; gap: .55em; color: var(--muted); }
-  .allgood i { width: .6em; height: .6em; border-radius: 50%; background: var(--ok); }
-
-  /* À droite, l'atelier qui tourne : plus petit que ce qui attend, mais lisible en entier. */
-  /* À droite, l'atelier qui tourne. La prochaine fin dans son cadre : l'heure en grand, la machine et le temps restant dessous, sa barre en bas. */
-  .calm { display: flex; align-items: center; gap: calc(22 * var(--u)); margin-left: auto; color: var(--muted); white-space: nowrap; }
+  /* À droite, l'atelier qui tourne. La prochaine fin, séparée par un trait, écrite comme une tuile de carte
+     (petit libellé, valeur en gras) et soulignée par sa barre d'avancement. */
+  .calm { display: flex; align-items: center; gap: 1.2em; margin-left: auto; padding-right: .5em; color: var(--muted); white-space: nowrap; }
   .calm strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .calm .next { display: inline-grid; grid-template-columns: auto auto; align-items: center; gap: .15em .8em; padding: .5em 1em .6em; border-radius: .9em;
-                border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  .calm .next-label { grid-row: span 2; font-size: .8em; line-height: 1.2; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .calm .next-time { font-size: 1.7em; font-weight: 700; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
-  .calm .next-who { font-size: .9em; color: var(--muted); }
+  .calm .next { display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: .55em; padding-left: 1.2em; border-left: 1px solid var(--line); }
+  .calm .next-label { grid-column: 1 / -1; font-size: .78em; color: var(--muted); }
+  .calm .next-time { font-size: 1.35em; font-weight: 700; line-height: 1.15; color: var(--text); font-variant-numeric: tabular-nums; }
+  .calm .next-who { font-size: .92em; }
   .calm .next-who b { color: var(--text); font-weight: 600; }
-  .calm .bar { grid-column: 1 / -1; width: 100%; height: .3em; margin-top: .3em; border-radius: 99px; background: var(--hover); overflow: hidden; }
+  .calm .bar { grid-column: 1 / -1; height: 3px; margin-top: .35em; border-radius: 99px; background: var(--hover); overflow: hidden; }
   .calm .bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 
   /* Carte ciblée par un clic dans le bandeau : un bref cadre pour la retrouver. */
@@ -133,7 +135,7 @@
         shown.map(({ p, k }) => `<button class="need ${k}" data-go="${id(p)}" title="Aller à la carte de ${p.n}"><i></i><b>${p.n}</b><span class="what">${label[k]}</span>${p.since ? `<span class="since">${p.since}</span>` : ''}</button>`).join('') +
         (rest > 0 ? `<button class="more" data-go="${id(needs[4].p)}">+ ${rest} autre${rest > 1 ? 's' : ''}</button>` : '')}</div>
        <div class="calm"><span><strong>${running.length}</strong> en impression sur ${online.length}</span>
-        ${next ? `<span class="next"><span class="next-label">Prochaine<br>fin</span><span class="next-time">${next.end}</span><span class="next-who"><b>${next.n}</b> · dans ${next.left}</span><span class="bar"><i style="width:${next.p}%"></i></span></span>` : ''}</div>`;
+        ${next ? `<span class="next"><span class="next-label">Prochaine fin</span><span class="next-time">${next.end}</span><span class="next-who"><b>${next.n}</b> · dans ${next.left}</span><span class="bar"><i style="width:${next.p}%"></i></span></span>` : ''}</div>`;
 
     document.getElementById('cards').innerHTML = ps.map(p => {
       const tone = { run: 'info', pause: 'warn', err: 'danger', off: '' }[p.s];
@@ -167,6 +169,14 @@
     document.querySelectorAll('[data-z]').forEach(x => x.classList.toggle('on', x === b));
     document.getElementById('board').classList.toggle('separate', b.dataset.z === 'separate');
   });
+  // Comme le ferait ms3d.fitCards : la largeur réellement occupée par les cartes, donnée au bandeau.
+  function align() {
+    const cs = [...document.querySelectorAll('#cards > .pcard')]; if (!cs.length) return;
+    const left = Math.min(...cs.map(c => c.offsetLeft)), right = Math.max(...cs.map(c => c.offsetLeft + c.offsetWidth));
+    document.getElementById('board').style.setProperty('--grid-w', (right - left) + 'px');
+  }
+  new ResizeObserver(align).observe(document.getElementById('cards'));
+  document.addEventListener('click', () => requestAnimationFrame(align));
   render('busy');
 </script>
 </body>

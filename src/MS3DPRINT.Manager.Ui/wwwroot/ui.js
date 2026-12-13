@@ -279,6 +279,9 @@ window.ms3d.fitCards = grid => {
         grid._fitted = best >= 260 ? { columns, width: best } : null;
         const value = best >= 260 ? `repeat(${columns}, ${Math.floor(best)}px)` : `repeat(auto-fill, minmax(min(100%, 260px), 1fr))`;
         if (grid.style.gridTemplateColumns !== value) grid.style.gridTemplateColumns = value;
+        // The Surveillance banner takes the width the cards really use, so the two read as one block.
+        if (best >= 260) grid.parentElement.style.setProperty('--grid-w', `${columns * Math.floor(best) + gapX * (columns - 1)}px`);
+        else grid.parentElement.style.removeProperty('--grid-w');
     };
     const later = () => { if (!frame) frame = requestAnimationFrame(fit); };
     const sizes = new ResizeObserver(later);

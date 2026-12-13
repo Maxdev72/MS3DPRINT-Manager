@@ -2,6 +2,8 @@
 
 ## Prochaine version (non publiée)
 
+- Bandeau de la Surveillance plus sobre : une barre de la même matière que les cartes, à la largeur de leur grille, plus petite sur l'écran d'atelier. La prochaine fin perd son cadre coloré et s'écrit comme une case de carte, avec sa barre d'avancement.
+
 - Après une mise en veille, la fenêtre principale restée dans la zone de notification ne reste plus vide : elle se redessine à sa prochaine ouverture.
 - La fenêtre de surveillance ne tremble plus quand une barre de défilement apparaît ou qu'un nom de fichier passe sur deux lignes.
 

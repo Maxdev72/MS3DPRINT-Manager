@@ -96,7 +96,7 @@
                 @if (summary.Next is { } next)
                 {
                     <span class="next">
-                        <span class="next-label">Prochaine<br />fin</span>
+                        <span class="next-label">Prochaine fin</span>
                         <span class="next-time">@summary.End!.Value.ToString("HH:mm")</span>
                         <span class="next-who"><b>@next.Printer.Name</b> · @(summary.End.Value.Date == DateTime.Today ? "dans " + Duration(next.Status!.RemainingMinutes!.Value) : PrinterCard.FinishDay(summary.End.Value))</span>
                         <span class="bar" role="progressbar" aria-label="@("Avancement de " + next.Printer.Name)" aria-valuenow="@(next.Status!.Percent ?? 0)" aria-valuemin="0" aria-valuemax="100"><i style="width:@(next.Status!.Percent ?? 0)%"></i></span>
