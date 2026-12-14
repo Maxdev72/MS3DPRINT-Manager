@@ -377,16 +377,17 @@ window.ms3d.rich = (() => {
 window.ms3d.scrollEnd = selector => { const el = document.querySelector(selector); if (el) el.scrollTop = el.scrollHeight; };
 window.ms3d.select = el => { if (typeof el === "string") el = document.querySelector(el); el?.focus(); el?.select?.(); };
 
-// Page shortcuts, outside text fields: N → [data-key="n"], Ctrl+F → [data-key="ctrl+f"], Échap → [data-key="escape"].
+// Page shortcuts, outside text fields: N → [data-key="n"], Maj+R → [data-key="shift+r"], Ctrl+F → [data-key="ctrl+f"],
+// Échap → [data-key="escape"]. A button is pressed, a field gets the focus.
 document.addEventListener("keydown", e => {
     const t = e.target;
-    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t?.isContentEditable) return;
-    if (document.querySelector("dialog[open]") || document.querySelector(":popover-open")) return;
-    const key = (e.ctrlKey ? "ctrl+" : "") + e.key.toLowerCase();
-    const target = document.querySelector(`[data-key="${key}"]`);
+    if (t instanceof HTMLInputElement && t.type !== "checkbox" || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t?.isContentEditable) return;
+    if (e.altKey || e.metaKey || document.querySelector("dialog[open]") || document.querySelector(":popover-open")) return;
+    const key = (e.ctrlKey ? "ctrl+" : "") + (e.shiftKey && e.key.length === 1 ? "shift+" : "") + e.key.toLowerCase();
+    const target = document.querySelector(`[data-key="${key}"]:not([disabled])`);
     if (!target) return;
     e.preventDefault();
-    if (key === "escape") target.click(); else target.focus();
+    if (target instanceof HTMLButtonElement) target.click(); else target.focus();
 });
 
 // A PDF shown in a frame: Chromium's viewer opens a local copy (blob) of the bytes served by the host.

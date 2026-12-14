@@ -162,7 +162,7 @@
             </section>
             <section class="mail-read" aria-label="Message">
                 @if (Current() is { } conversation) { @Reader(conversation) }
-                else if (shown.Count > 0) { <div class="mail-read-empty"><Icon Name="mail" Size="22" /><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Dans la liste, les flèches passent d’un message à l’autre@(folder is "drafts" or "sent" or "trash" ? "" : ", Suppr le met à la corbeille"). N écrit un nouveau message.</p></div> }
+                else if (shown.Count > 0) { <div class="mail-read-empty"><Icon Name="mail" Size="22" /><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Dans la liste, les flèches passent d’un message à l’autre@(folder is "drafts" or "sent" or "trash" ? "" : ", Suppr le met à la corbeille"). N écrit un nouveau message ; sur le message ouvert, R répond, Maj + R répond à tous, F transfère@(folder == "inbox" ? ", E archive" : ""), U le remet en non lu.</p></div> }
             </section>
             }
         </div>
@@ -567,12 +567,12 @@
                 {
                     @if (folder is not ("junk" or "trash"))
                     {
-                        <button type="button" class="btn small primary" disabled="@busy" @onclick="() => StartReply(null)"><Icon Name="reply" Size="14" />Répondre</button>
-                        @if (AllRecipients(c) is { Length: > 0 } all) { <button type="button" class="btn small" disabled="@busy" @onclick="() => StartReply(all)"><Icon Name="reply-all" Size="14" />Répondre à tous</button> }
-                        <button type="button" class="btn small" disabled="@busy" @onclick="() => Forward(latest, c)"><Icon Name="forward" Size="14" />Transférer</button>
+                        <button type="button" class="btn small primary" data-key="r" title="Répondre (R)" disabled="@busy" @onclick="() => StartReply(null)"><Icon Name="reply" Size="14" />Répondre</button>
+                        @if (AllRecipients(c) is { Length: > 0 } all) { <button type="button" class="btn small" data-key="shift+r" title="Répondre à tous (Maj + R)" disabled="@busy" @onclick="() => StartReply(all)"><Icon Name="reply-all" Size="14" />Répondre à tous</button> }
+                        <button type="button" class="btn small" data-key="f" title="Transférer (F)" disabled="@busy" @onclick="() => Forward(latest, c)"><Icon Name="forward" Size="14" />Transférer</button>
                     }
                     <span class="mail-actions-gap"></span>
-                    @if (folder == "inbox") { <button type="button" class="ibtn small" title="Archiver" aria-label="Archiver" disabled="@busy" @onclick='() => Move(c, "archive")'><Icon Name="archive" Size="15" /></button> }
+                    @if (folder == "inbox") { <button type="button" class="ibtn small" data-key="e" title="Archiver (E)" aria-label="Archiver" disabled="@busy" @onclick='() => Move(c, "archive")'><Icon Name="archive" Size="15" /></button> }
                     else if (folder != "sent") { <button type="button" class="ibtn small" title="@(folder == "junk" ? "Ce n’est pas un spam" : "Remettre en réception")" aria-label="@(folder == "junk" ? "Ce n’est pas un spam" : "Remettre en réception")" disabled="@busy" @onclick='() => Move(c, "inbox")'><Icon Name="inbox" Size="15" /></button> }
                     @if (folder != "sent")
                     {
@@ -612,7 +612,7 @@
         </header>
         <div class="pop" popover="auto" @ref="threadMenu">
             <div class="pop-list" role="menu">
-                @if (folder != "sent") { <button class="pop-item" role="menuitem" @onclick='() => FromMenu(threadMenu, () => Run(() => mail!.MarkAsync(c, false), "Marqué comme non lu."))'><Icon Name="mail" Size="14" />Marquer comme non lu</button> }
+                @if (folder != "sent") { <button class="pop-item" role="menuitem" data-key="u" title="Marquer comme non lu (U)" @onclick='() => FromMenu(threadMenu, () => Run(() => mail!.MarkAsync(c, false), "Marqué comme non lu."))'><Icon Name="mail" Size="14" />Marquer comme non lu</button> }
             </div>
         </div>
         <div class="pop" popover="auto" @ref="moveMenu">
