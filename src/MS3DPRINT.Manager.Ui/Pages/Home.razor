@@ -101,22 +101,22 @@
             <div class="tile" @attributes="@Tile("kpis")">@if (editing) { <span class="tile-size" aria-hidden="true"></span> }<section class="kpis" aria-label="À traiter">
                 <a class="kpi @(toHandle > 0 ? "hot" : "zero")" href="demandes">
                     <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="inbox" Size="15" /></span><span>Demandes à traiter</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
-                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@toHandle"><span class="sr-only">@toHandle</span></span>@if (NewRequests > 0) { <span class="kpi-pill">@NewRequests nouvelle@(NewRequests > 1 ? "s" : "")</span> }</span>
+                    <span class="kpi-row"><span class="kpi-value num">@toHandle</span>@if (NewRequests > 0) { <span class="kpi-pill">@NewRequests nouvelle@(NewRequests > 1 ? "s" : "")</span> }</span>
                     <span class="kpi-sub">@(toHandle > 0 ? "à lire, à préciser ou à chiffrer" : "aucune en attente")</span>
                 </a>
                 <a class="kpi @(dashboard.QuoteCount > 0 ? "info" : "zero")" href="projets?statut=A_FAIRE">
                     <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="file" Size="15" /></span><span>Devis en attente</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
-                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@dashboard.QuoteCount"><span class="sr-only">@dashboard.QuoteCount</span></span></span>
+                    <span class="kpi-row"><span class="kpi-value num">@dashboard.QuoteCount</span></span>
                     <span class="kpi-sub">@(dashboard.QuoteCount > 0 ? "projets à chiffrer ou à relancer" : "aucun devis en suspens")</span>
                 </a>
                 <a class="kpi @(dashboard.ActiveCount > 0 ? "info" : "zero")" href="projets">
                     <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="folder" Size="15" /></span><span>Projets en cours</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
-                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@dashboard.ActiveCount"><span class="sr-only">@dashboard.ActiveCount</span></span>@if (dashboard.LateCount > 0) { <span class="kpi-pill">@dashboard.LateCount en retard</span> }</span>
+                    <span class="kpi-row"><span class="kpi-value num">@dashboard.ActiveCount</span>@if (dashboard.LateCount > 0) { <span class="kpi-pill">@dashboard.LateCount en retard</span> }</span>
                     <span class="kpi-sub">@(dashboard.LateCount > 0 ? "échéance dépassée à rattraper" : dashboard.ActiveCount > 0 ? "tous dans les temps" : "aucun projet ouvert")</span>
                 </a>
                 <a class="kpi @(unread > 0 ? "info" : "zero")" href="discussions">
                     <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="mail" Size="15" /></span><span>Messages non lus</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
-                    <span class="kpi-row"><span class="kpi-value num count" style="--v:@unread"><span class="sr-only">@unread</span></span></span>
+                    <span class="kpi-row"><span class="kpi-value num">@unread</span></span>
                     <span class="kpi-sub">@(unread > 0 ? "dans Discussions" : "boîtes à jour")</span>
                 </a>
             </section></div>
@@ -228,7 +228,7 @@
                     <div class="stages">
                         @foreach (var s in stages)
                         {
-                            <a class="stage @(s.Attention ? "attn" : "")" href="demandes"><span class="name">@s.Label</span><span class="count num" style="--v:@s.Count"><span class="sr-only">@s.Count</span></span>
+                            <a class="stage @(s.Attention ? "attn" : "")" href="demandes"><span class="name">@s.Label</span><span class="count num">@s.Count</span>
                                 <span class="machine-bar" aria-hidden="true"><span style="width:@(stagesMax == 0 ? 0 : s.Count * 100 / stagesMax)%"></span></span></a>
                         }
                     </div>

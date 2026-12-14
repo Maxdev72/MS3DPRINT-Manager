@@ -2,6 +2,10 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.12.4 — 14 décembre 2026
+
+- Tableau de bord fluide : le curseur n'y est plus ralenti. Les chiffres (« Chiffres » et étapes des « Demandes ») étaient dessinés par un compteur CSS qui, dans une case à la taille suivie, faisait recalculer toute la page à chaque image, même sans bouger : plus d'un cœur du processeur occupé en continu sur un grand écran. Ils sont maintenant du texte simple et ne défilent plus depuis zéro à l'ouverture.
+
 ## Version 1.12.3 — 14 décembre 2026
 
 - Le curseur n'est plus ralenti sur le tableau de bord : ses signaux (reflet des barres d'impression, point « Maintenant », heure de « La journée », machine en pause) se jouent quelques fois quand l'état apparaît puis se posent. Ils tournaient sans fin, et la fenêtre recopiait chaque image de la page en continu.
