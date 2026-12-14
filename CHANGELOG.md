@@ -2,6 +2,15 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.13.0 — 14 décembre 2026
+
+- Discussions s'appelle maintenant **Email**, partout dans le logiciel.
+- **Messages plus anciens** : en bas de chaque dossier, « Charger les messages plus anciens » va chercher sur le serveur les 200 messages précédents, autant de fois que voulu. Ils restent dans le logiciel, même au-delà d'un an.
+- Le nombre de messages non lus est le même dans le menu, sur l'accueil et dans Email ; les mails automatiques d'un client ou d'une demande y comptent.
+- Archiver un mail Gmail le range sous le libellé « Archives » : il reste visible dans le dossier Archives du logiciel.
+- Dans la liste, le badge orange d'une demande n'apparaît que si elle est rattachée ou en cours.
+- Textes plus justes : « Boîte de réception vide », « Marquer ces messages comme lus », aide du clavier selon le dossier.
+
 ## Version 1.12.4 — 14 décembre 2026
 
 - Tableau de bord fluide : le curseur n'y est plus ralenti. Les chiffres (« Chiffres » et étapes des « Demandes ») étaient dessinés par un compteur CSS qui, dans une case à la taille suivie, faisait recalculer toute la page à chaque image, même sans bouger : plus d'un cœur du processeur occupé en continu sur un grand écran. Ils sont maintenant du texte simple et ne défilent plus depuis zéro à l'ouverture.
