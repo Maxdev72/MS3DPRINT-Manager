@@ -178,6 +178,10 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: t
 .pop-item.on { color: var(--accent); }
 .pop-item.danger { color: var(--danger); }
 .pop-item > span:first-child { flex: 1; min-width: 0; }
+/* Right-click menu (ui.js): the look of the « ⋯ » menus, placed at the pointer. */
+.ctx-menu { position: fixed; inset: auto; margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text);
+            box-shadow: 0 16px 40px rgba(0,0,0,.3); min-width: 200px; max-width: 320px; }
+.ctx-menu:popover-open { animation: pop-in 140ms var(--ease-out); transform-origin: top left; }
 .pop-date { padding: 6px 10px 2px; }
 .pop-project { width: 440px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 8px; padding: 6px; }
 .pop-title { font-size: 15px; font-weight: 600; }

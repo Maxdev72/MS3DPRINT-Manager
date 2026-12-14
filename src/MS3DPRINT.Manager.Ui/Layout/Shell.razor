@@ -77,7 +77,7 @@ else
     private bool Separate => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("fenetre/", StringComparison.Ordinal);
 
     [Inject] private IJSRuntime Js { get; set; } = default!;
-    private async Task Back() => await Js.InvokeVoidAsync("history.back");
+    private async Task Back() => await Js.InvokeVoidAsync("ms3d.back");
     private async Task Forward() => await Js.InvokeVoidAsync("history.forward");
 
     private string CurrentLabel => Navigation.Find(Nav.ToBaseRelativePath(Nav.Uri))?.Label ?? "";

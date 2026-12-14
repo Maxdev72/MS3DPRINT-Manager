@@ -267,7 +267,7 @@ const sideButtons = target => {
     target.addEventListener("mouseup", e => {
         if (e.button !== 3 && e.button !== 4) return;
         e.preventDefault();
-        if (e.button === 3) history.back(); else history.forward();
+        if (e.button === 3) window.ms3d.back(); else history.forward();
     });
 };
 sideButtons(window);
@@ -548,4 +548,86 @@ document.addEventListener("pointerdown", e => {
         document.body.append(ring);
         ring.addEventListener('animationend', () => ring.remove());
     }, { passive: true });
+})();
+
+// Header back arrow and mouse back button: a sheet opened inside the page (a request, one task view) closes first, as
+// with Échap; otherwise the history, and from the first page shown (nothing behind it) the home page.
+window.ms3d.back = () => {
+    const local = document.querySelector('.content [data-key="escape"]:not([disabled])');
+    if (local && !document.querySelector("dialog[open]")) return local.click();
+    if (window.navigation?.canGoBack === false) { if (location.pathname !== "/") Blazor.navigateTo("/"); }
+    else history.back();
+};
+
+// Right click anywhere: a row with a « ⋯ » button opens that same menu; elsewhere a menu of what the spot offers
+// (copy the selection, open the link, the buttons of the item, back/forward). Text fields keep the host's menu
+// (spelling, cut/copy/paste, MainWindow.OnContextMenuRequested); canvases and players keep their own right click.
+(() => {
+    let menu = null;
+    const close = () => { if (menu?.matches(":popover-open")) menu.hidePopover(); menu?.remove(); menu = null; };
+    const label = b => (b.getAttribute("aria-label") || b.title || b.textContent || "").replace(/\s*·.*$/, "").trim();
+    const shown = el => el.getClientRects().length > 0 && !el.closest("[popover]:not(:popover-open)");
+    const more = 'button:has(> svg[data-icon="more"])';
+    // The item clicked: the closest box holding buttons, as long as it is one item (one « ⋯ », a few buttons).
+    const item = t => {
+        for (let el = t; el && el !== document.body && !el.matches(".content, main, .shell"); el = el.parentElement) {
+            const dots = [...el.querySelectorAll(more)].filter(shown);
+            if (dots.length) return dots.length === 1 ? { dots: dots[0] } : null;
+            const buttons = [...el.querySelectorAll("button:not([disabled])")].filter(b => shown(b) && label(b));
+            if (buttons.length) return buttons.length <= 8 ? { buttons } : null;
+        }
+        return null;
+    };
+    document.addEventListener("contextmenu", e => {
+        close();
+        const t = e.target;
+        if (e.defaultPrevented || !(t instanceof Element) || t.isContentEditable || t.closest("input, textarea, select, canvas, video, iframe")) return;
+        const found = t.closest(more) ? { dots: t.closest(more) } : item(t);
+        e.preventDefault();
+        if (found?.dots) return found.dots.click();
+        const entries = [];
+        const text = getSelection().toString().trim();
+        if (text) entries.push({ text: "Copier", run: () => document.execCommand("copy") });
+        const link = t.closest("a[href]");
+        if (link) entries.push({ text: "Ouvrir", run: () => link.click() });
+        for (const b of found?.buttons ?? []) {
+            entries.push({ text: label(b), svg: b.querySelector("svg.icon"), danger: /danger/.test(b.className), run: () => b.click() });
+        }
+        if (!document.querySelector(".shell .panel.separate")) {
+            if (entries.length) entries.push(null);
+            entries.push({ text: "Page précédente", run: () => window.ms3d.back() }, { text: "Page suivante", run: () => history.forward() });
+        }
+        menu = document.createElement("div");
+        menu.className = "ctx-menu";
+        menu.popover = "auto";
+        const list = document.createElement("div");
+        list.className = "pop-list"; list.setAttribute("role", "menu");
+        for (const entry of entries) {
+            if (!entry) { list.append(document.createElement("hr")); continue; }
+            const b = document.createElement("button");
+            b.type = "button"; b.className = "pop-item" + (entry.danger ? " danger" : ""); b.setAttribute("role", "menuitem");
+            if (entry.svg) b.append(entry.svg.cloneNode(true));
+            const span = document.createElement("span"); span.textContent = entry.text; b.append(span);
+            b.addEventListener("click", () => { close(); entry.run(); });
+            list.append(b);
+        }
+        menu.append(list);
+        menu.addEventListener("toggle", ev => { if (ev.newState === "closed") { menu?.remove(); menu = null; } });
+        menu.addEventListener("keydown", ev => {
+            if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+            ev.preventDefault();
+            const items = [...menu.querySelectorAll(".pop-item")], i = items.indexOf(document.activeElement);
+            items[(i + (ev.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+        });
+        (document.querySelector(".shell") ?? document.body).append(menu); // inside the theme: its colours are set on .shell
+        menu.showPopover();
+        // Opened from the keyboard (menu key, Maj+F10): under the element focused rather than at 0,0.
+        const r = t.getBoundingClientRect(), keyboard = e.clientX === 0 && e.clientY === 0;
+        const x = keyboard ? r.left : e.clientX, y = keyboard ? r.bottom : e.clientY;
+        menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
+        menu.style.top = Math.max(8, y + menu.offsetHeight + 8 > innerHeight ? y - menu.offsetHeight : y) + "px";
+        if (keyboard) menu.querySelector(".pop-item")?.focus({ preventScroll: true });
+    });
+    addEventListener("blur", close);
+    addEventListener("resize", close);
 })();
