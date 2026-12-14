@@ -36,7 +36,20 @@ window.ms3d.popover = (el, anchorId) => {
     anchor.style.anchorName = "--pop";
     anchor.dataset.anchor = "";
     if (!el.matches(":popover-open")) el.showPopover();
+    // Opened by a right click (ms3d.pointAt, set just before): at the pointer rather than under its « ⋯ ».
+    const at = window.ms3d.pointAt;
+    window.ms3d.pointAt = null;
+    if (at && Date.now() < at.until) {
+        window.ms3d.placeAt(el, at.x, at.y);
+        el.addEventListener("toggle", ev => { if (ev.newState === "closed") for (const p of ["left", "top", "right", "bottom", "margin", "positionTryFallbacks"]) el.style[p] = ""; }, { once: true });
+    }
     (el.querySelector("[autofocus]") ?? el.querySelector("input, button"))?.focus();
+};
+// A popover open, put at a point of the window, kept inside it (flipped above the point near the bottom).
+window.ms3d.placeAt = (el, x, y) => {
+    Object.assign(el.style, { right: "auto", bottom: "auto", margin: "0", positionTryFallbacks: "none" });
+    el.style.left = Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)) + "px";
+    el.style.top = Math.max(8, y + el.offsetHeight + 8 > innerHeight ? y - el.offsetHeight : y) + "px";
 };
 window.ms3d.hidePopover = el => { if (el?.matches(":popover-open")) el.hidePopover(); };
 window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -599,7 +612,10 @@ window.ms3d.back = () => {
         if (e.defaultPrevented || !(t instanceof Element) || t.isContentEditable || t.closest("input, textarea, select, canvas, video, iframe")) return;
         const found = t.closest(more) ? { dots: t.closest(more) } : item(t);
         e.preventDefault();
-        if (found?.dots) return found.dots.click();
+        // Opened from the keyboard (menu key, Maj+F10): under the element focused rather than at 0,0.
+        const r = t.getBoundingClientRect(), keyboard = e.clientX === 0 && e.clientY === 0;
+        const x = keyboard ? r.left : e.clientX, y = keyboard ? r.bottom : e.clientY;
+        if (found?.dots) { window.ms3d.pointAt = { x, y, until: Date.now() + 1500 }; return found.dots.click(); }
         const entries = [];
         const text = getSelection().toString().trim();
         if (text) entries.push({ text: "Copier", run: () => document.execCommand("copy") });
@@ -636,11 +652,7 @@ window.ms3d.back = () => {
         });
         (document.querySelector(".shell") ?? document.body).append(menu); // inside the theme: its colours are set on .shell
         menu.showPopover();
-        // Opened from the keyboard (menu key, Maj+F10): under the element focused rather than at 0,0.
-        const r = t.getBoundingClientRect(), keyboard = e.clientX === 0 && e.clientY === 0;
-        const x = keyboard ? r.left : e.clientX, y = keyboard ? r.bottom : e.clientY;
-        menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
-        menu.style.top = Math.max(8, y + menu.offsetHeight + 8 > innerHeight ? y - menu.offsetHeight : y) + "px";
+        window.ms3d.placeAt(menu, x, y);
         if (keyboard) menu.querySelector(".pop-item")?.focus({ preventScroll: true });
     });
     addEventListener("blur", close);
