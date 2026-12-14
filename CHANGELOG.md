@@ -2,6 +2,11 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.12.1 — 14 décembre 2026
+
+- L'accueil n'est plus écrasé : ses cases reprennent leur disposition et leur taille. La grille portait le même nom qu'un élément de la Surveillance, dont le style l'empilait en une colonne de lignes minuscules.
+- Les « + N de plus » de l'accueil ne prennent plus l'allure d'un bouton de la Surveillance.
+
 ## Version 1.12.0 — 13 décembre 2026
 
 - Accueil à disposer soi-même : « Disposer » fait glisser chaque case sur une grille de trois colonnes et six bandes. Lâchée sur une autre, les deux échangent leur place ; ailleurs, les cases gênantes descendent puis tout remonte, sans laisser de trou. Le coin d'une case passe d'une taille prévue pour elle à la suivante : « Maintenant », les chiffres et les demandes gardent une hauteur fixe (jamais coupés, jamais à moitié vides), les listes et les caméras grandissent. Au clavier : flèches pour déplacer, Maj + flèches pour changer de taille. « Rétablir » remet la disposition d'origine. La disposition est gardée sur ce PC.

@@ -677,7 +677,7 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
         display: flex; flex-direction: column; gap: clamp(14px, 2.4vh, 28px); }
 /* The boxes on a 3 × 6 grid (thirds of the width, bands of the height) that takes the height left under the title; each box is placed by the page (its layout).
    A box is a size container: what it holds follows its own size, wherever it is put. */
-.board { position: relative; flex: 1 1 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(84px, 1fr));
+.dash-board { position: relative; flex: 1 1 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(84px, 1fr));
          gap: clamp(12px, 2vh, 24px) clamp(16px, 1.8vw, 32px); }
 .tile { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: size; }
 .tile > section { flex: 1 1 0; min-height: 0; box-sizing: border-box; }
@@ -719,7 +719,7 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 /* The figures follow their box: four in a row when it is long and wide enough, the sub-line left out when it is short. */
 /* One band high (two or three thirds wide): the four figures on one line, without their sub-line. */
 @container (max-height: 170px) {
-  .board .tile > .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+  .dash-board .tile > .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; }
   .tile > .kpis .kpi-sub { display: none; }
   .tile > .kpis .kpi { gap: 4px; padding-block: 8px; }
   .tile > .kpis .kpi-value { font-size: 24px; }
@@ -864,10 +864,10 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .count { --n: var(--v); counter-reset: n var(--n); transition: --n .7s var(--ease-out); animation: count-up 1s var(--ease-out) .2s both; }
 .count::after { content: counter(n) / ""; }
 @keyframes count-up { from { --n: 0; } }
-.home-head, .board > .tile { animation: dash-in .55s var(--ease-out) both; }
-.board > .tile:nth-child(2) { animation-delay: 50ms; } .board > .tile:nth-child(3) { animation-delay: 100ms; } .board > .tile:nth-child(4) { animation-delay: 150ms; }
-.board > .tile:nth-child(5) { animation-delay: 200ms; } .board > .tile:nth-child(6) { animation-delay: 250ms; } .board > .tile:nth-child(7) { animation-delay: 300ms; }
-.board > .tile:nth-child(8) { animation-delay: 350ms; }
+.home-head, .dash-board > .tile { animation: dash-in .55s var(--ease-out) both; }
+.dash-board > .tile:nth-child(2) { animation-delay: 50ms; } .dash-board > .tile:nth-child(3) { animation-delay: 100ms; } .dash-board > .tile:nth-child(4) { animation-delay: 150ms; }
+.dash-board > .tile:nth-child(5) { animation-delay: 200ms; } .dash-board > .tile:nth-child(6) { animation-delay: 250ms; } .dash-board > .tile:nth-child(7) { animation-delay: 300ms; }
+.dash-board > .tile:nth-child(8) { animation-delay: 350ms; }
 @keyframes dash-in { from { opacity: 0; transform: translateY(10px); } }
 .now-main { animation: dash-in .45s var(--ease-out) both; }
 .block, .tile > .kpis { transition: border-color var(--t) var(--ease-out); }
@@ -883,7 +883,7 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 
 @media (prefers-reduced-motion: reduce) {
   .now-label i, .machine.warn, .machine-state.warn .dot, .nowline::before, .machine.busy .machine-bar > span::after { animation: none; }
-  .home-head, .board > .tile, .now-main, .machine-bar > span, .count { animation: none; }
+  .home-head, .dash-board > .tile, .now-main, .machine-bar > span, .count { animation: none; }
   .machine, .machine img, .kpi-icon, .kpi-go, .stage, .home-task.leaving { transition: none; }
   .machine:hover, .kpi:hover .kpi-icon, .stage:hover { transform: none; } .machine:hover img { transform: none; }
 }
@@ -891,7 +891,7 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
   .content:has(> .dash) { overflow-y: auto; }
   .dash { height: auto; }
   /* Too narrow for the grid: the boxes one under the other in reading order, each as tall as its rows. No « Disposer ». */
-  .board { display: flex; flex-direction: column; }
+  .dash-board { display: flex; flex-direction: column; }
   .tile { height: calc(var(--h) * 140px); flex: none; }
   .arrange-btn { display: none; }
   .first-run { grid-template-columns: 1fr; } .first-run a { border-left: 0; padding-left: 0; }
@@ -1370,21 +1370,21 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 
 /* « Disposer »: quiet. Faint cells, each box a light dashed frame that firms up under the mouse; nothing stays lit
    once a box is dropped. Only the box being moved, or one that cannot go there (red) or would swap (green), stands out. */
-.board.editing { background-image: radial-gradient(circle, color-mix(in srgb, var(--text) 12%, transparent) 1px, transparent 1.6px);
+.dash-board.editing { background-image: radial-gradient(circle, color-mix(in srgb, var(--text) 12%, transparent) 1px, transparent 1.6px);
                  background-size: calc(100% / 6) calc(100% / 12); background-position: calc(100% / 12) calc(100% / 24); }
-.board.editing .tile { cursor: grab; outline: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); outline-offset: 4px; border-radius: 14px; touch-action: none;
+.dash-board.editing .tile { cursor: grab; outline: 1px dashed color-mix(in srgb, var(--text) 22%, transparent); outline-offset: 4px; border-radius: 14px; touch-action: none;
                        transition: outline-color var(--t) var(--ease-out); }
-.board.editing .tile:hover { outline-color: color-mix(in srgb, var(--accent) 55%, transparent); }
-.board.editing .tile > section { pointer-events: none; user-select: none; }
-.board.editing .tile:focus { outline-style: dashed; }
-.board.editing .tile:focus-visible { outline: 2px solid var(--accent); }
+.dash-board.editing .tile:hover { outline-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.dash-board.editing .tile > section { pointer-events: none; user-select: none; }
+.dash-board.editing .tile:focus { outline-style: dashed; }
+.dash-board.editing .tile:focus-visible { outline: 2px solid var(--accent); }
 /* The box being moved lifts and follows the pointer; its footprint shows where it lands (red: it cannot). */
-.board.editing .tile.dragging { cursor: grabbing; z-index: 5; outline: 1.5px solid var(--accent); box-shadow: 0 18px 40px rgba(0,0,0,.35); opacity: .96; }
-.board.editing .tile.dragging:has(.tile-size:active) { box-shadow: none; }
+.dash-board.editing .tile.dragging { cursor: grabbing; z-index: 5; outline: 1.5px solid var(--accent); box-shadow: 0 18px 40px rgba(0,0,0,.35); opacity: .96; }
+.dash-board.editing .tile.dragging:has(.tile-size:active) { box-shadow: none; }
 .tile-ghost { z-index: 1; border-radius: 14px; border: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); pointer-events: none;
               transition: background var(--t); }
 .tile-ghost.bad { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .tile-size { position: absolute; right: -7px; bottom: -7px; z-index: 4; width: 14px; height: 14px; border-radius: 5px; cursor: nwse-resize;
              background: color-mix(in srgb, var(--text) 35%, var(--raised)); box-shadow: 0 0 0 3px var(--bg); opacity: .7; transition: opacity var(--t), background var(--t); }
-.board.editing .tile:hover .tile-size, .tile.dragging .tile-size { opacity: 1; background: var(--accent); }
+.dash-board.editing .tile:hover .tile-size, .tile.dragging .tile-size { opacity: 1; background: var(--accent); }
 .arrange-hint { font-size: 13px; max-width: 46ch; line-height: 1.35; }

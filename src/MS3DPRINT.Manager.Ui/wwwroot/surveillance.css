@@ -36,8 +36,8 @@
 .need .what { color: var(--c); font-weight: 600; }
 .need.off .what { color: var(--text); }
 .need .since { color: var(--muted); font-variant-numeric: tabular-nums; }
-.more { height: 2.3em; padding: 0 .9em; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; cursor: pointer; }
-.more:hover { color: var(--text); }
+.board .more { height: 2.3em; padding: 0 .9em; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.board .more:hover { color: var(--text); }
 .allgood { display: inline-flex; align-items: center; gap: .55em; padding-left: .4em; color: var(--muted); }
 .allgood i { width: .55em; height: .55em; border-radius: 50%; background: var(--ok); }
 .calm { display: flex; align-items: center; gap: 1.2em; margin-left: auto; padding-right: .5em; color: var(--muted); white-space: nowrap; }
