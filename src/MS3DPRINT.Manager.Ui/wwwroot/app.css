@@ -809,9 +809,11 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 /* Inside the tile, clear of its rounded corners: the whole bar shows, its ends rounded. */
 .machine .machine-bar { position: absolute; left: 12px; right: 12px; bottom: 9px; margin: 0; height: 3px; border-radius: 3px; background: rgba(255,255,255,.18); }
 .machine .machine-bar > span { background: #8CA0FF; }
-.machine.warn { box-shadow: inset 0 0 0 2px #F2B94B; animation: machine-signal 2.4s ease-in-out infinite; }
+/* The signal pulses in opacity on a layer of its own: a pulsing shadow would repaint the whole tile 60 times a second. */
+.machine.warn::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
+                        box-shadow: inset 0 0 0 2px #F2B94B; animation: machine-signal 2.4s ease-in-out infinite; }
 .machine.warn .machine-bar > span { background: #F2B94B; }
-@keyframes machine-signal { 50% { box-shadow: inset 0 0 0 2px rgba(242,185,75,.35); } }
+@keyframes machine-signal { 50% { opacity: .35; } }
 .machine-bar { height: 3px; border-radius: 3px; background: var(--hover); overflow: hidden; margin-top: 2px; flex: none; }
 .machine-bar > span { position: relative; display: block; height: 100%; background: var(--accent); border-radius: inherit; transform-origin: left;
                       transition: width .6s var(--ease-out); animation: bar-in .9s var(--ease-out) .25s both; overflow: hidden; }
@@ -882,11 +884,10 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .home-task.leaving .li-title { background-size: 100% 1px; }
 .home-task.leaving { opacity: 0; transform: translateX(14px); transition: opacity .25s ease .12s, transform .3s var(--ease-out) .12s; }
 .nowline time { position: relative; }
-.nowline::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); flex: none; order: -1; animation: now-ping 2s ease-out infinite; }
-@keyframes now-ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+.nowline::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); flex: none; order: -1; animation: now-beat 2s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .now-label i, .machine.warn, .machine-state.warn .dot, .nowline::before, .machine.busy .machine-bar > span::after { animation: none; }
+  .now-label i, .machine.warn::before, .machine-state.warn .dot, .nowline::before, .machine.busy .machine-bar > span::after { animation: none; }
   .home-head, .dash-board > .tile, .now-main, .machine-bar > span, .count { animation: none; }
   .machine, .machine img, .kpi-icon, .kpi-go, .stage, .home-task.leaving { transition: none; }
   .machine:hover, .kpi:hover .kpi-icon, .stage:hover { transform: none; } .machine:hover img { transform: none; }

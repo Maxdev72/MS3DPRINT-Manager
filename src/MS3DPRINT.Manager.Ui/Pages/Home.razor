@@ -138,8 +138,9 @@
                                 <a class="machine @tone" href="surveillance" title="Voir sur Surveillance">
                                     @if (w.Offline is null && Feed(w) is { } feed)
                                     {
-                                        @* One image every 5 s (camera.js, data-fps): alive without the cost of the live video of Surveillance. *@
-                                        <img data-camera="@feed.Url" data-fps="0.2" src="@feed.Url" alt="@("Caméra de " + w.Printer.Name)" />
+                                        @* One image every 5 s (camera.js, data-fps), taken as it is (data-still): a video camera is not kept decoding for
+                                           the home page; its image is at most a minute old, live when Surveillance is open. *@
+                                        <img data-camera="@feed.Url" data-fps="0.2" data-still="1" src="@($"{feed.Url}?still=1")" alt="@("Caméra de " + w.Printer.Name)" />
                                     }
                                     else
                                     {
@@ -317,7 +318,18 @@
         catch (JSDisconnectedException) { }
     }
 
-    private void OnMonitor(WatchedPrinter? printer) => OnData();
+    // Printers report about once a second each: their news is gathered and the page drawn once a second at most.
+    private int monitorQueued;
+    private bool disposed;
+    private void OnMonitor(WatchedPrinter? printer)
+    {
+        if (Interlocked.Exchange(ref monitorQueued, 1) == 1) return;
+        _ = Task.Delay(1000).ContinueWith(_ =>
+        {
+            Interlocked.Exchange(ref monitorQueued, 0);
+            if (!disposed) OnData();
+        }, TaskScheduler.Default);
+    }
     private void OnData() => _ = InvokeAsync(() => { Compute(); StateHasChanged(); });
 
     private async Task LoadDashboard()
@@ -472,6 +484,7 @@
 
     public void Dispose()
     {
+        disposed = true;
         self?.Dispose();
         Opener.RecentChanged -= OnRecentChanged;
         Monitor.Changed -= OnMonitor;

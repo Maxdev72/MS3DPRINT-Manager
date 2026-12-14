@@ -45,23 +45,38 @@ window.ms3d.reveal = id => document.getElementById(id)?.scrollIntoView({ block: 
 // and hide a heading (« Aujourd'hui ») left alone without its first line. Again whenever the window is resized.
 window.ms3d.fitLists = page => {
     if (!page) return;
-    const fit = () => page.querySelectorAll('.block').forEach(block => {
-        const list = block.querySelector('.list'), more = block.querySelector('[data-more]');
-        if (!list) return;
-        const right = list.getBoundingClientRect().left + 4, past = el => el.getBoundingClientRect().left > right;
-        // Not one line fits beside its heading (a short window, a long title): the headings give way to the first line.
-        list.classList.remove('squeeze');
-        if (list.querySelector('.task-group') && ![...list.children].some(c => c.matches('.li') && !past(c))) list.classList.add('squeeze');
-        list.querySelectorAll('.task-group').forEach(g => g.style.visibility = g.nextElementSibling && past(g.nextElementSibling) ? 'hidden' : '');
-        if (!more) return;
-        const hidden = [...list.children].filter(c => c.matches('.li') && past(c)).length;
-        more.hidden = hidden === 0;
-        more.textContent = `+ ${hidden} ${more.dataset.more}${hidden > 1 ? 's' : ''} de plus`;
+    if (!page._fitLater) {
+        let frame = 0;
+        const fit = () => { frame = 0; page.querySelectorAll('.block').forEach(block => {
+            const list = block.querySelector('.list'), more = block.querySelector('[data-more]');
+            if (!list) return;
+            const right = list.getBoundingClientRect().left + 4, past = el => el.getBoundingClientRect().left > right;
+            // Not one line fits beside its heading (a short window, a long title): the headings give way to the first line.
+            list.classList.remove('squeeze');
+            if (list.querySelector('.task-group') && ![...list.children].some(c => c.matches('.li') && !past(c))) list.classList.add('squeeze');
+            list.querySelectorAll('.task-group').forEach(g => g.style.visibility = g.nextElementSibling && past(g.nextElementSibling) ? 'hidden' : '');
+            if (!more) return;
+            const hidden = [...list.children].filter(c => c.matches('.li') && past(c)).length;
+            const text = `+ ${hidden} ${more.dataset.more}${hidden > 1 ? 's' : ''} de plus`;
+            more.hidden = hidden === 0;
+            // Written only when it changes: the lists are watched for changes, this one must not wake them again.
+            if (more.textContent !== text) more.textContent = text;
+        }); };
+        // Measuring every list costs a layout of the page: once a frame at most, and only when a list changed (its
+        // lines, their text) or its size did — not on every render (the printers' news, once a second).
+        page._fitLater = () => { if (!frame) frame = requestAnimationFrame(fit); };
+        page._fitSizes = new ResizeObserver(page._fitLater);
+        page._fitLines = new MutationObserver(page._fitLater);
+        page._fitLater();
+    }
+    // A list Blazor has just put in the page (an empty block that fills): watched too. observe() twice is harmless.
+    page.querySelectorAll('.block .list').forEach(list => {
+        if (list._fitWatched) return;
+        list._fitWatched = true;
+        page._fitSizes.observe(list);
+        page._fitLines.observe(list, { childList: true, subtree: true, characterData: true });
+        page._fitLater();
     });
-    fit();
-    // Each list is watched: its height follows the window's, not always the page's box. observe() twice is harmless.
-    page._fitLists ??= new ResizeObserver(fit);
-    page.querySelectorAll('.block .list').forEach(list => page._fitLists.observe(list));
 };
 // Home layout editor (« Disposer »), on the 3 × 6 grid of the home page. A box keeps to the sizes drawn for it
 // (data-sizes). Dragged, it lifts and follows the pointer while a footprint shows where it will land: dropped on a box,

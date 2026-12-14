@@ -2,6 +2,14 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.12.2 — 14 décembre 2026
+
+- Clic droit partout : sur une ligne qui a un menu « ⋯ », il ouvre ce même menu ; ailleurs, un menu au pointeur (Copier, Ouvrir le lien, les boutons de l'élément, page précédente ou suivante). Les champs de texte gardent le correcteur.
+- Retour (flèche du haut, bouton de souris) : ferme d'abord une fiche ouverte dans la page (demande, vue d'une tâche), sinon revient en arrière, et depuis la première page, va à l'accueil.
+- Logiciel plus fluide avec l'accueil ouvert : ses vignettes de caméra ne gardent plus la vidéo des imprimantes H2/X1 décodée en continu (image d'une minute au plus, en direct tant que la Surveillance est ouverte) ; l'accueil se redessine au plus une fois par seconde pendant les impressions, et ses listes ne sont réajustées que lorsqu'elles changent.
+- Les signaux qui pulsent (machine en pause, heure de « La journée », cartes arrêtées de la Surveillance) ne repeignent plus l'écran en continu : même allure, bien moins de calcul.
+- Une petite fuite de mémoire des caméras est corrigée.
+
 ## Version 1.12.1 — 14 décembre 2026
 
 - L'accueil n'est plus écrasé : ses cases reprennent leur disposition et leur taille. La grille portait le même nom qu'un élément de la Surveillance, dont le style l'empilait en une colonne de lignes minuscules.

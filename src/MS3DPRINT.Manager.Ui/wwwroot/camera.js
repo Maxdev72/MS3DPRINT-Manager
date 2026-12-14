@@ -7,7 +7,8 @@
         if (document.hidden) { next(img, 1000); return; }
         // The host holds the request until an image this element has not shown yet arrives.
         img.dataset.viewer ||= crypto.randomUUID();
-        img.src = img.dataset.camera + "?viewer=" + img.dataset.viewer + "&n=" + performance.now().toFixed(0);
+        // data-still: the last image as it is, without keeping a video camera decoding (the home page's stills).
+        img.src = img.dataset.camera + "?viewer=" + img.dataset.viewer + (img.dataset.still ? "&still=1" : "") + "&n=" + performance.now().toFixed(0);
     }, delay);
     // At most data-fps images a second (15 by default): enough for a live card, and the PC stays quiet.
     document.addEventListener("load", e => {

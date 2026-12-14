@@ -53,7 +53,6 @@
 /* A card reached from the banner: briefly framed (ms3d.spot). */
 @keyframes pcard-found { from { outline-color: var(--text); } to { outline-color: transparent; } }
 .pcard.found { outline: 3px solid transparent; outline-offset: 4px; animation: pcard-found 1.4s ease-out; }
-.pcard.stop.found { animation: pcard-signal 1.6s ease-in-out infinite, pcard-found 1.4s ease-out; }
 .cards { display: grid; gap: 24px; align-items: start; }
 
 .pcard { --tone: var(--muted); position: relative; container-type: inline-size; border-radius: 14px; border: 1px solid var(--line); background: var(--raised); overflow: hidden; }
@@ -140,11 +139,15 @@ button.pbadge:hover { text-decoration: underline; }
 
 /* A machine that waits for someone (pause, failure) lights up: its outline pulses in its colour, its reason sits on the
    image, and its button in the banner above blinks with it (variante A, 11 décembre 2026). Still when motion is reduced. */
-@keyframes pcard-signal { 50% { box-shadow: 0 0 0 2px var(--tone), 0 0 34px 6px color-mix(in srgb, var(--tone) 45%, transparent); } }
+/* The pulse is the stronger glow fading in and out on a layer of its own: a pulsing shadow would repaint the whole card,
+   camera included, 60 times a second. */
+@keyframes pcard-signal { 50% { opacity: 1; } }
 @keyframes need-signal { 50% { opacity: .35; } }
-.pcard.stop { overflow: visible; border-color: var(--tone); box-shadow: 0 0 0 1px var(--tone), 0 0 14px 0 color-mix(in srgb, var(--tone) 25%, transparent); animation: pcard-signal 1.6s ease-in-out infinite; }
+.pcard.stop { overflow: visible; border-color: var(--tone); box-shadow: 0 0 0 1px var(--tone), 0 0 14px 0 color-mix(in srgb, var(--tone) 25%, transparent); }
+.pcard.stop::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+                     box-shadow: 0 0 0 2px var(--tone), 0 0 34px 6px color-mix(in srgb, var(--tone) 45%, transparent); animation: pcard-signal 1.6s ease-in-out infinite; }
 .pcard.stop .pcard-body { border-radius: inherit; overflow: hidden; }
 .pcard-stop { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; gap: .5em; padding: .55em .9em; background: color-mix(in srgb, var(--tone) 88%, black); color: #fff; font-size: 1.05em; }
 .pcard-stop strong { font-weight: 700; white-space: nowrap; }
 .pcard-stop small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
-@media (prefers-reduced-motion: reduce) { .pcard.stop, .need i, .pcard.found, .pcard.stop.found { animation: none; } .calm .bar i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pcard.stop::after, .need i, .pcard.found { animation: none; } .calm .bar i { transition: none; } }

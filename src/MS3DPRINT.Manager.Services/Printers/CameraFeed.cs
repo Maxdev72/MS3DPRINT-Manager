@@ -9,7 +9,8 @@ namespace MS3DPRINT.Manager.Desktop.Printers;
 /// <summary>
 /// Live camera of one printer as JPEG images, for the web interface: A1/P1 already send JPEG; X1/H2/X2 stream RTSP that
 /// LibVLC decodes into memory and that is encoded only when a page asks for an image. The page pulls <see cref="Url"/>
-/// (see <see cref="WebResources"/>) with ?viewer=…, answered by <see cref="NextAsync"/>.
+/// (see <see cref="WebResources"/>) with ?viewer=…, answered by <see cref="NextAsync"/>; with &amp;still=1 (the home page's
+/// stills) it takes the last image without keeping the video awake.
 /// </summary>
 public sealed class CameraFeed : IDisposable
 {
@@ -20,9 +21,14 @@ public sealed class CameraFeed : IDisposable
     private readonly CancellationTokenSource _cancel = new();
     private readonly object _gate = new(), _encode = new();
     private byte[]? _jpeg;
+    private long _jpegAt;
     private long _frames, _served;
-    // Each image element waits for an image it has not shown yet; its id comes from camera.js.
-    private readonly ConcurrentDictionary<string, long> _viewers = new();
+    // Each image element waits for an image it has not shown yet; its id comes from camera.js. Forgotten a minute after
+    // its last request: a page opened again gets a new id, and the list would otherwise only grow.
+    private readonly ConcurrentDictionary<string, (long Frames, long At)> _viewers = new();
+    private static readonly TimeSpan ForgetViewer = TimeSpan.FromMinutes(1);
+    // A still older than this wakes the video once: the home page shows an image a minute old at most.
+    private static readonly TimeSpan StillAge = TimeSpan.FromMinutes(1);
     private TaskCompletionSource _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
     // RTSP only: raw BGRA image waiting to be encoded.
     private VlcPlayer? _player;
@@ -44,11 +50,14 @@ public sealed class CameraFeed : IDisposable
     {
         _connection = connection;
         Url = WebResources.Add(async query =>
-            await NextAsync(System.Web.HttpUtility.ParseQueryString(query)["viewer"] ?? "") is { } jpeg ? new WebResource(jpeg, "image/jpeg") : null);
+        {
+            var parameters = System.Web.HttpUtility.ParseQueryString(query);
+            return await NextAsync(parameters["viewer"] ?? "", parameters["still"] == "1") is { } jpeg ? new WebResource(jpeg, "image/jpeg") : null;
+        });
         if (BambuLink.HasJpegCamera(model))
             _ = Task.Run(() => BambuLink.WatchJpegCameraAsync(connection, jpeg =>
             {
-                lock (_gate) _jpeg = jpeg;
+                lock (_gate) { _jpeg = jpeg; _jpegAt = Environment.TickCount64; }
                 Arrived();
                 Note = null;
             }, message => Note = message, _cancel.Token));
@@ -80,13 +89,17 @@ public sealed class CameraFeed : IDisposable
     /// The first image this viewer has not shown yet, waiting up to 3 s for it; then the newest one anyway, or null when
     /// the camera has sent none.
     /// </summary>
-    public async Task<byte[]?> NextAsync(string viewer)
+    public async Task<byte[]?> NextAsync(string viewer, bool still = false)
     {
-        Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
+        var now = Environment.TickCount64;
+        // A still: the newest image as it is (encoded if the video, kept awake by another page, brought a new one),
+        // without keeping the video awake. Only a missing or old image wakes it, as an ordinary request does.
+        if (still && await Task.Run(Latest) is { } last && now - Interlocked.Read(ref _jpegAt) < StillAge.TotalMilliseconds) return last;
+        Interlocked.Exchange(ref _lastRequest, now);
         bool resume;
         lock (_gate) { resume = _videoIdle; _videoIdle = false; }
         if (resume) { Note = "Connexion à la caméra…"; StartVideo(); }
-        var seen = _viewers.GetValueOrDefault(viewer);
+        var seen = _viewers.GetValueOrDefault(viewer).Frames;
         var wait = Task.Delay(TimeSpan.FromSeconds(3), _cancel.Token);
         while (Frames <= seen && !wait.IsCompleted)
         {
@@ -94,7 +107,9 @@ public sealed class CameraFeed : IDisposable
             if (Frames > seen) break;
             await Task.WhenAny(arrived, wait);
         }
-        _viewers[viewer] = Frames;
+        _viewers[viewer] = (Frames, now);
+        foreach (var (id, entry) in _viewers)
+            if (now - entry.At > ForgetViewer.TotalMilliseconds) _viewers.TryRemove(id, out _);
         return await Task.Run(Latest);
     }
 
@@ -106,7 +121,7 @@ public sealed class CameraFeed : IDisposable
             if (_player?.TakeFrame() is { } raw)
             {
                 var jpeg = Encode(raw.Pixels, raw.Width, raw.Height);
-                lock (_gate) _jpeg = jpeg;
+                lock (_gate) { _jpeg = jpeg; _jpegAt = Environment.TickCount64; }
             }
         byte[]? latest;
         lock (_gate) latest = _jpeg;
