@@ -70,6 +70,34 @@ public sealed class MailCenterTests : IDisposable
     }
 
     [Fact]
+    public void AutomaticMailsOfClientsCountAmongTheMainOnes()
+    {
+        using var mail = new MailCenter(folder, b => b, b => b) { KnownAddresses = () => [" Lea@Example.invalid ", ""] };
+        mail.RefreshKnown();
+        var conversations = MailCenter.Group([
+            Mail("a", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<1@x>", -20, seen: false) with { Automated = true },
+            Mail("b", "ionos", "inbox", "news@shop.invalid", "contact@ms3dprint.fr", "<2@x>", -10, seen: false) with { Automated = true },
+        ], Own);
+        Assert.True(mail.IsMain(Assert.Single(conversations, c => c.Address == "lea@example.invalid")));
+        Assert.False(mail.IsMain(Assert.Single(conversations, c => c.Address == "news@shop.invalid")));
+    }
+
+    [Fact]
+    public void OlderMessagesAskedForStayInTheCopy()
+    {
+        var old = DateTimeOffset.Now.AddDays(-400);
+        var box = new MailCenter.Box();
+        box.Folders["inbox"] = new() { Last = 9, Floor = 5 };
+        box.Messages.AddRange([
+            Mail("a", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<1@x>", 0) with { Uid = 5, At = old },
+            Mail("b", "ionos", "inbox", "lea@example.invalid", "contact@ms3dprint.fr", "<2@x>", 0) with { Uid = 3, At = old },
+            Mail("c", "ionos", "sent", "contact@ms3dprint.fr", "lea@example.invalid", "<3@x>", 0) with { Uid = 7, At = old },
+        ]);
+        Assert.True(MailCenter.Prune(box, DateTimeOffset.Now));
+        Assert.Equal(["<1@x>"], box.Messages.Select(m => m.MessageId));
+    }
+
+    [Fact]
     public void ListsKeepTheirLinesInTheTextVersion() =>
         Assert.Equal("Bonjour\n• un\n• deux\nMerci", MailCenter.PlainText("<div>Bonjour</div><ul><li>un</li><li>deux</li></ul><div>Merci</div>"));
 

@@ -264,7 +264,7 @@
                                     <div class="demandes-mail-subject">@mail.Subject</div>
                                     <p class="demandes-message">@MailText(mail)</p>
                                     <div class="row-actions">
-                                        <a class="lnk-btn" href="@("discussions?message=" + Uri.EscapeDataString(mail.Id))">Ouvrir dans Discussions</a>
+                                        <a class="lnk-btn" href="@("discussions?message=" + Uri.EscapeDataString(mail.Id))">Ouvrir dans Email</a>
                                         @if (mail.State == "received" && canWrite && string.Equals(mail.Sender, data.Email, StringComparison.OrdinalIgnoreCase))
                                         { <a class="lnk-btn" href="@("discussions?repondre=1&message=" + Uri.EscapeDataString(mail.Id))">Répondre</a> }
                                     </div>
@@ -488,7 +488,7 @@
     private static string FileSize(long size) => size < 1024 ? $"{size} o" : size < 1048576 ? $"{size / 1024d:0.#} Ko" : $"{size / 1048576d:0.#} Mo";
     /// <summary>The text kept by Discussions; older requests still hold the copy made before.</summary>
     private string MailText(QuoteInbox.QuoteMail mail) => (mail.Text.Length > 0 ? mail.Text : inbox?.Mailbox?.Find(mail.Id) is var (_, c) ? c.Messages.FirstOrDefault(m => QuoteInbox.MailId(m) == mail.Id)?.Text ?? "" : "") is { Length: > 0 } text
-        ? text : "Ce message n’est plus dans la copie de Discussions. Ouvrez votre messagerie pour le consulter.";
+        ? text : "Ce message n’est plus dans la copie de la page Email. Ouvrez votre messagerie pour le consulter.";
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
     private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpper(text[0], French) + text[1..];
     private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0], French)));

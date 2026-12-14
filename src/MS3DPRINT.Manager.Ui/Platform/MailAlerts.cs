@@ -15,7 +15,7 @@ public sealed class MailAlerts
             var who = first.FromName.Length > 0 ? first.FromName : first.FromAddress;
             var title = people.Length == 1 ? $"Nouveau message de {who}" : $"{people.Length} nouveaux messages";
             var text = people.Length == 1 ? first.Subject : string.Join(", ", people.Select(m => m.FromName.Length > 0 ? m.FromName : m.FromAddress).Distinct().Take(3));
-            notifications.Add(new NotificationEntry(title, text, false, null) { Link = ("Ouvrir Discussions", "discussions") });
+            notifications.Add(new NotificationEntry(title, text, false, null) { Link = ("Ouvrir Email", "discussions") });
             desktop.Alert(title, text, "discussions");
         };
     }

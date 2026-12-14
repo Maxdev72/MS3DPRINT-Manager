@@ -48,6 +48,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     {
         public uint Validity { get; set; }
         public uint Last { get; set; }
+        /// <summary>The lowest message asked for with « plus anciens » (0: none): from it up, the folder is kept whatever its age.</summary>
+        public uint Floor { get; set; }
         public string Path { get; set; } = "";
         public string Label { get; set; } = "";
     }
@@ -145,8 +147,23 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     /// <summary>A text as HTML, its lines kept.</summary>
     public static string TextToHtml(string text) => WebUtility.HtmlEncode(text.Replace("\r\n", "\n")).Replace("\n", "<br>");
 
-    /// <summary>Unread messages of the main conversations (newsletters left aside), for the menu.</summary>
-    public int Unread => Conversations().Where(c => !c.Automated).Sum(c => c.Unread);
+    /// <summary>Unread messages of the main conversations (newsletters left aside), for the menu, the home page and the page Email alike.</summary>
+    public int Unread => Conversations().Where(IsMain).Sum(c => c.Unread);
+
+    /// <summary>The addresses of the clients and requests, read again before each pass (set once at start).</summary>
+    public Func<IEnumerable<string>>? KnownAddresses { get; set; }
+    private IReadOnlySet<string> known = new HashSet<string>();
+
+    /// <summary>A main conversation: someone wrote it by hand, or an automatic mail from a client or a request.</summary>
+    public bool IsMain(Conversation c) => !c.Automated || known.Contains(c.Address);
+
+    internal void RefreshKnown()
+    {
+        if (KnownAddresses is null) return;
+        try { known = KnownAddresses().Select(a => a.Trim()).Where(a => a.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase); }
+        // Never in the way of the relève: the last list stays, the error is logged.
+        catch (Exception ex) { Desktop.ErrorLog.Write(ex); }
+    }
 
     private void Publish() => view = new([.. boxes.Values.SelectMany(b => b.Messages)],
         boxes.Values.SelectMany(b => b.Closed).GroupBy(c => c.Key, StringComparer.OrdinalIgnoreCase)
@@ -310,6 +327,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             try
             {
                 Watch();
+                RefreshKnown();
                 await SyncAsync();
                 // A pass every three minutes, or at once when a box announces a new message.
                 await wake.WaitAsync(TimeSpan.FromMinutes(Error is null ? 3 : 10), stop.Token);
@@ -435,9 +453,50 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     /// <returns>Whether anything was removed.</returns>
     public static bool Prune(Box box, DateTimeOffset now)
     {
-        var removed = box.Messages.RemoveAll(m => m.At < now.AddDays(-KeptDays)) > 0;
+        var removed = box.Messages.RemoveAll(m => m.At < now.AddDays(-KeptDays)
+            && !(m.Uid != 0 && box.Folders.TryGetValue(m.Folder, out var cursor) && cursor.Floor != 0 && m.Uid >= cursor.Floor)) > 0;
         foreach (var old in box.Closed.Where(c => c.Value < now.AddDays(-KeptDays)).Select(c => c.Key).ToArray()) removed |= box.Closed.Remove(old);
         return removed;
+    }
+
+    /// <summary>
+    /// The messages before the oldest of the copy, BatchSize at most per folder and box, fetched from the server and kept from then on.
+    /// « inbox » brings the sent messages of the same time too, as it shows them. Returns how many came; 0: nothing older on the server.
+    /// </summary>
+    public async Task<int> LoadOlderAsync(string folder, string? accountId = null)
+    {
+        await gate.WaitAsync(stop.Token);
+        var count = 0;
+        try
+        {
+            EnsureLoaded();
+            foreach (var account in accounts.Where(a => accountId is null || a.Id == accountId).ToArray())
+            {
+                var box = boxes[account.Id];
+                using var timeout = Deadline(TimeSpan.FromMinutes(3));
+                using var imap = new ImapClient();
+                await Connect(imap, ServerOf(account.Kind), account.Address, account.Password, timeout.Token);
+                foreach (var name in folder == "inbox" ? new[] { "inbox", "sent" } : new[] { folder })
+                {
+                    // A folder never synced yet: the next pass brings it first.
+                    if (!box.Folders.TryGetValue(name, out var cursor) || cursor.Last == 0) continue;
+                    var server = FolderOf(imap, box, name);
+                    await server.OpenAsync(FolderAccess.ReadOnly, timeout.Token);
+                    if (server.UidValidity != cursor.Validity) continue;
+                    // UIDs grow with arrival: older is below the lowest one kept.
+                    var lowest = box.Messages.Where(m => m.Folder == name && m.Uid != 0).Select(m => m.Uid).DefaultIfEmpty(cursor.Last + 1).Min();
+                    if (lowest <= 1) continue;
+                    var older = (await server.SearchAsync(SearchQuery.Uids(new UniqueIdRange(UniqueId.MinValue, new UniqueId(lowest - 1))), timeout.Token))
+                        .OrderByDescending(u => u.Id).Take(BatchSize).OrderBy(u => u.Id).ToList();
+                    if (older.Count == 0) continue;
+                    count += (await FetchBatch(account, box, server, name, older, timeout.Token)).Count;
+                    cursor.Floor = older[0].Id;
+                }
+                SaveBox(account.Id);
+            }
+        }
+        finally { Publish(); gate.Release(); Changed?.Invoke(); }
+        return count;
     }
 
     /// <returns>Whether the copy changed (messages added, removed or read, cursor moved).</returns>
@@ -449,7 +508,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         if (cursor.Validity != folder.UidValidity)
         {
             box.Messages.RemoveAll(m => m.Folder == name && m.Uid != 0);
-            (cursor.Validity, cursor.Last) = (folder.UidValidity, 0);
+            (cursor.Validity, cursor.Last, cursor.Floor) = (folder.UidValidity, 0, 0);
             changed = true;
         }
         var last = cursor.Last;
@@ -616,7 +675,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         },
         (box, message) => { var i = box.Messages.IndexOf(message); if (i >= 0) box.Messages[i] = message with { Seen = seen }; });
 
-    /// <summary>Archive: the received messages leave the inbox (Gmail: « Tous les messages », IONOS: Archives). Delete: they go to the bin, recoverable there.</summary>
+    /// <summary>Archive: the received messages leave the inbox (the folder or label « Archives », IONOS and Gmail alike). Delete: they go to the bin, recoverable there.</summary>
     public Task CloseAsync(Conversation conversation, bool delete) => MoveAsync(conversation, delete ? "trash" : "archive");
 
     /// <summary>The received messages of a conversation to « inbox », « archive », « trash » or another folder of their box (« junk », « dir:… »).</summary>
@@ -670,7 +729,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             return box.Folders.TryGetValue(target, out var cursor) && cursor.Path.Length > 0 ? imap.GetFolder(cursor.Path)
                 : throw new InvalidOperationException("Ce dossier n’existe pas dans cette boîte.");
         var delete = target == "trash";
-        var special = delete ? SpecialFolder.Trash : kind == "gmail" ? SpecialFolder.All : SpecialFolder.Archive;
+        // Gmail too: a label « Archives » (never « Tous les messages », which Email does not show), so what is archived stays visible here.
+        var special = delete ? SpecialFolder.Trash : SpecialFolder.Archive;
         if (imap.Capabilities.HasFlag(ImapCapabilities.SpecialUse) && imap.GetFolder(special) is { } folder) return folder;
         var personal = imap.GetFolder(imap.PersonalNamespaces[0]);
         var names = delete ? TrashNames : ArchiveNames;

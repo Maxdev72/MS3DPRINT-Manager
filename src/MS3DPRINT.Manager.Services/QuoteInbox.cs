@@ -219,7 +219,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             var item = new LocalQuote(quote, [new(DateTimeOffset.Now, $"Demande saisie · {Sources[source]}")]);
             state.Items[reference] = item;
             var linked = (mails ?? []).Where(m => m.Folder is not ("drafts" or "junk" or "trash")).Count(m => Link(state, reference, m, null));
-            if (linked > 0) item.Journal.Add(new(DateTimeOffset.Now, linked == 1 ? "1 e-mail rattaché depuis Discussions" : $"{linked} e-mails rattachés depuis Discussions"));
+            if (linked > 0) item.Journal.Add(new(DateTimeOffset.Now, linked == 1 ? "1 e-mail rattaché depuis Email" : $"{linked} e-mails rattachés depuis Email"));
             Save(state);
             Current = state;
             return reference;

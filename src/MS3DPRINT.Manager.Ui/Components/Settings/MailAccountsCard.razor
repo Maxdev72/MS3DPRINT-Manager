@@ -12,7 +12,7 @@
 {
     <section class="card" id="boites-mail">
         <div class="card-head"><Icon Name="mail" Size="19" /><h2>Boîtes mail</h2></div>
-        <p class="muted">Lues et répondues dans Discussions, toutes les trois minutes. Ce que vous lisez, archivez ou supprimez dans le logiciel l’est aussi dans la boîte.</p>
+        <p class="muted">Lues et répondues dans Email, toutes les trois minutes. Ce que vous lisez, archivez ou supprimez dans le logiciel l’est aussi dans la boîte.</p>
         @if (mail.Accounts.Count > 0)
         {
             <ul class="demandes-files">
@@ -43,7 +43,7 @@
             <div class="row-actions"><button type="button" class="btn primary" disabled="@(address.Length == 0 || password.Length == 0)" @onclick="Add">Tester et ajouter</button></div>
         </fieldset>
         <h3 class="settings-group">Rédaction</h3>
-        <p class="muted">La signature part en HTML avec chaque message (Discussions et Demandes) : collez son code HTML (tableau, logo, couleurs) ou tapez-la simplement en texte. Les modèles de réponse se gèrent dans Discussions › Modèles ; {lien_avis} y devient le lien ci-dessous.</p>
+        <p class="muted">La signature part en HTML avec chaque message (Email et Demandes) : collez son code HTML (tableau, logo, couleurs) ou tapez-la simplement en texte. Les modèles de réponse se gèrent dans Email › Modèles ; {lien_avis} y devient le lien ci-dessous.</p>
         <fieldset class="settings-fields">
             <label class="field">Signature (code HTML) <textarea class="signature-code" rows="8" spellcheck="false" placeholder="<table>…</table>, ou simplement votre nom et l’atelier" @bind="signature" @bind:event="oninput"></textarea></label>
             @if (signature.Trim().Length > 0)
@@ -91,7 +91,7 @@
         try
         {
             var account = await mail!.AddAccountAsync(kind, address, password);
-            Notifications.Notify($"Boîte {account.Address} reliée : ses messages arrivent dans Discussions.");
+            Notifications.Notify($"Boîte {account.Address} reliée : ses messages arrivent dans Email.");
             address = password = "";
             _ = Task.Run(mail.SyncAsync);
         }

@@ -75,7 +75,7 @@ public sealed partial class QuoteInbox
             if (!state.Items.TryGetValue(reference, out var item)) throw new InvalidOperationException("Cette demande n’existe plus.");
             var linked = messages.Where(m => m.Folder is not ("drafts" or "junk" or "trash")).Count(m => Link(state, reference, m, null));
             if (linked == 0) return;
-            item.Journal.Add(new(DateTimeOffset.Now, linked == 1 ? "1 e-mail rattaché depuis Discussions" : $"{linked} e-mails rattachés depuis Discussions"));
+            item.Journal.Add(new(DateTimeOffset.Now, linked == 1 ? "1 e-mail rattaché depuis Email" : $"{linked} e-mails rattachés depuis Email"));
             SaveMailState(state);
         }
         finally { gate.Release(); Changed?.Invoke(); }

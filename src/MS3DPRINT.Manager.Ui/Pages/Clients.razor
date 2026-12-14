@@ -72,7 +72,7 @@
                                     <span class="faint num">@When(talk.Last.At)</span>
                                 </a>
                             }
-                            <a class="lnk more-link" href="discussions">Tout voir dans Discussions →</a>
+                            <a class="lnk more-link" href="discussions">Tout voir dans Email →</a>
                         }
                         break;
                     case "demandes":
@@ -380,7 +380,7 @@
 
     private IEnumerable<(string Id, string Label, int? Count)> Tabs()
     {
-        if (Services.GetService<MailCenter>() is not null) yield return ("mails", "Discussions", activity?.Mails.Count);
+        if (Services.GetService<MailCenter>() is not null) yield return ("mails", "Email", activity?.Mails.Count);
         if (Services.GetService<QuoteInbox>() is not null) yield return ("demandes", "Demandes", activity?.Requests.Count);
         yield return ("devis", "Devis", activity?.Estimates.Count);
         yield return ("projets", "Projets", clientProjects?.Count);

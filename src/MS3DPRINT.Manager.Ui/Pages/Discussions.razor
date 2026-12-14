@@ -21,12 +21,12 @@
 <div class="page discussions" aria-busy="@busy.ToString().ToLowerInvariant()">
     @if (mail is null || mail.Accounts.Count == 0)
     {
-        <header class="page-head"><h1>Discussions</h1></header>
+        <header class="page-head"><h1>Email</h1></header>
         <div class="state"><strong>Aucune boîte reliée</strong><p class="muted">Reliez votre boîte IONOS et votre Gmail pour lire et répondre à vos clients sans quitter le logiciel.</p><a class="btn primary" href="parametres?section=connexions">Relier une boîte</a></div>
     }
     else
     {
-        <h1 class="sr-only">Discussions · @Summary()</h1>
+        <h1 class="sr-only">Email · @Summary()</h1>
         @* Failures of a box show beside it; only what concerns no box (local copy, a sent copy not filed) comes here. *@
         @if (mail.Error is { } error && mail.BoxErrors.Count == 0) { <p class="demandes-notice" role="status"><Icon Name="alert" Size="15" /><span>@error</span></p> }
         @* Three columns, like a mail program: the boxes and their folders, the messages of the folder, the message read. *@
@@ -102,7 +102,7 @@
                                 @foreach (var (key, label) in Views) { <option value="@key">@(key == "other" && OtherUnread() is > 0 and var other ? $"{label} ({other})" : label)</option> }
                             </select>
                         }
-                        <button type="button" class="ibtn small" title="Tout marquer comme lu" aria-label="Tout marquer comme lu" disabled="@(busy || !shown.Any(c => c.Unread > 0))" @onclick="() => MarkAllRead(shown)"><Icon Name="mail-open" Size="15" /></button>
+                        <button type="button" class="ibtn small" title="Marquer ces messages comme lus" aria-label="Marquer ces messages comme lus" disabled="@(busy || !shown.Any(c => c.Unread > 0))" @onclick="() => MarkAllRead(shown)"><Icon Name="mail-open" Size="15" /></button>
                     </div>
                 </div>
                 @if (Picked(shown) is { Count: > 0 } chosen)
@@ -125,13 +125,14 @@
                 <div class="mail-rows" @onkeydown="e => ListKey(e, shown)">
                     @if (shown.Count == 0)
                     {
-                        <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun message ne correspond." : folder != "inbox" ? "Ce dossier est vide." : view == "unread" ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première relève en cours…" : "Aucun message sur les 90 derniers jours.")</p>
+                        <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun message ne correspond." : folder != "inbox" ? "Ce dossier est vide." : view == "unread" ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première relève en cours…" : "Boîte de réception vide.")</p>
                     }
                     @foreach (var c in shown.Take(limit))
                     {
                         var last = c.Last;
                         var on = c.Id == selected;
-                        var request = RequestOf(c.Address);
+                        // As in the message read: the request joined, or the one in progress for the sender, never a closed one.
+                        var request = inbox?.LinkedRequest(c.Messages) ?? inbox?.OpenRequest(c.Address)?.Data.Ref;
                         <div class="mail-row @(on ? "on" : "") @(c.Unread > 0 ? "unread" : "") @(picked.Contains(c.Id) ? "picked" : "")">
                             <input type="checkbox" class="mail-pick" checked="@picked.Contains(c.Id)" aria-label="@("Sélectionner : " + c.Name + ", " + c.Subject)" @onchange="e => Pick(c.Id, e.Value is true)" />
                             <button type="button" class="mail-row-main" aria-current="@(on ? "true" : null)" @onclick="() => Open(c)">
@@ -139,7 +140,7 @@
                                 <span class="mail-row-top">
                                     <span class="li-title">@(folder is "sent" or "drafts" ? "À : " + c.Name : c.Name)@if (c.Messages.Count > 1) { <span class="faint mail-row-n">@c.Messages.Count</span> }</span>
                                     @if (Replies.ContainsKey(c.Id)) { <span class="badge">Brouillon</span> }
-                                    @if (request is not null) { <span class="badge warn">@request.Data.Ref</span> }
+                                    @if (request is not null) { <span class="badge warn">@request</span> }
                                     else if (ClientOf(c.Address) is not null) { <span class="badge ok">Client</span> }
                                     @if (c.Messages.Any(m => m.Attachments.Length > 0)) { <span class="mail-clip" title="Pièces jointes" role="img" aria-label="Pièces jointes"><Icon Name="clip" Size="14" /></span> }
                                     <span class="faint num">@When(last.At)</span>
@@ -149,11 +150,12 @@
                         </div>
                     }
                     @if (shown.Count > limit) { <button type="button" class="lnk-btn demandes-more" @onclick="() => limit += 100">Afficher les @(shown.Count - limit) suivants</button> }
+                    else if (!exhausted.Contains(folder + "|" + account)) { <button type="button" class="lnk-btn demandes-more" disabled="@loadingOlder" @onclick="LoadOlder">@(loadingOlder ? "Chargement des messages plus anciens…" : "Charger les messages plus anciens")</button> }
                 </div>
             </section>
             <section class="mail-read" aria-label="Message">
                 @if (Current() is { } conversation) { @Reader(conversation) }
-                else if (shown.Count > 0) { <div class="mail-read-empty"><Icon Name="mail" Size="22" /><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Les flèches passent d’un message à l’autre, Suppr le met à la corbeille, N écrit un nouveau message.</p></div> }
+                else if (shown.Count > 0) { <div class="mail-read-empty"><Icon Name="mail" Size="22" /><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Dans la liste, les flèches passent d’un message à l’autre@(folder is "drafts" or "sent" or "trash" ? "" : ", Suppr le met à la corbeille"). N écrit un nouveau message.</p></div> }
             </section>
             }
         </div>
@@ -206,7 +208,6 @@
     private QuoteInbox? inbox;
     private IReadOnlyList<ClientSummary> clients = [];
     private string search = "", selected = "", from = "", subject = "", body = "", replyCc = "";
-    private bool showCc;
     // inbox, or one of the other folders of the boxes (drafts, junk, archive, dir:…).
     private string folder = "inbox", account = "";
     // The draft on the server the reply being written comes from.
@@ -230,13 +231,12 @@
     private readonly List<string> files = [];
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
     // The reply under the thread survives a change of conversation, of folder or of page (for the session): nothing written is lost.
-    private sealed record Reply(string Body, string Subject, string Cc, bool ShowCc, string[] Files, string? Draft);
+    private sealed record Reply(string Body, string Subject, string Cc, string[] Files, string? Draft);
     private static readonly Dictionary<string, Reply> Replies = [];
     // Conversations put in the bin, out of the list while « Annuler » is offered.
     private readonly HashSet<string> hidden = [];
     private CancellationTokenSource? reading;
     private bool syncing;
-    private static string FolderLabel(string label, int unread) => unread > 0 ? $"{label} ({unread})" : label;
     private static bool Blank(string html) => MailCenter.PlainText(html).Trim().Length == 0;
     private static string Html(string text) => System.Net.WebUtility.HtmlEncode(text).Replace("\n", "<br>");
 
@@ -310,13 +310,13 @@
     {
         if (selected.Length == 0) return;
         if (Blank(body)) Replies.Remove(selected);
-        else Replies[selected] = new(body, subject, replyCc, showCc, [.. files], replyDraft);
+        else Replies[selected] = new(body, subject, replyCc, [.. files], replyDraft);
     }
 
     private void Restore(string id)
     {
         if (!Replies.Remove(id, out var r)) return;
-        (body, subject, replyCc, showCc, replyDraft, replying) = (r.Body, r.Subject, r.Cc, r.ShowCc, r.Draft, true);
+        (body, subject, replyCc, replyDraft, replying) = (r.Body, r.Subject, r.Cc, r.Draft, true);
         // Back on its conversation, a reply begun waits folded down, out of the way of the reading.
         replySize = "min";
         files.Clear(); files.AddRange(r.Files);
@@ -342,7 +342,7 @@
         return (unread == 0 ? "Tout est lu" : unread == 1 ? "1 message non lu" : $"{unread} messages non lus") + " · " + boxes;
     }
 
-    private bool IsMain(MailCenter.Conversation c) => !c.Automated || RequestOf(c.Address) is not null || ClientOf(c.Address) is not null;
+    private bool IsMain(MailCenter.Conversation c) => mail!.IsMain(c);
 
     private QuoteInbox.LocalQuote? RequestOf(string address) => MailLinks.RequestOf(inbox, address);
     private ClientSummary? ClientOf(string address) => MailLinks.ClientOf(clients, address);
@@ -376,7 +376,7 @@
     private Task MarkAllRead(List<MailCenter.Conversation> shown) => Run(async () =>
     {
         foreach (var c in shown.Where(c => c.Unread > 0)) await mail!.MarkAsync(c, true);
-    }, "Tout est marqué comme lu.");
+    }, "Messages marqués comme lus.");
 
     private Task MarkMany(List<MailCenter.Conversation> chosen) => Run(async () =>
     {
@@ -485,7 +485,7 @@
         });
     }
 
-    private void Reset() { body = replyCc = ""; showCc = replying = false; replyDraft = null; files.Clear(); }
+    private void Reset() { body = replyCc = ""; replying = false; replyDraft = null; files.Clear(); }
 
     private void StartReply(string[]? everyone)
     {
@@ -499,7 +499,7 @@
     private void CancelReply()
     {
         var id = selected;
-        var kept = Blank(body) ? null : new Reply(body, subject, replyCc, showCc, [.. files], replyDraft);
+        var kept = Blank(body) ? null : new Reply(body, subject, replyCc, [.. files], replyDraft);
         Reset();
         if (kept is null) return;
         Notifications.Notify("Réponse effacée.", action: ("Rétablir", () => _ = InvokeAsync(() =>
@@ -1023,6 +1023,26 @@
         var received = c.Messages.LastOrDefault(MailCenter.IsReceived) ?? c.Last;
         Nav.NavigateTo("demandes?nouvelle=mail" + $"&message={Uri.EscapeDataString(QuoteInbox.MailId(c.Last))}&email={Uri.EscapeDataString(c.Address)}&nom={Uri.EscapeDataString(c.Name == c.Address ? "" : c.Name)}"
             + $"&type={Uri.EscapeDataString(received.Subject)}&texte={Uri.EscapeDataString(received.Text.Length > 1500 ? received.Text[..1500] : received.Text)}");
+    }
+
+    private bool loadingOlder;
+    // Folders where the server had nothing older (for the session): their button leaves.
+    private readonly HashSet<string> exhausted = [];
+
+    /// <summary>The 200 messages before the oldest shown, fetched from the server and kept in the copy.</summary>
+    private async Task LoadOlder()
+    {
+        if (loadingOlder) return;
+        loadingOlder = true;
+        var (where, box) = (folder, account);
+        try
+        {
+            var count = await Task.Run(() => mail!.LoadOlderAsync(where, box.Length == 0 ? null : box));
+            if (count == 0) exhausted.Add(where + "|" + box);
+            Notifications.Notify(count == 0 ? "Aucun message plus ancien sur le serveur." : count == 1 ? "1 message plus ancien chargé." : $"{count} messages plus anciens chargés.");
+        }
+        catch (Exception ex) when (MailFailure(ex)) { Notifications.Notify("Les messages plus anciens n’ont pas pu être chargés.", error: true, detail: Explain(ex)); }
+        finally { loadingOlder = false; StateHasChanged(); }
     }
 
     /// <summary>A sync only greys its own button: reading and writing go on meanwhile.</summary>

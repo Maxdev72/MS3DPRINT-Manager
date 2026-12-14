@@ -259,6 +259,9 @@ internal sealed class MainWindow : Window
         var mail = provider.GetRequiredService<MS3DPRINT.Manager.Services.MailCenter>();
         // Demandes writes and reads its e-mails through the boxes of Discussions.
         quotes.Mailbox = mail;
+        // Clients and requests: their automatic mails count among the main ones everywhere (menu, home, Email).
+        mail.KnownAddresses = () => new MS3DPRINT.Manager.Desktop.Dashboard.WorkspaceClientReader().Load(new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve())
+            .Select(c => c.Profile?.PrimaryContact?.Email ?? "").Concat(quotes.Current.Items.Values.Select(q => q.Data.Email ?? ""));
         mail.Arrived += arrived => _ = quotes.SyncMailAsync();
         _ = quotes.RunAsync();
         // The IONOS box already set up for the requests becomes the first one of Discussions.
