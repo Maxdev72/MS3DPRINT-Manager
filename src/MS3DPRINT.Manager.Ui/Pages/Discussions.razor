@@ -96,14 +96,21 @@
                     <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Rechercher" data-key="ctrl+f" title="Rechercher (Ctrl + F)" aria-label="Rechercher dans le dossier" @bind="search" @bind:event="oninput" /></label>
                     <div class="mail-list-tools">
                         <strong>@FolderTitle()</strong>
-                        @if (folder == "inbox")
-                        {
-                            <select class="select mail-filter" aria-label="Afficher" @bind="view">
-                                @foreach (var (key, label) in Views) { <option value="@key">@(key == "other" && OtherUnread() is > 0 and var other ? $"{label} ({other})" : label)</option> }
-                            </select>
-                        }
                         <button type="button" class="ibtn small" title="Marquer ces messages comme lus" aria-label="Marquer ces messages comme lus" disabled="@(busy || !shown.Any(c => c.Unread > 0))" @onclick="() => MarkAllRead(shown)"><Icon Name="mail-open" Size="15" /></button>
                     </div>
+                    @if (folder == "inbox")
+                    {
+                        @* Two tabs, each with its unread count (as the folders), and « Non lus » that applies to the tab shown. *@
+                        <div class="mail-views">
+                            <div class="segmented" role="group" aria-label="Messages affichés">
+                                @foreach (var (key, label, unread) in new[] { ("main", "Principales", InboxUnread(true)), ("other", "Autres", InboxUnread(false)) })
+                                {
+                                    <button type="button" class="@(view == key ? "on" : "")" aria-pressed="@((view == key).ToString().ToLowerInvariant())" title="@(key == "main" ? "Clients, demandes et messages écrits par une personne" : "Newsletters et notifications automatiques")" @onclick="() => view = key">@label@if (unread > 0) { <span class="tab-count num" aria-label="@($"{unread} non lus")">@unread</span> }</button>
+                                }
+                            </div>
+                            <button type="button" class="chip @(unreadOnly ? "on" : "")" aria-pressed="@unreadOnly.ToString().ToLowerInvariant()" title="N’afficher que les messages non lus" @onclick="() => unreadOnly = !unreadOnly"><Icon Name="mail" Size="14" />Non lus</button>
+                        </div>
+                    }
                 </div>
                 @if (Picked(shown) is { Count: > 0 } chosen)
                 {
@@ -125,7 +132,7 @@
                 <div class="mail-rows" @onkeydown="e => ListKey(e, shown)">
                     @if (shown.Count == 0)
                     {
-                        <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun message ne correspond." : folder != "inbox" ? "Ce dossier est vide." : view == "unread" ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première relève en cours…" : "Boîte de réception vide.")</p>
+                        <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun message ne correspond." : folder != "inbox" ? "Ce dossier est vide." : unreadOnly ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première relève en cours…" : "Boîte de réception vide.")</p>
                     }
                     @foreach (var c in shown.Take(limit))
                     {
@@ -224,7 +231,7 @@
     private string replySize = "";
     // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
     private string view = "main";
-    private static readonly (string Key, string Label)[] Views = [("main", "Principales"), ("unread", "Non lues"), ("other", "Autres")];
+    private bool unreadOnly;
     private int limit = 100;
     private MailCenter.Writing writing = MailCenter.DefaultWriting;
     // The reply under the thread; the new message lives in ComposeState, over every page.
@@ -322,14 +329,14 @@
         files.Clear(); files.AddRange(r.Files);
     }
 
-    private int OtherUnread() => mail?.Conversations("inbox", account.Length == 0 ? null : account).Where(c => !IsMain(c)).Sum(c => c.Unread) ?? 0;
+    private int InboxUnread(bool main) => mail?.Conversations("inbox", account.Length == 0 ? null : account).Where(c => IsMain(c) == main).Sum(c => c.Unread) ?? 0;
 
     private IReadOnlyList<MailCenter.Conversation> Conversations() => mail?.Conversations(folder, account.Length == 0 ? null : account) ?? [];
     private MailCenter.Conversation? Current() => selected.Length == 0 ? null : Conversations().FirstOrDefault(c => c.Id == selected);
 
     private List<MailCenter.Conversation> Shown() => Conversations()
         .Where(c => !hidden.Contains(c.Id))
-        .Where(c => c.Id == selected || folder != "inbox" || view switch { "other" => !IsMain(c), "unread" => IsMain(c) && c.Unread > 0, _ => IsMain(c) })
+        .Where(c => c.Id == selected || folder != "inbox" || IsMain(c) == (view == "main") && (!unreadOnly || c.Unread > 0))
         .Where(c => search.Length == 0 || Matches(c.Name) || Matches(c.Address) || c.Messages.Any(m => Matches(m.Subject) || Matches(m.Text)))
         .ToList();
     private bool Matches(string value) => French.CompareInfo.IndexOf(value, search.Trim(), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;

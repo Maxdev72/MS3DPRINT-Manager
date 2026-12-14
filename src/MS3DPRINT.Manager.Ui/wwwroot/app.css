@@ -1232,7 +1232,8 @@ a.cal-row-title:hover { text-decoration: underline; }
 .mail-list-head .search-box { width: 100%; }
 .mail-list-tools { display: flex; align-items: center; gap: 8px; }
 .mail-list-tools strong { flex: 1; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mail-filter { height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12.5px; width: auto; }
+.mail-views { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mail-views .chip.on { background: var(--accent-soft); color: var(--accent); }
 .mail-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 12px; background: var(--accent-soft); border-bottom: 1px solid var(--line); font-size: 13px; }
 .mail-bulk strong { margin-right: auto; }
 .mail-move { height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12.5px; width: auto; max-width: 160px; }
