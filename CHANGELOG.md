@@ -2,6 +2,11 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.13.1 — 14 décembre 2026
+
+- Email : la liste « Principales / Non lues / Autres » devient deux onglets **Principales** et **Autres**, chacun avec son nombre de non-lus, et un bouton **Non lus** qui filtre l'onglet affiché.
+- Le menu du clic droit s'ouvre à l'endroit cliqué.
+
 ## Version 1.13.0 — 14 décembre 2026
 
 - Discussions s'appelle maintenant **Email**, partout dans le logiciel.
