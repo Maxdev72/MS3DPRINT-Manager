@@ -710,7 +710,7 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
        border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 14px; box-shadow: inset 3px 0 0 var(--accent), var(--shadow);
        background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 9%, var(--raised)), var(--raised) 55%); }
 .now-label { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
-.now-label i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: now-beat 2.4s ease-in-out infinite; }
+.now-label i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: now-beat 2.4s ease-in-out 4; }
 @keyframes now-beat { 50% { opacity: .35; } }
 .now h2 { margin: 2px 0 6px; font-size: 21px; font-weight: 500; letter-spacing: -.02em; }
 .now p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
@@ -804,21 +804,23 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .machine-state.busy .dot { background: #8CA0FF; }
 .machine-state.ready .dot { background: #5EDB9C; }
 .machine-state.warn { color: #F2B94B; }
-.machine-state.warn .dot { background: #F2B94B; animation: now-beat 1.6s ease-in-out infinite; }
+.machine-state.warn .dot { background: #F2B94B; animation: now-beat 1.6s ease-in-out 6; }
 .machine-state.off { color: #A1A1AA; }
 /* Inside the tile, clear of its rounded corners: the whole bar shows, its ends rounded. */
 .machine .machine-bar { position: absolute; left: 12px; right: 12px; bottom: 9px; margin: 0; height: 3px; border-radius: 3px; background: rgba(255,255,255,.18); }
 .machine .machine-bar > span { background: #8CA0FF; }
 /* The signal pulses in opacity on a layer of its own: a pulsing shadow would repaint the whole tile 60 times a second. */
 .machine.warn::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
-                        box-shadow: inset 0 0 0 2px #F2B94B; animation: machine-signal 2.4s ease-in-out infinite; }
+                        box-shadow: inset 0 0 0 2px #F2B94B; animation: machine-signal 2.4s ease-in-out 4; }
 .machine.warn .machine-bar > span { background: #F2B94B; }
 @keyframes machine-signal { 50% { opacity: .35; } }
 .machine-bar { height: 3px; border-radius: 3px; background: var(--hover); overflow: hidden; margin-top: 2px; flex: none; }
 .machine-bar > span { position: relative; display: block; height: 100%; background: var(--accent); border-radius: inherit; transform-origin: left;
                       transition: width .6s var(--ease-out); animation: bar-in .9s var(--ease-out) .25s both; overflow: hidden; }
 /* A print running: a soft light passes along its bar. */
-.machine.busy .machine-bar > span::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: translateX(-100%); animation: bar-shine 2.8s ease-in-out 1.2s infinite; }
+/* Every pulse of the home page plays a few times, then rests: the window copies each new image of the page (WebView2 in
+   composition mode), and an endless animation kept that copy running all the time, slowing the cursor. */
+.machine.busy .machine-bar > span::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: translateX(-100%); animation: bar-shine 2.8s ease-in-out 1.2s 3; }
 @keyframes bar-in { from { transform: scaleX(0); } }
 @keyframes bar-shine { 60%, 100% { transform: translateX(100%); } }
 
@@ -884,7 +886,7 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .home-task.leaving .li-title { background-size: 100% 1px; }
 .home-task.leaving { opacity: 0; transform: translateX(14px); transition: opacity .25s ease .12s, transform .3s var(--ease-out) .12s; }
 .nowline time { position: relative; }
-.nowline::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); flex: none; order: -1; animation: now-beat 2s ease-in-out infinite; }
+.nowline::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); flex: none; order: -1; animation: now-beat 2s ease-in-out 5; }
 
 @media (prefers-reduced-motion: reduce) {
   .now-label i, .machine.warn::before, .machine-state.warn .dot, .nowline::before, .machine.busy .machine-bar > span::after { animation: none; }

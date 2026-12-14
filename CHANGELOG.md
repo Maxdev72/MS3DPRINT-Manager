@@ -2,6 +2,10 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.12.3 — 14 décembre 2026
+
+- Le curseur n'est plus ralenti sur le tableau de bord : ses signaux (reflet des barres d'impression, point « Maintenant », heure de « La journée », machine en pause) se jouent quelques fois quand l'état apparaît puis se posent. Ils tournaient sans fin, et la fenêtre recopiait chaque image de la page en continu.
+
 ## Version 1.12.2 — 14 décembre 2026
 
 - Clic droit partout : sur une ligne qui a un menu « ⋯ », il ouvre ce même menu ; ailleurs, un menu au pointeur (Copier, Ouvrir le lien, les boutons de l'élément, page précédente ou suivante). Les champs de texte gardent le correcteur.
