@@ -2,6 +2,12 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.13.2 — 14 décembre 2026
+
+- Email : raccourcis sur le message ouvert — **R** répondre, **Maj + R** répondre à tous, **F** transférer, **E** archiver, **U** remettre en non lu. Ils sont rappelés dans les info-bulles.
+- **N** écrit vraiment un nouveau message (et crée une nouvelle demande dans Demandes) au lieu de seulement sélectionner le bouton.
+- La pastille de non-lus de l'onglet Principales ou Autres non affiché est visible.
+
 ## Version 1.13.1 — 14 décembre 2026
 
 - Email : la liste « Principales / Non lues / Autres » devient deux onglets **Principales** et **Autres**, chacun avec son nombre de non-lus, et un bouton **Non lus** qui filtre l'onglet affiché.
