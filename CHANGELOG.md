@@ -2,6 +2,20 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.15.0 — 15 décembre 2026
+
+- **Demandes refaites** : une seule page en pleine hauteur, avec un bandeau de compteurs qui filtre, la liste et la fiche côte à côte, et des flèches pour passer d'une demande à l'autre.
+- Fiche de demande simplifiée : frise d'étapes, étape suivante proposée quand le client a répondu, une ligne par conversation (le texte reste dans Email), mails à vérifier (**Rattacher** / **Ignorer**), historique replié, client reconnu, montant du devis gardé sur le PC.
+- Une demande peut être supprimée, avec **Annuler**.
+- Les mails se rattachent tout seuls à leur demande quand c'est sûr ; sinon l'application propose la demande probable en disant pourquoi. Un mail détaché ou ignoré ne revient pas.
+- Email : un champ **Demande** par conversation (Rattacher, Ignorer, Changer, Détacher, Créer une demande), étiquettes dans la liste, onglet Demandes, « Ajouter la référence à l'objet » dans un nouveau message.
+- Email : la fenêtre d'écriture s'ouvre en grand et retient sa taille ; la réponse cite le message précédent ; Répondre depuis une demande répond dans le même fil.
+- Email : un texte collé depuis une page web ou ChatGPT est nettoyé, et ses tableaux sont gardés.
+- Accueil : « Maintenant » peut tenir sur une seule bande.
+- **Avis Google** : chaque client a son suivi (à demander, demandé, relancé, avis laissé, ne pas demander). Un client livré depuis moins de 30 jours et jamais sollicité est proposé ; une seule relance après 15 jours. Un client régulier qui a déjà été sollicité, ou qui a laissé son avis, n'est plus jamais reproposé.
+- Avis Google sur le PC : filtre « Avis » et pastilles dans Clients, bloc « Avis Google » sur la fiche client (Demander par mail, Avis laissé…), rappel dans « Maintenant ». Un mail envoyé avec votre lien d'avis marque le client comme sollicité.
+- Avis Google sur le Compagnon : bloc sur la fiche client (**Demander par SMS** ou par e-mail, avec le lien), clients à solliciter en tête de Clients et sur la Journée. Le lien d'avis se règle une fois sur le téléphone. **Mettez à jour le PC et le téléphone ensemble.**
+
 ## Version 1.14.0 — 15 décembre 2026
 
 - **Plusieurs fenêtres, pour un second écran** : le bouton à côté du thème ouvre la page affichée dans une nouvelle fenêtre complète, avec son menu. **Ctrl + clic** (ou clic du milieu) sur un élément du menu fait de même. Les fenêtres partagent la messagerie, les imprimantes et les caméras : rien ne tourne en double.
