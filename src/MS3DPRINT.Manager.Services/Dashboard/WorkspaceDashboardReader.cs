@@ -8,7 +8,6 @@ namespace MS3DPRINT.Manager.Desktop.Dashboard;
 public sealed record WorkspaceDashboard(
     int ClientCount,
     int ProjectCount,
-    int QuoteCount,
     IReadOnlyList<ProjectSummary> RecentProjects,
     IReadOnlyList<ProjectSummary> Deadlines,
     int IncompleteProjects,
@@ -60,10 +59,9 @@ public sealed class WorkspaceDashboardReader
         return new WorkspaceDashboard(
             clients.Count,
             projects.Count,
-            // Counted as the Projets list they open counts them (projets?statut=A_FAIRE, TODO).
-            projects.Count(project => project.Matches("A_FAIRE")),
             recent,
             deadlines,
+            // Counted as the Projets list it opens counts them (projets?statut=TODO).
             projects.Count(project => project.Matches("TODO")),
             clients.Count(client => client.Profile is null))
         {

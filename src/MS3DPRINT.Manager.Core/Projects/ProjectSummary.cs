@@ -20,10 +20,12 @@ public sealed record ProjectSummary(string ClientFolderName, string ClientPath, 
 
     /// <summary>
     /// Whether the project shows under a filter of the Projets list, which the home page counts with too: "" (active, not
-    /// finished), "ARCHIVES", "TODO" (no sheet yet) or a status label. An archived project only shows under « Archivés ».
+    /// finished), "DONE" (finished or archived: « Terminé » moves the folder to the archives), "ARCHIVES", "TODO" (no sheet
+    /// yet) or a status label. An archived project only shows under « Terminés » and « Archivés ».
     /// </summary>
     public bool Matches(string filter) => filter switch
     {
+        "DONE" => IsArchived || StatusLabel == "TERMINE",
         "ARCHIVES" => IsArchived,
         _ when IsArchived => false,
         "" => StatusLabel != "TERMINE",

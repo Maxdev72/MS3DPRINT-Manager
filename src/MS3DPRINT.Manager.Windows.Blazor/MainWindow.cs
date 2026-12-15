@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
@@ -64,6 +65,25 @@ internal sealed class MainWindow : Window
         Closed += (_, _) => Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SourceInitialized += (_, _) => UseDarkTitleBar(new WindowInteropHelper(this).Handle);
         if (startPath == "/") Activated += (_, _) => _desktop.RaiseActivated();
+
+        // Mouse side buttons, and the Back/Forward keys some mice and keyboards send instead: WebView2 in composition mode
+        // does not reliably pass them to the page, so the window takes them and plays the header's arrows (ms3d.back).
+        PreviewMouseDown += (_, e) => { if (e.ChangedButton is MouseButton.XButton1 or MouseButton.XButton2) { e.Handled = true; Side(e.ChangedButton == MouseButton.XButton2); } };
+        PreviewMouseUp += (_, e) => { if (e.ChangedButton is MouseButton.XButton1 or MouseButton.XButton2) e.Handled = true; };
+        CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseBack, (_, _) => Side(false)));
+        CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseForward, (_, _) => Side(true)));
+    }
+
+    private DateTime _lastSide;
+
+    // One press can arrive twice (the button, then the Back command Windows makes of it): the second is ignored.
+    private void Side(bool forward)
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastSide < TimeSpan.FromMilliseconds(400) || _web is not { } web) return;
+        _lastSide = now;
+        try { _ = web.ExecuteScriptAsync(forward ? "history.forward()" : "window.ms3d?.back()"); }
+        catch (Exception exception) when (exception is COMException or InvalidOperationException) { ErrorLog.Write(exception); }
     }
 
     private BlazorWebView? _view;

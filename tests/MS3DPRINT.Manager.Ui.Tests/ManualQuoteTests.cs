@@ -43,6 +43,23 @@ public sealed class ManualQuoteTests : IDisposable
     }
 
     [Fact]
+    public async Task PricingCreatesTheProjectButAnOlderRequestGetsNoneOnItsOwn()
+    {
+        using var inbox = Open();
+        var priced = await inbox.CreateAsync("telephone", "Camille Durand", "camille@example.invalid", "", "Support", "Support de lampe");
+        await inbox.EditAsync(priced, "", new("a_chiffrer", "Préparer le devis", 1, "", 1), null, null, null, new("Support de lampe", null));
+        var older = await inbox.CreateAsync("salon", "Atelier Moreau", "", "", "", "");
+        await inbox.EditAsync(older, "", new("a_chiffrer", "Préparer le devis", 1, "", 1), null, null, null);
+        await inbox.SyncAsync();
+        var item = inbox.Current.Items[priced];
+        Assert.NotNull(item.ProjectPath);
+        Assert.True(Directory.Exists(item.ProjectPath));
+        Assert.Null(item.ToConvert);
+        Assert.Contains(item.Journal, entry => entry.Text == "Projet créé : Support de lampe");
+        Assert.Null(inbox.Current.Items[older].ProjectPath);
+    }
+
+    [Fact]
     public async Task WaitingMailCanStartARequest()
     {
         Directory.CreateDirectory(Root);

@@ -108,6 +108,38 @@ public sealed class WorkshopAutonomyTests : IDisposable
     }
 
     [Fact]
+    public async Task Changes_archived_by_the_pc_are_forgotten_and_never_sent_again()
+    {
+        var session = new WorkshopSession(_private, _remote);
+        await session.RefreshAsync();
+        var task = WorkTask.New("Archivée", 1);
+        await session.SaveTaskAsync(task, null);
+        await session.RefreshAsync();
+        var change = WorkshopCodec.ParseChange(Assert.Single(_remote.Writes));
+        // The PC applies the change and publishes its receipt.
+        _remote.Files[$".ms3dprint-manager/tasks/{task.Id}.json"] = JsonSerializer.SerializeToUtf8Bytes(task);
+        _remote.Files[WorkshopCodec.ReceiptPath(change.Id)] = WorkshopCodec.Serialize(
+            new WorkshopReceipt(change.Id, _remote.Workspace, WorkshopCodec.Hash(change), "Applied", ""));
+        await session.RefreshAsync();
+        Assert.Empty(Directory.EnumerateFiles(_private, "*.json", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(Path.GetDirectoryName(path)) == "intentions"));
+
+        // A month later the PC moves both files to its archive.
+        _remote.Files.Remove(WorkshopCodec.ChangePath(change.Id));
+        _remote.Files.Remove(WorkshopCodec.ReceiptPath(change.Id));
+        await session.RefreshAsync();
+        Assert.Null(session.Problem);
+        Assert.Single(_remote.Writes);
+        Assert.Equal("Archivée", Assert.Single(session.State!.Tasks).Title);
+
+        await session.SaveTaskAsync(task with { Title = "Suite" }, task);
+        await session.RefreshAsync();
+        Assert.Null(session.Problem);
+        Assert.Empty(session.State!.Issues);
+        Assert.Null(WorkshopCodec.ParseChange(_remote.Writes[^1]).ParentId);
+    }
+
+    [Fact]
     public async Task Second_synchronization_downloads_only_the_files_that_changed()
     {
         var kept = WorkTask.New("Inchangée", 1);

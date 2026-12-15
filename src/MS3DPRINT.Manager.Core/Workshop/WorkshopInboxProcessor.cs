@@ -14,6 +14,7 @@ namespace MS3DPRINT.Manager.Core.Workshop;
 public sealed class WorkshopInboxProcessor(string root, string? privateDirectory = null)
 {
     private const int CycleLimit = 100;
+    private static readonly TimeSpan ArchiveAge = TimeSpan.FromDays(30);
     private const string ClientDirectory = "01_CLIENTS";
     private const string FolderMarker = ".ms3dprint-workshop-creation";
     private readonly WorkspaceMetadataPaths _paths = new(root);
@@ -46,6 +47,22 @@ public sealed class WorkshopInboxProcessor(string root, string? privateDirectory
             var journal = ReadJournal(changes, state, workspace);
             var duplicateCreations = FindDuplicateCreations(journal.Values);
             var cycles = FindCycles(journal);
+            var archive = Path.Combine(Path.GetDirectoryName(changes)!, "archive");
+            var archived = new Dictionary<Guid, Entry?>();
+            Entry? Archived(Guid id)
+            {
+                if (archived.TryGetValue(id, out var known)) return known;
+                var path = Path.Combine(archive, "changes", id.ToString("N") + ".json");
+                WorkspacePathSafety.EnsureNoLinks(path);
+                Entry? entry = null;
+                if (File.Exists(path))
+                {
+                    entry = new Entry(WorkshopCodec.ParseChange(MobileTaskProtocol.ReadFile(path, WorkshopCodec.MetadataLimit)));
+                    entry.Receipt = entry.Change.Id == id && entry.Change.WorkspaceId == workspace ? ReadReceipt(LocalReceiptPath(state, id), entry) : null;
+                    if (entry.Receipt is null) entry = null;
+                }
+                return archived[id] = entry;
+            }
             var pending = journal.Values.OrderBy(entry => entry.Change.Kind).ThenBy(entry => entry.Change.Id).ToList();
             var operations = 0;
             while (pending.Count > 0 && operations < CycleLimit)
@@ -55,7 +72,7 @@ public sealed class WorkshopInboxProcessor(string root, string? privateDirectory
                 foreach (var entry in pending)
                 {
                     if (entry.Receipt is not null) ready.Add((entry, null));
-                    else if (ResolveParent(entry, journal, cycles, out var failure)) ready.Add((entry, failure));
+                    else if (ResolveParent(entry, journal, Archived, cycles, out var failure)) ready.Add((entry, failure));
                     else waiting.Add(entry);
                 }
 
@@ -104,6 +121,7 @@ public sealed class WorkshopInboxProcessor(string root, string? privateDirectory
                 if (!progressed) break;
                 pending = waiting;
             }
+            Archive(journal, archive);
         }
         catch (Exception exception) when (IsFileError(exception))
         {
@@ -183,12 +201,13 @@ public sealed class WorkshopInboxProcessor(string root, string? privateDirectory
         return cycles;
     }
 
-    private static bool ResolveParent(Entry entry, IReadOnlyDictionary<Guid, Entry> journal, HashSet<Guid> cycles,
-        out (string Status, string Message)? failure)
+    private static bool ResolveParent(Entry entry, IReadOnlyDictionary<Guid, Entry> journal, Func<Guid, Entry?> archived,
+        HashSet<Guid> cycles, out (string Status, string Message)? failure)
     {
         failure = null;
         if (entry.Change.ParentId is not { } id) return true;
-        if (!journal.TryGetValue(id, out var parent)) return false;
+        // A phone that stayed offline can still send the follow-up of a change archived meanwhile.
+        if (!journal.TryGetValue(id, out var parent) && (parent = archived(id)) is null) return false;
         if (parent.Change.Kind != entry.Change.Kind || parent.Change.EntityId != entry.Change.EntityId ||
             !Same(parent.DesiredHash, entry.Change.BaseHash) || cycles.Contains(entry.Change.Id))
             failure = ("Rejected", "Le lien avec la modification précédente est invalide.");
@@ -512,6 +531,47 @@ public sealed class WorkshopInboxProcessor(string root, string? privateDirectory
         if (destination is null) return;
         if (OwnsFolder(destination, reservation)) File.Delete(Path.Combine(destination, FolderMarker));
         if (!Directory.Exists(StagingPath(destination, reservation))) File.Delete(ReservationPath(state, entry.Change.Id));
+    }
+
+    /// <summary>
+    /// The journal only grows and the phone refuses a folder of more than 10 000 files: changes applied more than
+    /// 30 days ago (receipt date) move to archive/. Conflicts and refusals stay, so do links still needed by a newer change.
+    /// </summary>
+    private void Archive(Dictionary<Guid, Entry> journal, string archive)
+    {
+        var limit = DateTime.UtcNow - ArchiveAge;
+        var old = journal.Values.Where(entry => entry.Receipt?.Status == "Applied" && File.Exists(PublicReceiptPath(entry.Change.Id))
+            && File.GetLastWriteTimeUtc(PublicReceiptPath(entry.Change.Id)) < limit).Select(entry => entry.Change.Id).ToHashSet();
+        bool kept;
+        do
+        {
+            kept = false;
+            foreach (var entry in journal.Values)
+                if (entry.Change.ParentId is { } parent && !old.Contains(entry.Change.Id) && old.Remove(parent)) kept = true;
+        } while (kept);
+        foreach (var id in old)
+        {
+            try
+            {
+                // Receipt first: if interrupted, the next pass publishes it again rather than leaving a receipt without its change.
+                MoveToArchive(PublicReceiptPath(id), Path.Combine(archive, "receipts", id.ToString("N") + ".json"));
+                MoveToArchive(Path.Combine(_paths.RootPath, WorkshopCodec.ChangePath(id)), Path.Combine(archive, "changes", id.ToString("N") + ".json"));
+            }
+            catch (Exception exception) when (IsFileError(exception))
+            {
+                AddError(id.ToString("N"), exception);
+            }
+        }
+    }
+
+    private static void MoveToArchive(string source, string destination)
+    {
+        WorkspacePathSafety.EnsureNoLinks(source);
+        WorkspacePathSafety.EnsureNoLinks(destination);
+        if (!File.Exists(source)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        // Same immutable content (checked by the receipt hash) when a phone sent an archived change again.
+        File.Move(source, destination, overwrite: true);
     }
 
     private string PublicReceiptPath(Guid id) => Path.Combine(_paths.RootPath, WorkshopCodec.ReceiptPath(id));

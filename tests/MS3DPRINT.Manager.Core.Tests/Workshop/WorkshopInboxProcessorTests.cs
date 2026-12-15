@@ -187,6 +187,65 @@ public sealed class WorkshopInboxProcessorTests : IDisposable
     }
 
     [Fact]
+    public void Process_ArchivesOldAppliedChangesKeepsConflictsAndStillResolvesLateFollowUps()
+    {
+        var task = _tasks.Create(WorkTask.New("Poncer", 1));
+        var first = task with { Notes = "Grain 120" };
+        var applied = Change(WorkshopEntityKind.Task, task.Id, first, task);
+        var other = _tasks.Create(WorkTask.New("Peindre", 1));
+        var conflicted = Change(WorkshopEntityKind.Task, other.Id, other with { Notes = "Proposition" }, other);
+        Write(applied);
+        Write(conflicted);
+        _tasks.Update(other with { Title = "Titre du PC" });
+        var processor = Processor();
+        Assert.Equal(2, processor.Process().Count);
+
+        // Recent receipts stay where the phone reads them.
+        Assert.Empty(processor.Process());
+        Assert.True(File.Exists(ChangePath(applied.Id)));
+
+        var old = DateTime.UtcNow.AddDays(-31);
+        File.SetLastWriteTimeUtc(ReceiptPath(applied.Id), old);
+        File.SetLastWriteTimeUtc(ReceiptPath(conflicted.Id), old);
+        processor.Process();
+
+        Assert.Empty(processor.Errors);
+        Assert.False(File.Exists(ChangePath(applied.Id)));
+        Assert.False(File.Exists(ReceiptPath(applied.Id)));
+        var archive = Path.Combine(_root, WorkshopCodec.JournalDirectory, "archive");
+        Assert.True(File.Exists(Path.Combine(archive, "changes", applied.Id.ToString("N") + ".json")));
+        Assert.True(File.Exists(Path.Combine(archive, "receipts", applied.Id.ToString("N") + ".json")));
+        Assert.True(File.Exists(ChangePath(conflicted.Id)));
+        Assert.True(File.Exists(ReceiptPath(conflicted.Id)));
+
+        // A phone offline for a month sends the follow-up of the archived change.
+        var child = Change(WorkshopEntityKind.Task, task.Id, first with { CompletedAt = DateTimeOffset.UtcNow }, first)
+            with { ParentId = applied.Id };
+        Write(child);
+        Assert.Equal("Applied", Assert.Single(processor.Process()).Status);
+        Assert.True(_tasks.Find(task.Id)!.IsCompleted);
+    }
+
+    [Fact]
+    public void Process_KeepsAnOldChangeWhileItsRecentFollowUpIsInTheJournal()
+    {
+        var task = _tasks.Create(WorkTask.New("Imprimer", 1));
+        var first = task with { Notes = "PLA" };
+        var parent = Change(WorkshopEntityKind.Task, task.Id, first, task);
+        var child = Change(WorkshopEntityKind.Task, task.Id, first with { Notes = "PETG" }, first) with { ParentId = parent.Id };
+        Write(parent);
+        Write(child);
+        var processor = Processor();
+        Assert.Equal(2, processor.Process().Count);
+
+        File.SetLastWriteTimeUtc(ReceiptPath(parent.Id), DateTime.UtcNow.AddDays(-40));
+        processor.Process();
+
+        Assert.True(File.Exists(ChangePath(parent.Id)));
+        Assert.True(File.Exists(ReceiptPath(parent.Id)));
+    }
+
+    [Fact]
     public void Process_ConflictsWithTheChildOfAConflictedChange()
     {
         var task = _tasks.Create(WorkTask.New("Nettoyer la pièce", 1));

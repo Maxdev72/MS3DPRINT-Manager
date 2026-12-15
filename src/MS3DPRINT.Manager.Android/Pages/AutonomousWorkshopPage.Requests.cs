@@ -50,10 +50,11 @@ public sealed partial class AutonomousWorkshopPage
         }
         var due = items.Where(item => IsDue(item.Data, today)).OrderBy(item => item.Data.NextActionAt).ToArray();
         AddGroup($"À traiter · {due.Length}", due.Select(item => RequestRow(item, today, stage: true)), Pal.Accent);
-        foreach (var stage in Requests.OpenStages)
+        // Infos demandées and Devis envoyé share one group, « En attente du client », as on the PC.
+        foreach (var stage in Requests.OpenStages.GroupBy(Requests.StageLabel))
         {
-            var waiting = items.Where(item => item.Data.Status == stage && !due.Contains(item)).OrderBy(item => item.Data.NextActionAt).ToArray();
-            if (waiting.Length > 0) AddGroup($"{Requests.StageLabel(stage)} · {waiting.Length}", waiting.Select(item => RequestRow(item, today)));
+            var waiting = items.Where(item => stage.Contains(item.Data.Status) && !due.Contains(item)).OrderBy(item => item.Data.NextActionAt).ToArray();
+            if (waiting.Length > 0) AddGroup($"{stage.Key} · {waiting.Length}", waiting.Select(item => RequestRow(item, today)));
         }
         var closed = items.Where(item => !IsOpen(item.Data)).ToArray();
         if (closed.Length > 0) AddFolded("Clôturées", closed.Length, closed.Select(item => RequestRow(item, today, stage: true)), forceOpen: false);
@@ -163,7 +164,7 @@ public sealed partial class AutonomousWorkshopPage
         if (index >= 0)
         {
             foreach (var stage in Requests.OpenStages.Skip(index + 1).Take(2))
-                Move(Requests.StageLabel(stage), "WorkshopRequestStage-" + stage, () => Stage(stage));
+                Move(Requests.MoveLabel(stage), "WorkshopRequestStage-" + stage, () => Stage(stage));
             if (data.Status == "devis_envoye")
             {
                 // Same rhythm as the PC: two reminders, then closed if the client never answered.
@@ -180,7 +181,7 @@ public sealed partial class AutonomousWorkshopPage
             lose.Margin = new Thickness(0, 0, 8, 8);
             moves.Children.Add(lose);
             body.Children.Add(moves);
-            if (data.Status == "devis_envoye") body.Children.Add(UiKit.Muted("Accepté ? Passez-la en Gagnée sur le PC : il crée le client et le projet.", 13));
+            if (data.Status == "devis_envoye") body.Children.Add(UiKit.Muted("Accepté ? Passez-la en Gagnée sur le PC.", 13));
         }
         return UiKit.Card(body, Pal.Raised);
     }

@@ -111,7 +111,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             var settings = ReadSettings();
             if (settings is null)
             {
-                await ConvertWon(state, null);
+                await ConvertAccepted(state, null);
                 Current = state;
                 return;
             }
@@ -164,7 +164,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             }
             state.LastSync = DateTimeOffset.Now;
             Save(state);
-            await ConvertWon(state, settings);
+            await ConvertAccepted(state, settings);
             Save(state);
             Current = state;
             Error = null;
@@ -177,11 +177,14 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         finally { gate.Release(); Changed?.Invoke(); }
     }
 
-    /// <summary>Creates the client and project of each request won since the last pass (site files downloaded first).</summary>
-    private async Task ConvertWon(State state, Settings? settings)
+    /// <summary>
+    /// Creates the client and project asked for a request (from À chiffrer on), once the site accepted the stage (site files
+    /// downloaded first). Only a request with <see cref="LocalQuote.ToConvert"/> set: an older request never gets one on its own.
+    /// </summary>
+    private async Task ConvertAccepted(State state, Settings? settings)
     {
         if (workspace is null) return;
-        foreach (var pending in state.Items.Values.Where(item => item.ToConvert is not null && item.Data.Status == "gagne"
+        foreach (var pending in state.Items.Values.Where(item => item.ToConvert is not null && HasProjectStage(item.Data.Status)
             && item.Pending is null && item.Conflict is null && item.ProjectPath is null).ToArray())
         {
             var quote = pending.Data;
@@ -214,8 +217,9 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             var next = state.Items.Keys.Where(x => x.StartsWith(prefix, StringComparison.Ordinal))
                 .Select(x => int.TryParse(x[prefix.Length..], out var number) ? number : 0).DefaultIfEmpty(0).Max() + 1;
             var reference = prefix + next.ToString("D3");
+            // Its first step is said and dated from the start: answering, today.
             var quote = new Quote(reference, DateTimeOffset.Now.ToUnixTimeSeconds(), projectType.Trim(), fullName.Trim(), email, phone.Trim(), details.Trim(), "",
-                "nouveau", "", 0, "", 1, [], Source: source);
+                "nouveau", "Répondre à la demande", new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds(), "", 1, [], Source: source);
             var item = new LocalQuote(quote, [new(DateTimeOffset.Now, $"Demande saisie · {Sources[source]}")]);
             state.Items[reference] = item;
             var linked = (mails ?? []).Where(m => m.Folder is not ("drafts" or "junk" or "trash")).Count(m => Link(state, reference, m, null));
@@ -223,6 +227,29 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             Save(state);
             Current = state;
             return reference;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>Corrects a request entered by hand (name, address, phone, type, text); a request of the site stays as the client sent it.</summary>
+    public async Task UpdateManualAsync(string reference, string source, string fullName, string email, string phone, string projectType, string details)
+    {
+        if (!Sources.ContainsKey(source)) throw new ArgumentException("Choisissez d’où vient la demande.");
+        if (string.IsNullOrWhiteSpace(fullName)) throw new ArgumentException("Indiquez le nom du demandeur.");
+        email = email.Trim();
+        if (email.Length > 0 && (email.IndexOf('@') is <= 0 || email.IndexOfAny([' ', '\r', '\n', ',', ';']) >= 0))
+            throw new ArgumentException("L’adresse e-mail n’est pas valide.");
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            if (!state.Items.TryGetValue(reference, out var item)) throw new InvalidOperationException("Cette demande n’existe plus.");
+            if (!item.Data.Manual) throw new InvalidOperationException("Une demande du site ne se modifie pas : elle reste telle que le client l’a envoyée.");
+            item.Journal.Add(new(DateTimeOffset.Now, "Demande corrigée"));
+            state.Items[reference] = item with { Data = item.Data with { Source = source, FullName = fullName.Trim(), Email = email, Phone = phone.Trim(),
+                ProjectType = projectType.Trim(), Details = details.Trim() } };
+            Save(state);
+            Current = state;
         }
         finally { gate.Release(); Changed?.Invoke(); }
     }
@@ -300,7 +327,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             return item with { Data = item.Data with { Status = update.Status, NextAction = update.NextAction, NextActionAt = update.NextActionAt,
                 LostReason = update.LostReason, StageVersion = item.Data.StageVersion + 1 } };
         }
-        item.Journal.Add(new(DateTimeOffset.Now, $"Étape demandée : {update.Status}"));
+        item.Journal.Add(new(DateTimeOffset.Now, $"Étape demandée : {StageLabel(update.Status)}"));
         return item with { Pending = new(Guid.NewGuid().ToString(), update), Conflict = null };
     }
 
@@ -429,11 +456,10 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         state.Mail.RemoveAll(mail => mail.Ref == reference || mail.SuggestedRef == reference);
     }
 
-    private static string StageLabel(string status) => status switch
-    {
-        "nouveau" => "Nouvelle", "infos_demandees" => "Infos demandées", "a_chiffrer" => "À chiffrer", "devis_envoye" => "Devis envoyé",
-        "gagne" => "Gagnée", "perdu" => "Perdue", "spam" => "Spam", _ => status
-    };
+    private static string StageLabel(string status) => Core.Workshop.Requests.MoveLabel(status);
+
+    /// <summary>The stages at which the request has its project in the workshop: created from À chiffrer on, kept after.</summary>
+    public static bool HasProjectStage(string status) => status is "a_chiffrer" or "devis_envoye" or "gagne";
 
     /// <summary>
     /// Every request has a copy in the workshop (one file each) so Nextcloud brings it to the phone. Those entered by hand live

@@ -220,7 +220,7 @@
     {
         var items = new List<(DateOnly, Item)>();
         foreach (var p in projects.Where(p => !p.IsArchived && p.Status != ProjectStatus.Completed && p.Profile?.DueDate is not null))
-            items.Add((p.Profile!.DueDate!.Value, new Item("project", p.Title(), null, "projets?fiche=" + Uri.EscapeDataString(p.ProjectPath), p.Reference + " · " + p.ClientTitle())));
+            items.Add((p.Profile!.DueDate!.Value, new Item("project", p.Title(), null, MS3DPRINT.Manager.Ui.Components.Projects.ProjectVisuals.SheetUrl(p), p.Reference + " · " + p.ClientTitle())));
         foreach (var t in tasks.Where(t => !t.IsCompleted && t.DueDate is not null))
             items.Add((t.DueDate!.Value, new Item("task", t.Title, null, "taches?tache=" + t.Id, "Tâche")));
         foreach (var e in events)

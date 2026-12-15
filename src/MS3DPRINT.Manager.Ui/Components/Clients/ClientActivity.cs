@@ -14,6 +14,9 @@ public sealed record ClientActivity(
     IReadOnlyList<EstimateProfile> Estimates,
     IReadOnlyList<WorkTask> Tasks)
 {
+    /// <summary>The sources that could not be read ("mails", "devis", "taches"): their tab says so instead of « aucun ».</summary>
+    public IReadOnlySet<string> Unreadable { get; init; } = new HashSet<string>();
+
     public static ClientActivity For(ClientSummary client, IReadOnlyList<ProjectSummary> projects,
         IEnumerable<QuoteInbox.LocalQuote> requests, IEnumerable<MailCenter.Conversation> conversations,
         IEnumerable<EstimateProfile> estimates, IEnumerable<WorkTask> tasks)

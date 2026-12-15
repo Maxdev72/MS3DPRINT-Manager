@@ -592,7 +592,7 @@
                         <span class="badge ok">Client · @client.DisplayName</span>
                         @foreach (var p in ProjectsOf(client).Where(p => !p.IsArchived && p.Status != MS3DPRINT.Manager.Core.Projects.ProjectStatus.Completed).Take(3))
                         {
-                            <a class="mail-context-link" href="@("projets?fiche=" + Uri.EscapeDataString(p.ProjectPath))"><Icon Name="folder" Size="13" />@p.Reference · @p.ProjectName</a>
+                            <a class="mail-context-link" href="@MS3DPRINT.Manager.Ui.Components.Projects.ProjectVisuals.SheetUrl(p)"><Icon Name="folder" Size="13" />@p.Reference · @p.ProjectName</a>
                         }
                     }
                     @* One request per conversation: joined, it is a link; its sender with a request in progress, the mail joins that one rather than making a second. *@

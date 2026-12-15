@@ -104,10 +104,10 @@
                     <span class="kpi-row"><span class="kpi-value num">@toHandle</span>@if (NewRequests > 0) { <span class="kpi-pill">@NewRequests nouvelle@(NewRequests > 1 ? "s" : "")</span> }</span>
                     <span class="kpi-sub">@(toHandle > 0 ? "à lire, à préciser ou à chiffrer" : "aucune en attente")</span>
                 </a>
-                <a class="kpi @(dashboard.QuoteCount > 0 ? "info" : "zero")" href="projets?statut=A_FAIRE">
+                <a class="kpi @(quotesSent > 0 ? "info" : "zero")" href="demandes">
                     <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="file" Size="15" /></span><span>Devis en attente</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
-                    <span class="kpi-row"><span class="kpi-value num">@dashboard.QuoteCount</span></span>
-                    <span class="kpi-sub">@(dashboard.QuoteCount > 0 ? "projets à chiffrer ou à relancer" : "aucun devis en suspens")</span>
+                    <span class="kpi-row"><span class="kpi-value num">@quotesSent</span></span>
+                    <span class="kpi-sub">@(quotesSent > 0 ? "envoyés, réponse du client attendue" : "aucun devis en suspens")</span>
                 </a>
                 <a class="kpi @(dashboard.ActiveCount > 0 ? "info" : "zero")" href="projets">
                     <span class="kpi-head"><span class="kpi-icon" aria-hidden="true"><Icon Name="folder" Size="15" /></span><span>Projets en cours</span><span class="kpi-go" aria-hidden="true"><Icon Name="arrow" Size="14" /></span></span>
@@ -279,7 +279,7 @@
     private IReadOnlyList<Dashboard.WeekDay> week = [];
     private IReadOnlyList<Dashboard.Stage> stages = [];
     private (string Hello, string Sentence) greeting = ("Bonjour.", "");
-    private int toHandle, stagesMax, unread;
+    private int toHandle, stagesMax, unread, quotesSent;
     private int NewRequests => stages.FirstOrDefault(s => s.Key == "nouveau")?.Count ?? 0;
     private QuoteInbox? inbox;
     private MailCenter? mail;
@@ -370,7 +370,8 @@
         week = Dashboard.Week(dashboard.Dated, tasks, today);
         stages = Dashboard.Stages(requests);
         stagesMax = stages.Max(s => s.Count);
-        toHandle = stages.Where(s => s.Key != "devis_envoye").Sum(s => s.Count);
+        toHandle = stages.Where(s => s.Key != "attente").Sum(s => s.Count);
+        quotesSent = requests.Count(r => Dashboard.Status(r) == "devis_envoye");
         greeting = Dashboard.Greeting(Monitor.Printers, actions.Count, now);
         try { unread = mail?.Unread ?? 0; }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException) { unread = 0; }

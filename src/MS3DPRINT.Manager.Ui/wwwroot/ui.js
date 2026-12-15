@@ -43,8 +43,26 @@ window.ms3d.popover = (el, anchorId) => {
         window.ms3d.placeAt(el, at.x, at.y);
         el.addEventListener("toggle", ev => { if (ev.newState === "closed") for (const p of ["left", "top", "right", "bottom", "margin", "positionTryFallbacks"]) el.style[p] = ""; }, { once: true });
     }
-    (el.querySelector("[autofocus]") ?? el.querySelector("input, button"))?.focus();
+    (el.querySelector("[autofocus]") ?? el.querySelector("[role=menu] .on") ?? el.querySelector("input, button"))?.focus();
 };
+// Tabs (role=tablist): ← → move to the next tab and choose it, as a tab list does.
+document.addEventListener("keydown", e => {
+    const tab = e.target instanceof Element ? e.target.closest("[role=tablist] [role=tab]") : null;
+    if (!tab || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    const tabs = [...tab.parentElement.querySelectorAll("[role=tab]")], i = tabs.indexOf(tab);
+    const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+    next.focus(); next.click();
+});
+// Menus of the popovers: ↑ ↓ go from one entry to the next (round), Début/Fin to the first and last.
+document.addEventListener("keydown", e => {
+    const menu = e.target instanceof Element ? e.target.closest(".pop [role=menu]") : null;
+    if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const items = [...menu.querySelectorAll("[role=menuitem]:not([disabled])")], i = items.indexOf(document.activeElement);
+    const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+    items[to]?.focus();
+});
 // A popover open, put at a point of the window, kept inside it (flipped above the point near the bottom).
 window.ms3d.placeAt = (el, x, y) => {
     Object.assign(el.style, { right: "auto", bottom: "auto", margin: "0", positionTryFallbacks: "none" });
@@ -266,6 +284,8 @@ window.ms3d.spot = id => {
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     el.classList.remove("found"); void el.offsetWidth; el.classList.add("found");
 };
+// The photo strip of the preview: the current picture's thumbnail brought into view, without moving the page.
+window.ms3d.stripTo = id => document.getElementById(id)?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
 window.ms3d.focus = selector => document.querySelector(selector)?.focus();
 // Discussions: an HTML message takes the height of its content (frame of the same origin, without scripts).
 // A received mail: as tall as its content (no scrollbar of its own) and, when it is laid out wider than the bubble (signatures
@@ -529,6 +549,43 @@ document.addEventListener("pointerdown", e => {
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
+});
+
+// Tâches: a task moved by its grip. HTML drag and drop never reaches the page here (WebView2 in composition mode), so the
+// pointer does it: the row follows, a line shows where it lands among the tasks of its project, the page moves it on release.
+window.ms3d.taskReorder = page => { window.ms3d.taskPage = page; };
+document.addEventListener("pointerdown", e => {
+    const grip = e.button === 0 && e.target instanceof Element ? e.target.closest(".grip[data-task]") : null;
+    const row = grip?.closest(".task-row[data-group]"), page = window.ms3d.taskPage;
+    if (!row || !page) return;
+    const others = [...document.querySelectorAll(".task-row[data-group]")].filter(r => r.dataset.group === row.dataset.group && r !== row);
+    const from = [...document.querySelectorAll(".task-row[data-group]")].filter(r => r.dataset.group === row.dataset.group).indexOf(row);
+    const y0 = e.clientY;
+    let moving = false, target = from;
+    grip.setPointerCapture(e.pointerId);
+    const clear = () => others.forEach(r => r.classList.remove("drop-before", "drop-after"));
+    const move = m => {
+        if (!moving && Math.abs(m.clientY - y0) < 4) return;
+        moving = true;
+        row.classList.add("dragging");
+        row.style.transform = `translateY(${m.clientY - y0}px)`;
+        // The place: how many of the other rows have their middle above the pointer.
+        target = others.filter(r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 < m.clientY; }).length;
+        clear();
+        if (target === 0) others[0]?.classList.add("drop-before"); else others[target - 1].classList.add("drop-after");
+    };
+    const up = ev => {
+        grip.removeEventListener("pointermove", move);
+        grip.removeEventListener("pointerup", up);
+        grip.removeEventListener("pointercancel", up);
+        clear();
+        row.classList.remove("dragging");
+        row.style.transform = "";
+        if (moving && ev.type === "pointerup" && target !== from) page.invokeMethodAsync("DropTask", grip.dataset.task, target);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
 });
 
 // Pointer light, the whole application: a soft, slightly blue halo follows the mouse while it moves, a thin ring marks each

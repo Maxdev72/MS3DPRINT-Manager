@@ -19,9 +19,10 @@ public static class Dashboard
     public sealed record WeekDay(DateOnly Date, IReadOnlyList<(string Text, bool Due)> Lines);
     public sealed record Stage(string Key, string Label, int Count, bool Attention);
 
-    /// <summary>The open stages of a request, in the order of the Demandes page; the first three wait for the workshop.</summary>
+    /// <summary>The open requests as the Demandes page groups them: the first two wait for the workshop, « attente » for the client
+    /// (infos asked or quote sent).</summary>
     public static readonly (string Key, string Label)[] OpenStages =
-        [("nouveau", "Nouvelles"), ("infos_demandees", "Infos demandées"), ("a_chiffrer", "À chiffrer"), ("devis_envoye", "Devis envoyé")];
+        [("nouveau", "Nouvelles"), ("a_chiffrer", "À chiffrer"), ("attente", "En attente du client")];
 
     public static string Status(QuoteInbox.LocalQuote quote) => quote.Pending?.Update.Status ?? quote.Data.Status;
 
@@ -53,7 +54,7 @@ public static class Dashboard
                 $"demande {Ago(received, today)}{(r.Data.FullName.Length > 0 ? " · " + r.Data.FullName : "")}", $"demandes?ref={Uri.EscapeDataString(r.Data.Ref)}", "Ouvrir la demande"));
         }
         foreach (var p in lateProjects)
-            list.Add(new(3, $"{p.Title()} est en retard", $"échéance dépassée depuis le {p.Profile!.DueDate:dd/MM}", $"projets?fiche={Uri.EscapeDataString(p.ProjectPath)}", "Ouvrir le projet"));
+            list.Add(new(3, $"{p.Title()} est en retard", $"échéance dépassée depuis le {p.Profile!.DueDate:dd/MM}", Projects.ProjectVisuals.SheetUrl(p), "Ouvrir le projet"));
         if (incompleteProjects > 0)
             list.Add(new(4, $"Compléter {incompleteProjects} fiche{(incompleteProjects > 1 ? "s" : "")} de projet", "dossiers sans fiche", "projets?statut=TODO", "Voir les projets"));
         if (incompleteClients > 0)
@@ -79,7 +80,7 @@ public static class Dashboard
             }
         }
         foreach (var p in dueToday)
-            events.Add((now.Date.AddHours(23), new("—", $"Échéance : {p.Title()}", p.Reference, $"projets?fiche={Uri.EscapeDataString(p.ProjectPath)}", "due", false)));
+            events.Add((now.Date.AddHours(23), new("—", $"Échéance : {p.Title()}", p.Reference, Projects.ProjectVisuals.SheetUrl(p), "due", false)));
         return events.OrderBy(e => e.At).Select(e => e.Event).ToArray();
     }
 
@@ -101,8 +102,8 @@ public static class Dashboard
 
     public static IReadOnlyList<Stage> Stages(IEnumerable<QuoteInbox.LocalQuote> requests)
     {
-        var counts = requests.GroupBy(Status).ToDictionary(g => g.Key, g => g.Count());
-        return OpenStages.Select((s, i) => new Stage(s.Key, s.Label, counts.GetValueOrDefault(s.Key), i != 1 && i != 3 && counts.GetValueOrDefault(s.Key) > 0)).ToArray();
+        var counts = requests.GroupBy(r => Core.Workshop.Requests.IsWaiting(Status(r)) ? "attente" : Status(r)).ToDictionary(g => g.Key, g => g.Count());
+        return OpenStages.Select(s => new Stage(s.Key, s.Label, counts.GetValueOrDefault(s.Key), s.Key != "attente" && counts.GetValueOrDefault(s.Key) > 0)).ToArray();
     }
 
     /// <summary>« Bonsoir. 3 impressions tournent, 2 continueront cette nuit. » — the greeting follows the hour, the blocks never move.</summary>

@@ -12,6 +12,7 @@
 @using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Dashboard
 @using MS3DPRINT.Manager.Ui.Components.Clients
+@using MS3DPRINT.Manager.Ui.Components.Projects
 @inject IJSRuntime JS
 @inject IDesktop Desktop
 @inject Dialogs Dialogs
@@ -19,7 +20,7 @@
 @inject NavigationManager Nav
 @inject IServiceProvider Services
 
-@* Clients page and client sheet (MainWindow.Clients.cs). The sheet is ?fiche=<folder of the client>. *@
+@* Clients page and client sheet (MainWindow.Clients.cs). The sheet is ?fiche=<id of the client> (its folder for a client without sheet). *@
 <div class="page">
     @if (Selected is { } sheet)
     {
@@ -28,7 +29,7 @@
             <div class="sheet-head">
                 <div>
                     <h1>@sheet.Title()</h1>
-                    <span class="muted">@sheet.ProfileLabel · <span class="num">@sheet.ClientCode</span> · @Plural(clientProjects?.Count ?? sheet.ProjectCount, "projet", "projets")</span>
+                    <span class="muted">@sheet.ProfileLabel · <span class="num">@sheet.ClientCode</span> · @Plural(clientProjects?.Count(p => !p.IsArchived) ?? sheet.ProjectCount, "projet actif", "projets actifs")</span>
                 </div>
                 <div class="row-actions">
                     @if (WriteUrl(sheet) is { } write)
@@ -37,27 +38,34 @@
                     }
                     <a class="btn @(WriteUrl(sheet) is null ? "primary" : "")" href="@("projets?nouveau=" + Uri.EscapeDataString(sheet.ClientPath))"><Icon Name="plus" Size="15" />Nouveau projet</a>
                     <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
-                    <button class="btn" @onclick="() => ChangeCode(sheet)">Changer le code</button>
+                    <button id="client-sheet-more" class="ibtn" aria-label="Autres actions du client" title="Ouvrir le dossier, changer le code, renommer, déplacer, corbeille"
+                            @onclick="@(() => OpenMenu(sheet, "client-sheet-more"))"><Icon Name="more" /></button>
                 </div>
             </div>
         </header>
         <dl class="facts">
             @foreach (var (label, value) in Facts(sheet))
             {
-                <div><dt>@label</dt><dd class="@(value is null ? "faint" : "")">@(value ?? "—")</dd></div>
+                <div><dt>@label</dt><dd class="@(value is null ? "faint" : "")">@Fact(sheet, label, value)</dd></div>
             }
         </dl>
         <div class="client-grid">
             <section>
                 <div class="section-head">
-                    <div class="segmented" role="tablist" aria-label="Suivi du client">
-                        @foreach (var (id, label, count) in Tabs())
+                    @{ var tabs = Tabs().ToArray(); }
+                    <div class="segmented client-tabs" role="tablist" aria-label="Suivi du client">
+                        @foreach (var (id, label, count) in tabs)
                         {
-                            <button role="tab" aria-selected="@((tab == id).ToString().ToLowerInvariant())" class="@(tab == id ? "on" : "")" @onclick="() => tab = id">@label <span class="tab-count num">@(count?.ToString() ?? "…")</span></button>
+                            <button id="@("tab-" + id)" role="tab" aria-selected="@((tab == id).ToString().ToLowerInvariant())" aria-controls="client-panel" tabindex="@(tab == id ? 0 : -1)"
+                                    class="@(tab == id ? "on" : "")" @onclick="() => Choose(id)">@label <span class="tab-count num">@(count?.ToString() ?? "…")</span></button>
                         }
                     </div>
                 </div>
-                <div role="tabpanel" aria-label="@Tabs().First(t => t.Id == tab).Label">
+                <div id="client-panel" role="tabpanel" aria-labelledby="@("tab-" + tab)">
+                @if (activity?.Unreadable.Contains(tab) == true)
+                {
+                    <p class="list-empty warn" role="status">@(tab switch { "mails" => "Messages", "devis" => "Devis", _ => "Données" }) indisponibles pour l’instant : la source n’a pas pu être lue. Rouvrez la fiche plus tard.</p>
+                }
                 @switch (tab)
                 {
                     case "mails":
@@ -110,9 +118,10 @@
                         {
                             @foreach (var project in clientProjects)
                             {
-                                <a class="li" href="@("projets?fiche=" + Uri.EscapeDataString(project.ProjectPath))">
-                                    <span class="li-text"><span class="li-title">@project.Title()</span><span class="li-sub">@project.Reference@(project.Profile?.DueDate is { } due ? " · pour le " + due.ToString("dd/MM/yyyy") : "")</span></span>
-                                    <span class="badge @StatusClass(project)">@StatusLabel(project)</span>
+                                var (statusText, statusClass) = ProjectVisuals.Status(project.StatusLabel);
+                                <a class="li @(project.IsArchived ? "archived" : "")" href="@ProjectVisuals.SheetUrl(project)">
+                                    <span class="li-text"><span class="li-title">@project.Title()</span><span class="li-sub">@project.Reference@(project.Profile?.DueDate is { } due ? " · pour le " + due.ToString("dd/MM/yyyy") : "")@(project.IsArchived ? " · archivé" : "")</span></span>
+                                    <span class="badge @statusClass">@statusText</span>
                                 </a>
                             }
                         }
@@ -124,6 +133,7 @@
                 <section>
                     <div class="section-head"><h2>À faire</h2><a class="lnk" href="taches">Toutes les tâches</a></div>
                     @if (activity is null) { <p class="faint list-empty">Lecture des tâches…</p> }
+                    else if (activity.Unreadable.Contains("taches")) { <p class="list-empty warn" role="status">Tâches indisponibles pour l’instant.</p> }
                     else if (activity.Tasks.Count == 0) { <p class="empty list-empty">Aucune tâche ouverte.</p> }
                     else
                     {
@@ -142,7 +152,7 @@
                         <div class="section-head"><h2>Échéances</h2><a class="lnk" href="calendrier">Calendrier</a></div>
                         @foreach (var p in deadlines)
                         {
-                            <a class="li" href="@("projets?fiche=" + Uri.EscapeDataString(p.ProjectPath))">
+                            <a class="li" href="@ProjectVisuals.SheetUrl(p)">
                                 <span class="li-text"><span class="li-title">@p.Title()</span><span class="li-sub">@p.Reference</span></span>
                                 <span class="num @(p.Profile!.DueDate < Today ? "late" : "faint")">@Day(p.Profile!.DueDate!.Value)</span>
                             </a>
@@ -239,11 +249,11 @@
                                     </a>
                                 </td>
                                 <td class="num muted">@(string.IsNullOrWhiteSpace(client.ClientCode) ? "—" : client.ClientCode)</td>
-                                <td>@if (client.IsProfileMissing || client.Kind != ClientKind.Individual) { <span class="badge @(client.IsProfileMissing ? "warn" : "info")">@client.ProfileLabel</span> }</td>
+                                <td>@if (client.IsProfileMissing) { <span class="badge warn">@client.ProfileLabel</span> } else { <span class="muted">@client.ProfileLabel</span> }</td>
                                 <td class="@(client.ProjectCount == 0 ? "faint" : "")">@(client.ProjectCount switch { 0 => "—", 1 => "1 projet", var n => $"{n} projets" })</td>
                                 <td class="actions-col">
                                     <button id="@("client-more-" + client.GetHashCode())" class="ibtn small" aria-label="@("Actions : " + client.Title())" title="Actions"
-                                            @onclick="@(() => OpenMenu(client))"><Icon Name="more" Size="16" /></button>
+                                            @onclick="@(() => OpenMenu(client, "client-more-" + client.GetHashCode()))"><Icon Name="more" Size="16" /></button>
                                 </td>
                             </tr>
                         }
@@ -330,8 +340,11 @@
     private Coding? coding;
     private IReadOnlyList<string> usedCodes = [];
 
-    private ClientSummary? Selected => SheetPath is { Length: > 0 } path
-        ? all?.FirstOrDefault(c => string.Equals(c.ClientPath, path, StringComparison.OrdinalIgnoreCase)) : null;
+    private ClientSummary? Selected => SheetPath is { Length: > 0 } key
+        ? all?.FirstOrDefault(c => Guid.TryParse(key, out var id) ? c.Profile?.Id == id : string.Equals(c.ClientPath, key, StringComparison.OrdinalIgnoreCase)) : null;
+    // The tab is chosen for the sheet once (the first one with something in it), unless clicked; a reload keeps it.
+    private string? tabFor;
+    private bool tabClicked;
 
     protected override async Task OnInitializedAsync()
     {
@@ -357,25 +370,29 @@
             clientProjects = [];
             Notifications.Notify("Impossible de lire les projets de ce client.", error: true, detail: exception.Message);
         }
-        tab = "projets";
+        if (tabFor != SheetPath) { tabFor = SheetPath; tab = "projets"; tabClicked = false; }
         StateHasChanged();
         // shortcut: read once when the sheet opens, a mail arriving meanwhile shows on the next visit.
         // The requests are copied here: their list is changed on the interface thread.
         var (mail, requests, projects, path) = (Services.GetService<MailCenter>(), Services.GetService<QuoteInbox>()?.Current.Items.Values.ToArray() ?? [], clientProjects, SheetPath);
+        var unreadable = new HashSet<string>();
         var found = await Task.Run(() => ClientActivity.For(client, projects, requests,
-            Read(() => mail?.Conversations() ?? []),
-            Read(() => new EstimateStore(root).LoadReadable()),
-            Read(() => new TaskStore(new WorkspaceMetadataPaths(root)).LoadActive())));
+            Read("mails", unreadable, () => mail?.Conversations() ?? []),
+            Read("devis", unreadable, () => new EstimateStore(root).LoadReadable()),
+            Read("taches", unreadable, () => new TaskStore(new WorkspaceMetadataPaths(root)).LoadActive())) with { Unreadable = unreadable });
         if (path != SheetPath) return;
         activity = found;
-        tab = Tabs().FirstOrDefault(t => t.Count > 0).Id ?? "projets";
+        if (!tabClicked) tab = Tabs().FirstOrDefault(t => t.Count > 0).Id ?? "projets";
     }
 
-    /// <summary>One source unreadable (a damaged copy, a locked file) leaves its tab empty, not the whole sheet.</summary>
-    private static IEnumerable<T> Read<T>(Func<IEnumerable<T>> read)
+    private void Choose(string id) { tab = id; tabClicked = true; }
+
+    /// <summary>One source unreadable (a damaged copy, a locked file) leaves its tab saying so, not the whole sheet.</summary>
+    private static IEnumerable<T> Read<T>(string source, HashSet<string> unreadable, Func<IEnumerable<T>> read)
     {
         try { return read().ToArray(); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException) { return []; }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
+        { unreadable.Add(source); return []; }
     }
 
     private IEnumerable<(string Id, string Label, int? Count)> Tabs()
@@ -469,7 +486,33 @@
         return new[] { contact?.Email, contact?.Mobile, contact?.Phone }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
     }
 
-    private static string SheetUrl(ClientSummary client) => "clients?fiche=" + Uri.EscapeDataString(client.ClientPath);
+    private static string SheetUrl(ClientSummary client) => "clients?fiche=" + (client.Profile is { } profile ? profile.Id.ToString() : Uri.EscapeDataString(client.ClientPath));
+
+    /// <summary>A phone number calls, an e-mail writes from Email (when a mailbox is linked); grouped by two digits to read.</summary>
+    private RenderFragment Fact(ClientSummary client, string label, string? value) => __builder =>
+    {
+        if (value is null) { <text>—</text> return; }
+        if (label is "Portable" or "Téléphone")
+        {
+            <a class="lnk" href="@("tel:" + new string(value.Where(ch => char.IsDigit(ch) || ch == '+').ToArray()))" title="Appeler">@PhoneText(value)</a>
+        }
+        else if (label == "E-mail" && WriteUrl(client) is { } write)
+        {
+            <a class="lnk" href="@write" title="Écrire depuis Email">@value</a>
+        }
+        else
+        {
+            @value
+        }
+    };
+
+    /// <summary>« 0611223344 » reads « 06 11 22 33 44 »; any other form is shown as typed.</summary>
+    public static string PhoneText(string value)
+    {
+        var digits = new string(value.Where(char.IsDigit).ToArray());
+        return digits.Length == 10 && digits[0] == '0' && value.Trim().All(ch => char.IsDigit(ch) || ch is ' ' or '.' or '-')
+            ? string.Join(" ", Enumerable.Range(0, 5).Select(i => digits.Substring(i * 2, 2))) : value;
+    }
 
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
 
@@ -479,22 +522,12 @@
         return [("Portable", contact?.Mobile), ("Téléphone", contact?.Phone), ("E-mail", contact?.Email), ("Adresse", client.Profile?.Address)];
     }
 
-    private static string StatusLabel(ProjectSummary project) => project.Status switch
-    {
-        ProjectStatus.Completed => "Terminé", ProjectStatus.InProgress => "En cours", _ => "À faire"
-    };
-
-    private static string StatusClass(ProjectSummary project) => project.Status switch
-    {
-        ProjectStatus.Completed => "ok", ProjectStatus.InProgress => "info", _ => ""
-    };
-
-    private async Task OpenMenu(ClientSummary client)
+    private async Task OpenMenu(ClientSummary client, string anchor)
     {
         menuClient = client;
         StateHasChanged();
         await Task.Yield();
-        await JS.InvokeVoidAsync("ms3d.popover", menu, "client-more-" + client.GetHashCode());
+        await JS.InvokeVoidAsync("ms3d.popover", menu, anchor);
     }
 
     private async Task Run(Func<Task> action)
@@ -599,7 +632,7 @@
         rename = null;
         if (name is null) return;
         if (await Write(() => { new EntityManagementService(root).RenameClient(client, name); return "Client renommé."; }) && Selected is null && SheetPath is not null)
-            Nav.NavigateTo("clients");
+            Nav.NavigateTo(all?.FirstOrDefault(c => c.Profile is { } p && p.Id == client.Profile?.Id) is { } renamedClient ? SheetUrl(renamedClient) : "clients", replace: true);
     }
 
     private async Task MoveDone(ClientSummary client, string? destination)
@@ -615,7 +648,5 @@
         if (await Write(() => { new EntityManagementService(root).TrashClient(client); return "Client envoyé dans la corbeille."; }) && SheetPath is not null)
             Nav.NavigateTo("clients");
     }
-
-    /// <summary>The sync with the online workshop brought or sent sheets: the list reloads.</summary>
 
 }

@@ -7,7 +7,7 @@ public sealed class QuoteProjectConversion
 {
     public string CreateProject(string root, QuoteInbox.Quote quote, string projectName, string? clientPath)
     {
-        if (quote.Status != "gagne") throw new InvalidOperationException("La demande doit être gagnée.");
+        if (!QuoteInbox.HasProjectStage(quote.Status)) throw new InvalidOperationException("La demande doit être à chiffrer, en attente du devis ou gagnée.");
         var catalog = new WorkspaceClientReader();
         var clients = catalog.Load(root);
         var projects = new WorkspaceProjectReader();

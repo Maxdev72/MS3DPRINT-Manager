@@ -55,8 +55,8 @@ public sealed class DashboardTests
         var (hello, sentence) = Dashboard.Greeting([Printer("H2D", "RUNNING", 57), Printer("H2S", "RUNNING", 1200), Printer("P1S", "PAUSE")], 1, Now);
         Assert.Equal(("Bonjour.", "2 impressions tournent, 1 continuera cette nuit."), (hello, sentence));
 
-        var stages = Dashboard.Stages([Request("1", "nouveau", 0), Request("2", "devis_envoye", 3), Request("3", "spam", 0)]);
-        Assert.Equal([("nouveau", 1, true), ("infos_demandees", 0, false), ("a_chiffrer", 0, false), ("devis_envoye", 1, false)], stages.Select(s => (s.Key, s.Count, s.Attention)));
+        var stages = Dashboard.Stages([Request("1", "nouveau", 0), Request("2", "devis_envoye", 3), Request("4", "infos_demandees", 3), Request("3", "spam", 0)]);
+        Assert.Equal([("nouveau", 1, true), ("a_chiffrer", 0, false), ("attente", 2, false)], stages.Select(s => (s.Key, s.Count, s.Attention)));
     }
 
     [Fact]

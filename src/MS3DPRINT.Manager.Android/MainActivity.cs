@@ -79,6 +79,6 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
-        CameraCapture.OnResult(requestCode, resultCode);
+        CameraCapture.OnResult(this, requestCode, resultCode);
     }
 }

@@ -227,9 +227,13 @@ public sealed class WorkshopSession : IWorkshopSession
             var verified = new Dictionary<Guid, WorkshopChange>(observed);
             if (prior != null)
             {
-                foreach (var c in prior.Changes) if (!verified.TryAdd(c.Id, c)) RequireSame(verified[c.Id], c);
+                // An applied change no longer listed was archived by the PC: forget it with its receipt.
+                var applied = prior.Receipts.Where(r => r.Status == "Applied").Select(r => r.ChangeId).ToHashSet();
+                var archived = prior.Changes.Where(c => applied.Contains(c.Id) && !observed.ContainsKey(c.Id) && !local.ContainsKey(c.Id))
+                    .Select(c => c.Id).ToHashSet();
+                foreach (var c in prior.Changes) if (!archived.Contains(c.Id) && !verified.TryAdd(c.Id, c)) RequireSame(verified[c.Id], c);
                 foreach (var r in prior.Receipts)
-                    if (!receipts.TryAdd(r.ChangeId, r) && receipts[r.ChangeId] != r) throw new InvalidDataException("Le reçu immuable a changé.");
+                    if (!archived.Contains(r.ChangeId) && !receipts.TryAdd(r.ChangeId, r) && receipts[r.ChangeId] != r) throw new InvalidDataException("Le reçu immuable a changé.");
             }
             foreach (var r in receipts.Values)
                 if ((verified.TryGetValue(r.ChangeId, out var c) || local.TryGetValue(r.ChangeId, out c))
@@ -237,7 +241,9 @@ public sealed class WorkshopSession : IWorkshopSession
                     throw new InvalidDataException("L’empreinte du reçu ne correspond pas au changement.");
 
             await VerifyIdentity(id, cancellationToken, Read).ConfigureAwait(false);
-            var toSend = local.Values.Where(c => !observed.ContainsKey(c.Id)).ToDictionary(c => c.Id);
+            bool Applied(Guid change) => receipts.TryGetValue(change, out var r) && r.Status == "Applied";
+            // An applied change may have been archived by the PC: sending it again would only bring it back.
+            var toSend = local.Values.Where(c => !observed.ContainsKey(c.Id) && !Applied(c.Id)).ToDictionary(c => c.Id);
             if (toSend.Count != 0)
             {
                 await _remote.EnsureDirectoryAsync(WorkshopCodec.JournalDirectory, cancellationToken).ConfigureAwait(false);
@@ -269,6 +275,12 @@ public sealed class WorkshopSession : IWorkshopSession
             var projected = WorkshopProjection.Build(id, clients, projects, tasks, combined.Values, receipts.Values, snapshot.RefreshedAt, out var tips);
             WriteAtomic(CachePath(id), JsonSerializer.SerializeToUtf8Bytes(snapshot));
             WriteAtomic(ActivePath, Encoding.UTF8.GetBytes(id.ToString("N")));
+            // The PC applied these intentions: the receipt replaces the private copy, kept until now in case of loss.
+            foreach (var change in local.Keys.Where(Applied).ToArray())
+            {
+                File.Delete(Path.Combine(QueueDirectory(id), change.ToString("N") + ".json"));
+                local.Remove(change);
+            }
             _local = local;
             _snapshot = snapshot;
             State = projected;

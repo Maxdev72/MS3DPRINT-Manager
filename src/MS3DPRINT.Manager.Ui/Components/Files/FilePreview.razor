@@ -1,14 +1,24 @@
 @using MS3DPRINT.Manager.Core.Files
 @using MS3DPRINT.Manager.Desktop
+@using MS3DPRINT.Manager.Desktop.Viewer
 @inject IJSRuntime JS
 @implements IDisposable
 
-@* An image or a PDF shown in the application (ImagePreviewWindow, DocumentPreviewWindow); Échap closes it. *@
-<dialog @ref="element" class="preview" aria-label="@("Aperçu de " + System.IO.Path.GetFileName(Path))" @oncancel="Close" @oncancel:preventDefault>
+@*
+    An image or a PDF shown in the application (ImagePreviewWindow, DocumentPreviewWindow); Échap closes it.
+    A picture comes with the others of its folder: ← → (or the side arrows, or the strip below) go from one to the next.
+*@
+<dialog @ref="element" class="preview" aria-label="@("Aperçu de " + Name)" @oncancel="Close" @oncancel:preventDefault @onkeydown="Keys">
     <header class="preview-head">
-        <strong class="clip-line">@System.IO.Path.GetFileName(Path)</strong>
+        <div class="preview-title">
+            <strong class="clip-line">@Name</strong>
+            @if (gallery.Count > 1)
+            {
+                <span class="faint num">@(index + 1) / @gallery.Count</span>
+            }
+        </div>
         <div class="row-actions">
-            <button class="btn small" @onclick="() => OnOpenOutside.InvokeAsync(Path)">Ouvrir dans l’application</button>
+            <button class="btn small" @onclick="() => OnOpenOutside.InvokeAsync(current)">Ouvrir dans l’application</button>
             <button class="ibtn" aria-label="Fermer" title="Fermer · Échap" @onclick="Close"><Icon Name="close" /></button>
         </div>
     </header>
@@ -16,15 +26,36 @@
     {
         <p class="empty preview-body">@error</p>
     }
-    else if (url is not null)
+    else if (kind == PreviewFileKind.Pdf)
     {
-        @if (kind == PreviewFileKind.Pdf)
+        @if (url is not null)
         {
-            <iframe @ref="frame" class="preview-body" title="@System.IO.Path.GetFileName(Path)"></iframe>
+            <iframe @ref="frame" class="preview-body" title="@Name"></iframe>
         }
-        else
+    }
+    else
+    {
+        <div class="preview-body image">
+            <img @key="current" src="@($"{Pictures}?p={Uri.EscapeDataString(current)}")" alt="@Name" onerror="this.closest('.preview-body').classList.add('broken')" />
+            <p class="empty preview-broken">Impossible d’afficher cette image. Ouvrez-la dans son application.</p>
+            @if (gallery.Count > 1)
+            {
+                <button class="preview-step prev" aria-label="Photo précédente" title="Précédente · ←" @onclick="() => Go(index - 1)"><Icon Name="back" Size="20" /></button>
+                <button class="preview-step next" aria-label="Photo suivante" title="Suivante · →" @onclick="() => Go(index + 1)"><Icon Name="arrow" Size="20" /></button>
+            }
+        </div>
+        @if (gallery.Count > 1)
         {
-            <div class="preview-body image"><img src="@url" alt="@System.IO.Path.GetFileName(Path)" /></div>
+            <div class="preview-strip" role="listbox" aria-label="Photos du dossier">
+                @for (var i = 0; i < gallery.Count; i++)
+                {
+                    var at = i;
+                    <button id="@("strip-" + at)" class="preview-thumb @(at == index ? "on" : "")" role="option" aria-selected="@((at == index).ToString().ToLowerInvariant())"
+                            aria-label="@System.IO.Path.GetFileName(gallery[at])" title="@System.IO.Path.GetFileName(gallery[at])" @onclick="() => Go(at)">
+                        <img loading="lazy" alt="" src="@($"{Pictures}?s=112&p={Uri.EscapeDataString(gallery[at])}")" />
+                    </button>
+                }
+            </div>
         }
     }
 </dialog>
@@ -36,23 +67,48 @@
 
     private const long MaxBytes = 200L * 1024 * 1024;
     private ElementReference element, frame;
-    private bool pdfShown;
-    private string? url, error;
+    private bool pdfShown, reveal;
+    private string? url, error, pictures;
+    private string current = "";
+    private int index;
+    private IReadOnlyList<string> gallery = [];
     private PreviewFileKind kind;
+
+    private string Name => System.IO.Path.GetFileName(current);
+
+    /// <summary>The pictures of this preview, whole or as a strip thumbnail (s=112): only the file opened and its folder's pictures.</summary>
+    private string Pictures => pictures ??= WebResources.Add(async query =>
+    {
+        var args = System.Web.HttpUtility.ParseQueryString(query);
+        var path = args["p"] ?? "";
+        if (!string.Equals(path, Path, StringComparison.OrdinalIgnoreCase) && !gallery.Contains(path, StringComparer.OrdinalIgnoreCase)) return null;
+        if (args["s"] == "112") return await ImageThumbnailFiles.GetAsync(path, 112) is { } jpeg ? new WebResource(jpeg, "image/jpeg") : null;
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length > MaxBytes) return null;
+        return new WebResource(await File.ReadAllBytesAsync(path), Type(path));
+    });
 
     protected override async Task OnInitializedAsync()
     {
+        current = Path;
         kind = PreviewFileSupport.GetKind(Path);
         try
         {
             var info = new FileInfo(Path);
             if (info.Length > MaxBytes) { error = "Ce fichier est trop volumineux pour l’aperçu. Ouvrez-le dans son application."; return; }
-            var bytes = await Task.Run(() => File.ReadAllBytes(Path));
-            var type = kind == PreviewFileKind.Pdf ? "application/pdf" : System.IO.Path.GetExtension(Path).ToLowerInvariant() switch
+            if (kind == PreviewFileKind.Pdf)
             {
-                ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".webp" => "image/webp", _ => "image/jpeg"
-            };
-            url = WebResources.Add(new WebResource(bytes, type));
+                url = WebResources.Add(new WebResource(await Task.Run(() => File.ReadAllBytes(Path)), "application/pdf"));
+                return;
+            }
+            // The pictures of the folder, in the order of the file list (name), so ← → follow what was seen there.
+            var folder = System.IO.Path.GetDirectoryName(Path);
+            gallery = folder is null ? [Path] : await Task.Run(() => Directory.EnumerateFiles(folder)
+                .Where(f => PreviewFileSupport.GetKind(f) == PreviewFileKind.Image)
+                .Order(StringComparer.OrdinalIgnoreCase).ToList());
+            index = Math.Max(0, gallery.ToList().FindIndex(f => string.Equals(f, Path, StringComparison.OrdinalIgnoreCase)));
+            if (gallery.Count == 0) gallery = [Path];
+            reveal = true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -68,9 +124,43 @@
             pdfShown = true;
             await JS.InvokeVoidAsync("ms3d.pdf", frame, url);
         }
+        if (reveal && gallery.Count > 1)
+        {
+            reveal = false;
+            await JS.InvokeVoidAsync("ms3d.stripTo", "strip-" + index);
+        }
     }
+
+    private void Go(int to)
+    {
+        if (gallery.Count < 2) return;
+        index = (to % gallery.Count + gallery.Count) % gallery.Count; // past the last comes the first again
+        current = gallery[index];
+        reveal = true;
+    }
+
+    private void Keys(KeyboardEventArgs e)
+    {
+        if (e.CtrlKey || e.AltKey) return;
+        switch (e.Key)
+        {
+            case "ArrowLeft": Go(index - 1); break;
+            case "ArrowRight": Go(index + 1); break;
+            case "Home": Go(0); break;
+            case "End": Go(gallery.Count - 1); break;
+        }
+    }
+
+    private static string Type(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".png" => "image/png", ".gif" => "image/gif", ".bmp" => "image/bmp", ".webp" => "image/webp", _ => "image/jpeg"
+    };
 
     private Task Close() => OnClose.InvokeAsync();
 
-    public void Dispose() { if (url is not null) WebResources.Remove(url); }
+    public void Dispose()
+    {
+        if (url is not null) WebResources.Remove(url);
+        if (pictures is not null) WebResources.Remove(pictures);
+    }
 }

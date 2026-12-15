@@ -41,6 +41,26 @@ public sealed class TaskSheetTests : IDisposable
     }
 
     [Fact]
+    public async Task Duplicate_lands_right_below_still_to_do_with_fresh_steps()
+    {
+        var sheet = new TaskSheet(_root);
+        await sheet.LoadAsync();
+        await sheet.AddAsync("A", null, null);
+        await sheet.AddAsync("B", null, null);
+        var a = sheet.Tasks.Single(t => t.Title == "A");
+        await sheet.ChangeAsync(a.Id, t => t with { Notes = "n", CompletedAt = DateTimeOffset.UtcNow, Steps = [new TaskStep(Guid.NewGuid(), "s", true)] });
+
+        Assert.Null(await sheet.DuplicateAsync(a.Id));
+
+        var copy = sheet.Tasks.Single(t => t.Id == sheet.LastAdded);
+        Assert.Equal(["A", "A", "B"], sheet.Tasks.OrderBy(t => t.Order).Select(t => t.Title));
+        Assert.Equal("n", copy.Notes);
+        Assert.False(copy.IsCompleted);
+        Assert.False(Assert.Single(copy.Steps!).IsCompleted);
+        Assert.NotEqual(a.Steps?.FirstOrDefault()?.Id, copy.Steps![0].Id);
+    }
+
+    [Fact]
     public async Task Changes_apply_to_the_saved_copy_and_removal_keeps_a_trace()
     {
         var sheet = new TaskSheet(_root);

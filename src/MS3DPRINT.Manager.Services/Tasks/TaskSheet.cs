@@ -48,7 +48,24 @@ public sealed class TaskSheet(string root)
         return WriteAsync(store => store.Create(task));
     }
 
-    /// <summary>The task created by the last <see cref="AddAsync"/>: shown highlighted once.</summary>
+    /// <summary>A copy of the task (text, notes, flag, date, project, steps unticked), placed just below it, still to do.</summary>
+    public Task<string?> DuplicateAsync(Guid id)
+    {
+        if (Tasks.FirstOrDefault(t => t.Id == id && !t.IsDeleted) is not { } source) return Task.FromResult<string?>("La tâche est introuvable. Actualisez la liste.");
+        // Between the task and the next one of its project, so the copy lands right under it.
+        var next = Tasks.Where(t => !t.IsDeleted && t.ProjectId == source.ProjectId && t.Order > source.Order).Select(t => (double?)t.Order).Min();
+        var now = DateTimeOffset.UtcNow;
+        var copy = source with
+        {
+            Id = Guid.NewGuid(), Order = next is { } n ? (source.Order + n) / 2 : source.Order + 1,
+            CreatedAt = now, UpdatedAt = now, CompletedAt = null, DeletedAt = null,
+            Steps = source.Steps?.Select(s => new TaskStep(Guid.NewGuid(), s.Title)).ToArray()
+        };
+        LastAdded = copy.Id;
+        return WriteAsync(store => store.Create(copy));
+    }
+
+    /// <summary>The task created by the last <see cref="AddAsync"/> or <see cref="DuplicateAsync"/>: shown highlighted once.</summary>
     public Guid? LastAdded { get; private set; }
 
     public Task<string?> ChangeAsync(Guid id, Func<WorkTask, WorkTask> change) => WriteAsync(store =>

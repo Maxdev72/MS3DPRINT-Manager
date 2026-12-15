@@ -62,7 +62,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
     public async Task ReturningToListKeepsDraftWhenDiscardIsCancelled()
     {
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
+        page.Find("#request-MS3-000").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("À conserver");
         var click = page.Find("button[aria-label='Retour aux demandes']").ClickAsync(new());
         page.WaitForAssertion(() => Assert.NotNull(Services.GetRequiredService<Dialogs>().Current));
@@ -90,7 +90,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
             inbox.Current.Items.Add(reference, new(quote, [], new("key", new(status, "Relancer", nextDue, "", 1))));
         }
         var page = Render<Demandes>();
-        var todo = page.FindAll(".demandes-group.todo .demandes-row");
+        var todo = page.FindAll(".demandes-group.relancer .demandes-row");
         Assert.Single(todo);
         Assert.Contains("MS3-ADVANCED", todo[0].TextContent);
     }
@@ -99,24 +99,24 @@ public sealed class DemandesTests : BunitContext, IDisposable
     public async Task ServerChangePreservesUnsavedNoteAndBlocksStaleSave()
     {
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
+        page.Find("#request-MS3-000").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("Ne pas perdre cette note");
-        var old = inbox.Current.Items["MS3-052"];
+        var old = inbox.Current.Items["MS3-000"];
         inbox.Current.Items[old.Data.Ref] = old with { Data = old.Data with { StageVersion = 2, Status = "a_chiffrer" } };
         PersistState();
         await page.InvokeAsync(() => inbox.EditAsync(old.Data.Ref, "Événement distant", null, null, null, null));
         Assert.Contains("Ne pas perdre cette note", page.Markup);
         Assert.Contains("Cette demande a changé", page.Markup);
-        Assert.True(page.FindAll("button").Single(x => x.TextContent.Contains("Enregistrer le suivi")).HasAttribute("disabled"));
+        Assert.All(page.FindAll(".demandes-nextaction button"), button => Assert.True(button.HasAttribute("disabled")));
     }
 
     [Fact]
     public async Task OfferDraftIsProtectedWhenReturningToList()
     {
-        var old = inbox.Current.Items["MS3-052"];
-        inbox.Current.Items[old.Data.Ref] = old with { Data = old.Data with { Status = "devis_envoye" } };
+        var old = inbox.Current.Items["MS3-000"];
+        inbox.Current.Items[old.Data.Ref] = old with { Data = old.Data with { Status = "devis_envoye", NextActionAt = new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds() } };
         var page = Render<Demandes>();
-        page.Find("#request-MS3-052").Click();
+        page.Find("#request-MS3-000").Click();
         page.Find("input[type=url]").Input("https://example.invalid/acompte");
         var click = page.Find("button[aria-label='Retour aux demandes']").ClickAsync(new());
         page.WaitForAssertion(() => Assert.NotNull(Services.GetRequiredService<Dialogs>().Current));
@@ -126,27 +126,32 @@ public sealed class DemandesTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public async Task SavingFollowupPersistsNoteOffline()
+    public async Task NoteAndStageAreKeptOfflineUntilTheSiteIsReached()
     {
         PersistState();
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
+        page.Find("#request-MS3-000").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("Note enregistrée");
-        page.Find("input[type=date]").Change(DateTime.Today.ToString("yyyy-MM-dd"));
-        await page.FindAll("button").Single(x => x.TextContent.Contains("Enregistrer le suivi")).ClickAsync(new());
-        Assert.Contains(inbox.Current.Items["MS3-052"].Journal, entry => entry.Text == "Note enregistrée");
+        await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter au journal")).ClickAsync(new());
+        Assert.Contains(inbox.Current.Items["MS3-000"].Journal, entry => entry.Text == "Note enregistrée");
+        await page.FindAll(".demandes-nextaction button").Single(x => x.TextContent.Contains("Infos demandées")).ClickAsync(new());
+        Assert.Equal("infos_demandees", inbox.Current.Items["MS3-000"].Pending?.Update.Status);
         Assert.Contains("prochaine connexion", page.Markup);
+        Assert.Contains("En attente du client", page.Find(".sheet-meta").TextContent);
     }
 
     [Fact]
-    public async Task MissingFollowupDateFocusesTheInvalidField()
+    public async Task PricingAsksForTheProjectNameAndFocusesItWhenMissing()
     {
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
-        await page.FindAll("button").Single(x => x.TextContent.Contains("Enregistrer le suivi")).ClickAsync(new());
-        Assert.Equal("true", page.Find("input[type=date]").GetAttribute("aria-invalid"));
-        Assert.Equal("demandes-save-error", page.Find("input[type=date]").GetAttribute("aria-describedby"));
-        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus");
+        page.Find("#request-MS3-000").Click();
+        await page.FindAll(".demandes-nextaction button").Single(x => x.TextContent.Contains("À chiffrer")).ClickAsync(new());
+        page.Find("#demande-project").Input("");
+        await page.FindAll(".demandes-step button").Single(x => x.TextContent.Contains("Créer le projet et chiffrer")).ClickAsync(new());
+        Assert.Equal("true", page.Find("#demande-project").GetAttribute("aria-invalid"));
+        Assert.Equal("demandes-save-error", page.Find("#demande-project").GetAttribute("aria-describedby"));
+        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#demande-project"));
+        Assert.Equal("nouveau", inbox.Current.Items["MS3-000"].Data.Status);
     }
 
     [Fact]
@@ -155,11 +160,11 @@ public sealed class DemandesTests : BunitContext, IDisposable
         PersistState();
         LinkMailbox();
         var page = Render<Demandes>();
-        await page.InvokeAsync(() => page.Find(".demandes-row").Click());
-        await page.InvokeAsync(() => page.FindAll("button").Single(x => x.TextContent.Contains("Écrire")).Click());
+        await page.InvokeAsync(() => page.Find("#request-MS3-000").Click());
+        await page.InvokeAsync(() => page.FindAll(".demandes-nextaction button").Single(x => x.TextContent.Contains("Répondre")).Click());
         var uri = Uri.UnescapeDataString(Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri);
         Assert.Contains("discussions?ecrire=", uri);
-        Assert.Contains("[MS3-052] Votre demande", uri);
+        Assert.Contains("[MS3-000] Votre demande", uri);
         Assert.Contains("Merci pour votre demande", uri);
     }
 
@@ -167,24 +172,24 @@ public sealed class DemandesTests : BunitContext, IDisposable
     public async Task NavigationAndPaginationKeepAKeyboardTarget()
     {
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
-        Assert.Equal("Client 052", page.Find("h1").TextContent);
+        page.Find("#request-MS3-000").Click();
+        Assert.Equal("Client 000", page.Find("h1").TextContent);
         Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#demande-heading"));
         await page.Find("button[aria-label='Retour aux demandes']").ClickAsync(new());
-        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#request-MS3-052"));
+        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#request-MS3-000"));
     }
 
     [Fact]
     public async Task PendingStageStillAllowsANoteWithoutReplacingTheQueue()
     {
-        var item = inbox.Current.Items["MS3-052"];
+        var item = inbox.Current.Items["MS3-000"];
         var pending = new QuoteInbox.Pending("unchanged-key", new("a_chiffrer", "Préparer", 0, "", 1));
         inbox.Current.Items[item.Data.Ref] = item with { Pending = pending };
         PersistState();
         var page = Render<Demandes>();
-        page.Find("#request-MS3-052").Click();
+        page.Find("#request-MS3-000").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("Client rappelé hors ligne");
-        await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter la note")).ClickAsync(new());
+        await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter au journal")).ClickAsync(new());
         Assert.Equal(pending, inbox.Current.Items[item.Data.Ref].Pending);
         Assert.Contains(inbox.Current.Items[item.Data.Ref].Journal, entry => entry.Text == "Client rappelé hors ligne");
     }
@@ -227,12 +232,10 @@ public sealed class DemandesTests : BunitContext, IDisposable
             inbox.Current.LastSync = DateTimeOffset.Now;
             PersistState();
             var page = Render<Demandes>();
-            page.Find(".demandes-row").Click();
-            page.Find("#demande-action").Input("Ma proposition à conserver");
-            page.Find("#demande-action-date").Change(DateTime.Today.ToString("yyyy-MM-dd"));
-            await page.FindAll("button").Single(x => x.TextContent.Contains("Enregistrer le suivi")).ClickAsync(new());
-            Assert.Equal("Ma proposition à conserver", page.Find("#demande-action").GetAttribute("value"));
-            Assert.DoesNotContain("Suivi enregistré.", page.Markup);
+            page.Find("#request-MS3-000").Click();
+            await page.FindAll(".demandes-nextaction button").Single(x => x.TextContent.Contains("Infos demandées")).ClickAsync(new());
+            Assert.NotNull(inbox.Current.Items["MS3-000"].Conflict);
+            Assert.DoesNotContain(Services.GetRequiredService<Notifications>().Entries, n => n.Message.Contains("mise à jour"));
             Assert.Contains("saisies", page.Find(".demandes-feedback[role=alert]").TextContent);
         }
         finally { listener.Stop(); await server.WaitAsync(TimeSpan.FromSeconds(30)); }
@@ -242,40 +245,62 @@ public sealed class DemandesTests : BunitContext, IDisposable
     public async Task ReturningToARequestFindsItsPageAfterNewArrivals()
     {
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
-        var original = inbox.Current.Items["MS3-052"];
+        page.Find("#request-MS3-000").Click();
+        var original = inbox.Current.Items["MS3-000"];
         for (var i = 0; i < 60; i++)
         {
             var data = original.Data with { Ref = $"MS3-NEW{i}", CreatedAt = original.Data.CreatedAt + i + 1 };
             inbox.Current.Items.Add(data.Ref, new(data, []));
         }
         await page.Find("button[aria-label='Retour aux demandes']").ClickAsync(new());
-        Assert.NotEmpty(page.FindAll("#request-MS3-052"));
+        Assert.NotEmpty(page.FindAll("#request-MS3-000"));
     }
 
     [Fact]
     public async Task OneClickLossAsksForTheReasonBeforeSaving()
     {
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
-        await page.FindAll(".demandes-nextaction button").Single(x => x.TextContent.Contains("Perdue")).ClickAsync(new());
+        page.Find("#request-MS3-000").Click();
+        await page.FindAll(".pop-item").Single(x => x.TextContent.Contains("Demande perdue")).ClickAsync(new());
+        await page.FindAll(".demandes-step button").Single(x => x.TextContent.Contains("Marquer perdue")).ClickAsync(new());
         Assert.Equal("true", page.Find("#demande-reason").GetAttribute("aria-invalid"));
-        Assert.Null(inbox.Current.Items["MS3-052"].Pending);
-        Assert.Empty(inbox.Current.Items["MS3-052"].Journal);
+        Assert.Null(inbox.Current.Items["MS3-000"].Pending);
+        Assert.Empty(inbox.Current.Items["MS3-000"].Journal);
     }
 
     [Fact]
     public void ExchangesShowMailsAndNotesInOrder()
     {
-        var item = inbox.Current.Items["MS3-052"];
+        var item = inbox.Current.Items["MS3-000"];
         item.Journal.Add(new(DateTimeOffset.Now.AddHours(-2), "Client rappelé"));
-        inbox.Current.Mail.Add(new("m1", "MS3-052", "client@example.invalid", "Ma pièce", "Voici les cotes", DateTimeOffset.Now.AddHours(-3), "received"));
+        inbox.Current.Mail.Add(new("m1", "MS3-000", "client@example.invalid", "Ma pièce", "Voici les cotes", DateTimeOffset.Now.AddHours(-3), "received"));
         var page = Render<Demandes>();
-        page.Find(".demandes-row").Click();
+        page.Find("#request-MS3-000").Click();
         var feed = page.FindAll(".demandes-feed > li");
         Assert.Equal(2, feed.Count);
         Assert.Contains("Voici les cotes", feed[0].TextContent);
         Assert.Contains("Client rappelé", feed[1].TextContent);
+    }
+
+    [Fact]
+    public void TheNewRequestWaitingLongestComesFirst()
+    {
+        var page = Render<Demandes>();
+        Assert.Contains("Client 000", page.Find(".demandes-group.repondre .demandes-row").TextContent);
+    }
+
+    [Fact]
+    public async Task ANoteAloneIsSavedWithoutAskingForANextAction()
+    {
+        var item = inbox.Current.Items["MS3-000"];
+        inbox.Current.Items[item.Data.Ref] = item with { Data = item.Data with { NextAction = "", Source = "telephone" } };
+        PersistState();
+        var page = Render<Demandes>();
+        page.Find("#request-MS3-000").Click();
+        page.Find("textarea[aria-label='Note au journal']").Input("Rappel du client");
+        await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter au journal")).ClickAsync(new());
+        Assert.Contains(inbox.Current.Items["MS3-000"].Journal, entry => entry.Text == "Rappel du client");
+        Assert.Empty(page.FindAll("[aria-invalid=true]"));
     }
 
     [Fact]

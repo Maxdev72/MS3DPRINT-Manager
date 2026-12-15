@@ -52,7 +52,7 @@
                 <div class="row-actions">
                     <a class="btn primary" href="@($"estimations?projet={Uri.EscapeDataString(sheet.Reference)}")"><Icon Name="calc" Size="15" />Préparer une estimation</a>
                     <button class="btn" @onclick="() => Edit(sheet)"><Icon Name="edit" Size="15" />Modifier la fiche</button>
-                    <button id="sheet-more" class="ibtn" aria-label="Autres actions du projet" title="Ouvrir le dossier, copier, dupliquer" @onclick="@(() => OpenPop(Pop.Menu, "sheet-more", sheet))"><Icon Name="more" /></button>
+                    <button id="sheet-more" class="ibtn" aria-label="Autres actions du projet" title="Ouvrir le dossier, copier, dupliquer, renommer, corbeille" @onclick="@(() => OpenPop(Pop.Menu, "sheet-more", sheet))"><Icon Name="more" /></button>
                 </div>
             </div>
         </header>
@@ -90,10 +90,10 @@
 
             <section class="note-block">
                 <div class="section-head"><h2>Note du projet</h2></div>
-                <textarea aria-label="Note du projet" maxlength="10000" placeholder="Écrire une note sur ce projet…" @bind="note" @bind:event="oninput"></textarea>
+                <textarea aria-label="Note du projet" maxlength="10000" placeholder="Écrire une note sur ce projet…" @bind="note" @bind:event="oninput" @onblur="() => SaveNoteIfChanged(sheet)"></textarea>
                 @if (note.Trim() != (sheet.Profile?.Notes ?? "").Trim())
                 {
-                    <div><button class="btn primary small" @onclick="() => SaveNote(sheet)">Enregistrer la note</button></div>
+                    <div class="note-pending"><button class="btn primary small" @onclick="() => SaveNote(sheet)">Enregistrer la note</button><span class="faint">Enregistrée aussi en quittant le champ</span></div>
                 }
             </section>
 
@@ -112,10 +112,10 @@
                     }
                     @foreach (var task in open.Take(8))
                     {
-                        <div class="li static"><span class="li-title">@task.Title</span>@if (task.DueDate is { } d)
+                        <a class="li" href="@($"taches?projet={profile.Id}&tache={task.Id}")" title="Ouvrir dans Tâches"><span class="li-title">@task.Title</span>@if (task.DueDate is { } d)
                             {
                                 <span class="faint num">@d.ToString("dd/MM")</span>
-                            }</div>
+                            }</a>
                     }
                     @if (open.Length > 8)
                     {
@@ -248,7 +248,7 @@
                             if (Grouped && group != Running(project))
                             {
                                 group = Running(project);
-                                <tr class="group-row"><th colspan="5" scope="colgroup">@(group == true ? "En cours" : "À faire")<span class="num">@rows.Count(p => Running(p) == group)</span></th></tr>
+                                <tr class="group-row"><th colspan="@(ShowDue ? 5 : 4)" scope="colgroup">@(group == true ? "En cours" : "À faire")<span class="num">@rows.Count(p => Running(p) == group)</span></th></tr>
                             }
                             <tr>
                                 <td class="col-flag">
@@ -331,13 +331,10 @@
                         }
                         <hr />
                         <button class="pop-item" role="menuitem" @onclick="() => Run(() => form = new FormState(ProjectForm.FormKind.Duplicate, p))"><Icon Name="plus" Size="14" /><span>Dupliquer le projet</span></button>
-                        @if (Selected is null)
-                        {
-                            <button class="pop-item" role="menuitem" @onclick="() => Run(() => rename = p)"><Icon Name="edit" Size="14" /><span>Renommer</span></button>
-                            <button class="pop-item" role="menuitem" @onclick="() => Run(() => MoveTo(p))"><Icon Name="arrow" Size="14" /><span>Déplacer</span></button>
-                            <hr />
-                            <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => Trash(p))"><Icon Name="trash" Size="14" /><span>Corbeille</span></button>
-                        }
+                        <button class="pop-item" role="menuitem" @onclick="() => Run(() => rename = p)"><Icon Name="edit" Size="14" /><span>Renommer</span></button>
+                        <button class="pop-item" role="menuitem" @onclick="() => Run(() => MoveTo(p))"><Icon Name="arrow" Size="14" /><span>Déplacer vers un autre client</span></button>
+                        <hr />
+                        <button class="pop-item danger" role="menuitem" @onclick="() => Run(() => Trash(p))"><Icon Name="trash" Size="14" /><span>Corbeille</span></button>
                     </div>
                     break;
             }
@@ -361,7 +358,8 @@
     private const int DueColumn = 3;
     /// <summary>The due column only when one project shown has a date; an all « — » column says nothing.</summary>
     private bool ShowDue => Shown.Any(p => p.Profile?.DueDate is not null);
-    private static readonly (string, string)[] StatusFilters = [("Actifs", ""), ("Terminés", "TERMINE"), ("Archivés", "ARCHIVES"), ("À compléter", "TODO")];
+    // « Terminé » moves the folder to the archives: one tab holds both (a separate « Terminés » was almost always empty).
+    private static readonly (string, string)[] StatusFilters = [("Actifs", ""), ("Terminés", "DONE"), ("À compléter", "TODO")];
     /// <summary>The active list reads in two groups, what is running first; no status column.</summary>
     private bool Grouped => status is "" && !calendar;
     private static bool Running(ProjectSummary project) => project.StatusLabel == "EN_COURS";
@@ -376,9 +374,22 @@
     /// <summary>A sub-folder of the open project; ignored when it is not inside it.</summary>
     [SupplyParameterFromQuery(Name = "dossier")] public string? FolderQuery { get; set; }
 
-    private string? Folder => Selected is { } project && FolderQuery is { Length: > 0 } folder && WorkspaceEntityPaths.IsInside(project.ProjectPath, folder)
-        && !string.Equals(Path.TrimEndingDirectorySeparator(folder), Path.TrimEndingDirectorySeparator(project.ProjectPath), StringComparison.OrdinalIgnoreCase)
-        && Directory.Exists(folder) ? folder : null;
+    private (string?, string?) folderKey;
+    private string? folder;
+
+    // Checked once per sheet and sub-folder, not at each render (the disk is asked).
+    private string? Folder
+    {
+        get
+        {
+            var key = (Selected?.ProjectPath, FolderQuery);
+            if (key == folderKey) return folder;
+            folderKey = key;
+            return folder = Selected is { } project && FolderQuery is { Length: > 0 } f && WorkspaceEntityPaths.IsInside(project.ProjectPath, f)
+                && !string.Equals(Path.TrimEndingDirectorySeparator(f), Path.TrimEndingDirectorySeparator(project.ProjectPath), StringComparison.OrdinalIgnoreCase)
+                && Directory.Exists(f) ? f : null;
+        }
+    }
 
     private static string FolderUrl(ProjectSummary project, string folder) => SheetUrl(project) + "&dossier=" + Uri.EscapeDataString(folder);
 
@@ -395,6 +406,8 @@
     }
 
     private string root = "", status = "", search = "", note = "", priorityFilter = "";
+    // The note as last read for the sheet it belongs to: a reload after another change keeps what is being typed.
+    private string? noteFor, noteSaved;
     private string? loadError, loadedSheet;
     private bool calendar, agenda, estimatesUnreadable;
     private int page;
@@ -412,8 +425,9 @@
     private bool SortAscending => Preferences.ProjectSort.Ascending;
     private ProjectActions Actions => new(root);
 
-    private ProjectSummary? Selected => SheetPath is { Length: > 0 } path
-        ? all?.FirstOrDefault(p => string.Equals(p.ProjectPath, path, StringComparison.OrdinalIgnoreCase)) : null;
+    /// <summary>?fiche= holds the project's id (it survives a rename, a move, the archives), or its folder for a project without sheet.</summary>
+    private ProjectSummary? Selected => SheetPath is { Length: > 0 } key
+        ? all?.FirstOrDefault(p => Guid.TryParse(key, out var id) ? p.Profile?.Id == id : string.Equals(p.ProjectPath, key, StringComparison.OrdinalIgnoreCase)) : null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -451,7 +465,10 @@
     {
         projectTasks = []; linkedEstimates = []; estimatesUnreadable = false;
         if (Selected is not { } project) return;
-        note = project.Profile?.Notes ?? "";
+        var saved = project.Profile?.Notes ?? "";
+        if (noteFor != project.ProjectPath || note.Trim() == (noteSaved ?? "").Trim()) note = saved;
+        noteFor = project.ProjectPath;
+        noteSaved = saved;
         if (project.Profile is { } profile)
         {
             try { projectTasks = await Task.Run(() => new TaskStore(new WorkspaceMetadataPaths(root)).LoadActive().Where(t => t.ProjectId == profile.Id).ToArray()); }
@@ -466,9 +483,22 @@
 
     // ───────────── List ─────────────
 
+    private object? shownKey;
+    private IReadOnlyList<ProjectSummary> shown = [];
+
+    // Filtered and sorted once for what is asked, not at each row that reads it.
     private IReadOnlyList<ProjectSummary> Shown
     {
         get
+        {
+            var key = (all, status, priorityFilter, search, Preferences.ProjectSort, Grouped);
+            if (!key.Equals(shownKey)) { shownKey = key; shown = Filter(); }
+            return shown;
+        }
+    }
+
+    private IReadOnlyList<ProjectSummary> Filter()
+    {
         {
             var text = search.Trim();
             var projects = (all ?? []).Where(p => p.Matches(status))
@@ -514,7 +544,7 @@
     private void ClearFilters() { status = ""; priorityFilter = ""; search = ""; page = 0; }
 
     private static string Key(ProjectSummary project) => Math.Abs(project.ProjectPath.GetHashCode()).ToString();
-    private static string SheetUrl(ProjectSummary project) => "projets?fiche=" + Uri.EscapeDataString(project.ProjectPath);
+    private static string SheetUrl(ProjectSummary project) => ProjectVisuals.SheetUrl(project);
 
     private static RenderFragment StatusBadge(ProjectSummary project) => __builder =>
     {
@@ -571,8 +601,8 @@
             }
             <div class="row-actions">
                 <div class="segmented">
-                    <button class="@(!agenda ? "on" : "")" aria-label="Vue mensuelle des échéances" @onclick="() => agenda = false">Mois</button>
-                    <button class="@(agenda ? "on" : "")" aria-label="Vue à venir des échéances" @onclick="() => agenda = true">À venir</button>
+                    <button class="@(!agenda ? "on" : "")" aria-pressed="@((!agenda).ToString().ToLowerInvariant())" aria-label="Vue mensuelle des échéances" @onclick="() => agenda = false">Mois</button>
+                    <button class="@(agenda ? "on" : "")" aria-pressed="@agenda.ToString().ToLowerInvariant()" aria-label="Vue à venir des échéances" @onclick="() => agenda = true">À venir</button>
                 </div>
                 <button class="btn small" @onclick="Today">Aujourd’hui</button>
                 @if (!agenda)
@@ -735,7 +765,20 @@
         await LoadAsync();
     }
 
-    private Task SetStatus(ProjectSummary project, ProjectStatus value) => Write(Actions.SetStatusAsync(project, value));
+    private async Task SetStatus(ProjectSummary project, ProjectStatus value)
+    {
+        await Write(Actions.SetStatusAsync(project, value));
+        Follow(project);
+    }
+
+    // Terminé moves the folder to the archives (and back when reopened): a sheet opened by its folder follows it.
+    private void Follow(ProjectSummary project)
+    {
+        if (SheetPath is not null && Selected is null && all?.FirstOrDefault(p => p.Profile is { } pr && pr.Id == project.Profile?.Id) is { } moved)
+            Nav.NavigateTo(SheetUrl(moved), replace: true);
+    }
+
+    private Task SaveNoteIfChanged(ProjectSummary project) => note.Trim() == (project.Profile?.Notes ?? "").Trim() ? Task.CompletedTask : SaveNote(project);
 
     private Task SetPriority(ProjectSummary project, ProjectPriority value) => project.Priority == value
         ? Task.CompletedTask
@@ -775,8 +818,7 @@
                 break;
             case ProjectForm.FormKind.Edit:
                 await Write(Actions.EditAsync(project!, v.Status, v.Due, v.Description, v.Notes, ProjectForm.ChangedName(v, project!), v.Priority));
-                // Terminé moves the folder to the archives: the sheet follows it.
-                if (SheetPath is not null && Selected is null && all?.FirstOrDefault(p => p.Profile?.Id == project!.Profile?.Id) is { } moved) Nav.NavigateTo(SheetUrl(moved));
+                Follow(project!);
                 break;
             case ProjectForm.FormKind.Complete:
                 await Write(Actions.CompleteSheetAsync(project!, v.Name));
@@ -814,7 +856,5 @@
         await Write(Actions.TrashAsync(project));
         if (SheetPath is not null) Nav.NavigateTo("projets");
     }
-
-    /// <summary>The sync with the online workshop brought or sent sheets: the list reloads.</summary>
 
 }

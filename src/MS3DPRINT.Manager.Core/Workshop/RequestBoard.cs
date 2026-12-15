@@ -31,9 +31,18 @@ public static class Requests
     };
     public static readonly IReadOnlyDictionary<string, string> Stages = new Dictionary<string, string>
     {
-        ["nouveau"] = "Nouvelle", ["infos_demandees"] = "Infos demandées", ["a_chiffrer"] = "À chiffrer",
-        ["devis_envoye"] = "Devis envoyé", ["gagne"] = "Gagnée", ["perdu"] = "Perdue", ["spam"] = "Spam"
+        ["nouveau"] = "Nouvelle", ["infos_demandees"] = "En attente du client", ["a_chiffrer"] = "À chiffrer",
+        ["devis_envoye"] = "En attente du client", ["gagne"] = "Gagnée", ["perdu"] = "Perdue", ["spam"] = "Spam"
     };
+    /// <summary>
+    /// The site and the files keep both stages; the workshop sees one, « En attente du client », and tells them apart by the next
+    /// action (informations or quote). The gesture that leads to each keeps its own name.
+    /// </summary>
+    public static string MoveLabel(string status) => status switch
+    {
+        "infos_demandees" => "Infos demandées", "devis_envoye" => "Devis envoyé", _ => StageLabel(status)
+    };
+    public static bool IsWaiting(string status) => status is "infos_demandees" or "devis_envoye";
     public static readonly IReadOnlyDictionary<string, string> Losses = new Dictionary<string, string>
     {
         ["prix"] = "Trop cher", ["delai"] = "Délai trop long", ["concurrent"] = "Parti ailleurs", ["sans_reponse"] = "Plus de réponse",
@@ -247,7 +256,7 @@ public sealed class RequestBoard
             if (change.Note.Length > 0) journal.Add(new(change.At, change.Note));
             if (change.Status is { } status && change.ExpectedVersion == data.StageVersion)
             {
-                journal.Add(new(change.At, $"Étape : {Requests.StageLabel(status)}"));
+                journal.Add(new(change.At, $"Étape : {Requests.MoveLabel(status)}"));
                 data = data with { Status = status, NextAction = change.NextAction, NextActionAt = change.NextActionAt,
                     LostReason = change.LostReason, StageVersion = data.StageVersion + 1 };
             }

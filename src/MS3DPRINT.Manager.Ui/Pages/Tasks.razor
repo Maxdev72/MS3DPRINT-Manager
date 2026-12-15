@@ -8,11 +8,12 @@
 @inject IJSRuntime JS
 @inject Dialogs Dialogs
 @inject Notifications Notifications
+@implements IDisposable
 
 @*
-    « Tâches », a single sheet like the paper one (MainWindow.Tasks.cs): a line to add a task (today by default), then the
-    tasks by project; each line edits in place: tick, title, notes, flag, date, menu. N adds, Ctrl+F searches, Échap
-    leaves a project.
+    « Tâches », a single sheet like the paper one (MainWindow.Tasks.cs): a line to add a task (no date by default), then the
+    tasks by project, each ending with a line to add one more to it; each line edits in place: tick, title, notes, flag,
+    date, menu (right click too). N adds, Ctrl+F searches, Échap leaves a project.
 *@
 <div class="page tasks">
     <header class="page-head tasks-head">
@@ -86,6 +87,16 @@
                     {
                         @Row(task, Searching ? null : block.Tasks)
                     }
+                    @if (!Searching)
+                    {
+                        <div class="task-row task-new">
+                            <span class="grip-slot"></span>
+                            <Icon Name="plus" Size="16" />
+                            <input class="task-new-input" placeholder="Ajouter une tâche" maxlength="500" value="@(drafts.GetValueOrDefault(key) ?? "")"
+                                   aria-label="@("Ajouter une tâche à " + (Project(block.ProjectId)?.Title() ?? "Sans projet"))"
+                                   @oninput="@(e => drafts[key] = e.Value as string ?? string.Empty)" @onkeydown="e => InlineKey(e, key, block.ProjectId)" />
+                        </div>
+                    }
                 }
             }
             @if (done.Count > 0)
@@ -130,6 +141,7 @@
                 <div class="pop-list" role="menu">
                     <button class="pop-item" role="menuitem" @onclick="() => { openNotes.Add(t.Id); return ClosePop(); }"><Icon Name="edit" Size="14" />@(string.IsNullOrWhiteSpace(t.Notes) ? "Ajouter une note" : "Notes")</button>
                     <button class="pop-item" role="menuitem" @onclick="@(() => OpenPop(Pop.TaskProject, "more-" + t.Id, t.Id))"><Icon Name="folder" Size="14" />@(t.ProjectId is null ? "Rattacher à un projet…" : "Changer de projet…")</button>
+                    <button class="pop-item" role="menuitem" @onclick="() => DuplicateAsync(t)"><Icon Name="copy" Size="14" />Dupliquer</button>
                     <hr />
                     <button class="pop-item danger" role="menuitem" @onclick="() => RemoveAsync(t)"><Icon Name="trash" Size="14" />Supprimer…</button>
                 </div>
@@ -149,12 +161,15 @@
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private TaskSheet? sheet;
     private string? loadError, addError;
-    private Guid? filter, newProject, editing, highlight, dragging;
+    private Guid? filter, newProject, editing, highlight, flash;
     private DateOnly? newDate;
     private DateOnly today = DateOnly.FromDateTime(DateTime.Today);
     private string newTitle = "", search = "", editText = "";
     private readonly HashSet<Guid> openNotes = [];
     private readonly HashSet<string> collapsed = ["Terminées"];
+    // Text typed in the « Ajouter une tâche » line under each project, by block.
+    private readonly Dictionary<string, string> drafts = [];
+    private DotNetObjectReference<Tasks>? self;
     private IReadOnlyList<TaskProjectBlock> blocks = [];
     private IReadOnlyList<WorkTask> done = [];
     private ElementReference pop;
@@ -180,7 +195,6 @@
             var loading = new TaskSheet(new WorkspaceLocation().Resolve());
             await loading.LoadAsync();
             sheet = loading;
-            newDate = today;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
@@ -206,6 +220,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender) await JS.InvokeVoidAsync("ms3d.taskReorder", self = DotNetObjectReference.Create(this));
         if (highlight is { } id && sheet is not null)
         {
             highlight = null;
@@ -283,7 +298,24 @@
         if (addError is not null) return;
         highlight = sheet.LastAdded;
         newTitle = "";
-        newDate = today;
+        newDate = null;
+    }
+
+    // The line under a project: Enter adds there without a date and stays ready for the next one; Échap empties it.
+    private async Task InlineKey(KeyboardEventArgs e, string key, Guid? project)
+    {
+        if (e.Key == "Escape") { drafts.Remove(key); return; }
+        if (e.Key != "Enter" || sheet is null || string.IsNullOrWhiteSpace(drafts.GetValueOrDefault(key))) return;
+        if (await sheet.AddAsync(drafts[key], null, project) is { } error) { Notifications.Notify(error, error: true); return; }
+        drafts.Remove(key);
+        flash = sheet.LastAdded;
+    }
+
+    private async Task DuplicateAsync(WorkTask task)
+    {
+        await ClosePop();
+        await Save(sheet!.DuplicateAsync(task.Id));
+        flash = sheet.LastAdded;
     }
 
     // ───────────── Writing ─────────────
@@ -357,15 +389,18 @@
         if (!openNotes.Remove(id)) openNotes.Add(id);
     }
 
-    // ───────────── Reordering: drag the grip, or ↑ ↓ with the grip focused ─────────────
+    // ───────────── Reordering: drag the grip (ui.js, pointer), or ↑ ↓ with the grip focused ─────────────
 
-    private async Task Drop(IReadOnlyList<WorkTask> siblings, WorkTask onto)
+    /// <param name="target">The place among the tasks of its project as shown.</param>
+    [JSInvokable]
+    public async Task DropTask(Guid id, int target)
     {
-        if (dragging is not { } id || id == onto.Id) { dragging = null; return; }
-        dragging = null;
-        var target = siblings.ToList().FindIndex(t => t.Id == onto.Id);
-        if (target >= 0) await Save(sheet!.MoveAsync(siblings, id, target));
+        if (blocks.FirstOrDefault(b => b.Tasks.Any(t => t.Id == id)) is not { } block) return;
+        await Save(sheet!.MoveAsync(block.Tasks, id, target));
+        StateHasChanged();
     }
+
+    public void Dispose() => self?.Dispose();
 
     private async Task GripKey(IReadOnlyList<WorkTask> siblings, WorkTask task, KeyboardEventArgs e)
     {
@@ -383,13 +418,11 @@
         var late = !task.IsCompleted && task.DueDate < today;
         var flagged = task.Priority != ProjectPriority.None;
         var notesOpen = openNotes.Contains(task.Id);
-        <div id="@("task-" + task.Id)" role="listitem" class="task-row @(task.Id == highlight ? "highlight" : "") @(task.Id == dragging ? "dragging" : "")"
-             @ondragover:preventDefault="siblings is not null" @ondrop="() => siblings is null ? Task.CompletedTask : Drop(siblings, task)">
+        <div id="@("task-" + task.Id)" role="listitem" class="task-row @(task.Id == highlight || task.Id == flash ? "highlight" : "")" data-group="@(siblings is null ? null : task.ProjectId?.ToString() ?? "none")">
             @if (siblings is not null)
             {
-                <button id="@("grip-" + task.Id)" class="grip" draggable="true" aria-label="@("Déplacer : " + task.Title)" title="Glisser pour déplacer · ↑ ↓ au clavier"
-                        @ondragstart="() => dragging = task.Id" @ondragend="() => dragging = null" @onkeydown="e => GripKey(siblings, task, e)"
-><Icon Name="grip" Size="16" /></button>
+                <button id="@("grip-" + task.Id)" class="grip" data-task="@task.Id" aria-label="@("Déplacer : " + task.Title)" title="Glisser pour déplacer · ↑ ↓ au clavier"
+                        @onkeydown="e => GripKey(siblings, task, e)"><Icon Name="grip" Size="16" /></button>
             }
             else
             {
@@ -428,7 +461,4 @@
             </div>
         }
     };
-
-    /// <summary>The sync with the online workshop brought or sent sheets: the list reloads.</summary>
-
 }

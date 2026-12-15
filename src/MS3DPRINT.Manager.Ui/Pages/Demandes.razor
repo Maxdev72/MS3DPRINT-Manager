@@ -3,7 +3,10 @@
 @using MS3DPRINT.Manager.Services
 @using MS3DPRINT.Manager.Core.Clients
 @using MS3DPRINT.Manager.Core.Storage
+@using MS3DPRINT.Manager.Desktop
 @using MS3DPRINT.Manager.Desktop.Dashboard
+@using MS3DPRINT.Manager.Core.Projects
+@using MS3DPRINT.Manager.Ui.Components.Projects
 @inject IServiceProvider Services
 @inject IDesktop Desktop
 @inject IJSRuntime JS
@@ -12,7 +15,8 @@
 @inject NavigationManager Nav
 @implements IDisposable
 
-@* Quote requests from the site: the list groups them by what is to do, the sheet reads like a conversation (request, e-mails, notes) with the follow-up beside it.
+@* Quote requests: the list is what to do today (Répondre, Chiffrer, Relancer), the sheet a conversation (request, e-mails, notes) under
+   one gesture for the stage. Infos demandées and Devis envoyé stay two stages for the site and the phone, shown as « En attente du client ».
    The site and the mailbox are set in Paramètres › Connexions (Components/Settings/QuoteSiteCard.razor); the sync runs on its own (QuoteInbox.RunAsync). *@
 <NavigationLock OnBeforeInternalNavigation="BeforeNavigate" ConfirmExternalNavigation="@HasChanges" />
 <div class="page demandes" aria-busy="@busy.ToString().ToLowerInvariant()">
@@ -36,8 +40,8 @@
     }
 </div>
 
-<Drawer Open="creating" OnClose="() => creating = false" Title="Nouvelle demande" EnterConfirms="true"
-        Description="Un appel, un e-mail, un message ou une rencontre : la demande suit ensuite le même parcours que celles du site.">
+<Drawer Open="creating" OnClose="() => creating = false" Title="@(editingRef is null ? "Nouvelle demande" : "Modifier la demande " + editingRef)" EnterConfirms="true"
+        Description="@(editingRef is null ? "Un appel, un e-mail, un message ou une rencontre : la demande suit ensuite le même parcours que celles du site." : "Corrigez le nom, les coordonnées ou le texte noté. L’étape et le journal ne changent pas.")">
     <ChildContent>
         <fieldset class="demandes-fields" disabled="@busy">
             <div class="field"><span>Reçue par</span>
@@ -53,7 +57,7 @@
                 <label class="field">E-mail <input type="email" @bind="draftEmail" @bind:event="oninput" maxlength="200" /></label>
                 <label class="field">Téléphone <input type="tel" @bind="draftPhone" @bind:event="oninput" maxlength="40" /></label>
             </div>
-            @if (inbox?.OpenRequest(draftEmail) is { } running)
+            @if (editingRef is null && inbox?.OpenRequest(draftEmail) is { } running)
             {
                 @* The guard against a second request: this address already has one in progress. *@
                 <div class="demandes-notice" role="status"><Icon Name="alert" Size="15" />
@@ -69,7 +73,7 @@
     </ChildContent>
     <Footer>
         <button type="button" class="btn" @onclick="() => creating = false">Annuler</button>
-        <button type="button" class="btn primary" data-primary disabled="@(busy || string.IsNullOrWhiteSpace(draftName))" @onclick="CreateRequest">Créer la demande</button>
+        <button type="button" class="btn primary" data-primary disabled="@(busy || string.IsNullOrWhiteSpace(draftName))" @onclick="CreateRequest">@(editingRef is null ? "Créer la demande" : "Enregistrer")</button>
     </Footer>
 </Drawer>
 
@@ -78,18 +82,37 @@
 
     private const int GroupSize = 50;
     private readonly HashSet<string> expanded = [];
-    private bool closedOpen;
+    private bool waitingOpen, closedOpen, reportOpen;
     private string search = "";
     private DateTime reportFrom = new(DateTime.Today.Year, DateTime.Today.Month, 1);
 
+    /// <summary>What to do today, by gesture (answer, price, remind); then what waits on the client and what is closed.</summary>
+    private sealed record Board(List<QuoteInbox.LocalQuote> Answer, List<QuoteInbox.LocalQuote> Price, List<QuoteInbox.LocalQuote> Remind,
+        List<QuoteInbox.LocalQuote> Waiting, List<QuoteInbox.LocalQuote> Closed)
+    {
+        public int ToDo => Answer.Count + Price.Count + Remind.Count;
+    }
+
+    private Board Sort()
+    {
+        var all = inbox!.Current.Items.Values.ToList();
+        bool due(QuoteInbox.LocalQuote x) => EffectiveDue(x) > 0 && LocalDate(EffectiveDue(x)) <= DateTime.Today;
+        var remind = all.Where(x => (IsWaiting(EffectiveStatus(x)) || Postponed(x)) && due(x)).OrderBy(EffectiveDue).ToList();
+        return new(
+            all.Where(x => EffectiveStatus(x) == "nouveau").OrderBy(x => x.Data.CreatedAt).ToList(),
+            all.Where(x => EffectiveStatus(x) == "a_chiffrer").OrderBy(x => EffectiveDue(x) == 0 ? x.Data.CreatedAt : EffectiveDue(x)).ToList(),
+            remind,
+            all.Where(x => IsWaiting(EffectiveStatus(x)) && !due(x)).OrderBy(x => EffectiveDue(x) == 0 ? long.MaxValue : EffectiveDue(x)).ToList(),
+            all.Where(x => !IsOpen(EffectiveStatus(x)) && !remind.Contains(x)).OrderBy(x => EffectiveStatus(x) == "spam").ThenByDescending(x => x.Data.CreatedAt).ToList());
+    }
+
     private RenderFragment List() => __builder =>
     {
-        var todo = Due.ToList();
-        var openCount = Items.Count(x => IsOpen(EffectiveStatus(x)));
+        var board = Sort();
         <header class="proj-head">
             <div class="proj-title">
                 <h1 id="requests-title" tabindex="-1">Demandes</h1>
-                <span class="muted">@(openCount == 0 ? "Aucune demande en cours" : $"{openCount} en cours · {todo.Count} à traiter")</span>
+                <span class="muted">@(board.ToDo == 0 ? "Rien à traiter aujourd’hui" : Plural(board.ToDo, "demande à traiter", "demandes à traiter"))@(board.Waiting.Count > 0 ? $" · {board.Waiting.Count} en attente du client" : "")</span>
             </div>
             <div class="proj-tools">
                 <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, référence, e-mail…" data-key="ctrl+f" aria-label="Rechercher une demande" @bind="search" @bind:event="oninput" /></label>
@@ -120,39 +143,53 @@
                 else { @Rows("search", found) }
             </section>
         }
-        else if (!Items.Any())
+        else if (inbox.Current.Items.Count == 0)
         {
             <div class="state"><strong>Aucune demande pour l’instant</strong><p class="muted">@(configured ? "Les demandes déposées sur le site apparaîtront ici dès leur arrivée." : "Celles du site apparaîtront ici une fois le site relié.") Un appel ou un message ? Notez-le avec « Nouvelle demande ».</p></div>
         }
         else
         {
-            @Report()
-            <section class="demandes-group todo" aria-labelledby="todo-title">
-                <div class="section-head"><h2 id="todo-title">À traiter</h2><span class="faint num">@todo.Count</span></div>
-                @if (todo.Count == 0) { <p class="empty list-empty">Rien à traiter aujourd’hui.</p> }
-                @Rows("todo", todo)
-            </section>
-            @foreach (var stage in OpenStages)
-            {
-                var waiting = Items.Where(x => EffectiveStatus(x) == stage && !todo.Contains(x)).ToList();
-                if (waiting.Count == 0) continue;
-                <section class="demandes-group" aria-label="@Stages[stage]">
-                    <div class="section-head"><h2>@Stages[stage]</h2><span class="faint num">@waiting.Count</span></div>
-                    @Rows(stage, waiting)
-                </section>
-            }
-            var closed = Items.Where(x => !IsOpen(EffectiveStatus(x)) && !todo.Contains(x)).OrderBy(x => EffectiveStatus(x) == "spam").ToList();
-            @if (closed.Count > 0)
-            {
+            @Block("repondre", "Répondre", board.Answer, "Aucune nouvelle demande.")
+            @Block("chiffrer", "Chiffrer", board.Price, "Rien à chiffrer.")
+            @Block("relancer", "Relancer", board.Remind, "Personne à relancer aujourd’hui.")
+            <div class="demandes-folds">
+                @if (board.Waiting.Count > 0)
+                {
+                    <section class="demandes-group">
+                        <button type="button" class="demandes-fold" aria-expanded="@waitingOpen.ToString().ToLowerInvariant()" @onclick="() => waitingOpen = !waitingOpen">
+                            <Icon Name="@(waitingOpen ? "chevron" : "chevron-right")" Size="14" />En attente du client<span class="faint num">@board.Waiting.Count</span>
+                            <span class="faint">@string.Join(" · ", new[] { (board.Waiting.Count(x => EffectiveStatus(x) == "devis_envoye"), "devis envoyé", "devis envoyés"), (board.Waiting.Count(x => EffectiveStatus(x) == "infos_demandees"), "demande d’infos", "demandes d’infos") }.Where(x => x.Item1 > 0).Select(x => Plural(x.Item1, x.Item2, x.Item3)))</span>
+                        </button>
+                        @if (waitingOpen) { @Rows("attente", board.Waiting) }
+                    </section>
+                }
+                @if (board.Closed.Count > 0)
+                {
+                    <section class="demandes-group">
+                        <button type="button" class="demandes-fold" aria-expanded="@closedOpen.ToString().ToLowerInvariant()" @onclick="() => closedOpen = !closedOpen">
+                            <Icon Name="@(closedOpen ? "chevron" : "chevron-right")" Size="14" />Clôturées<span class="faint num">@board.Closed.Count</span>
+                            <span class="faint">@Plural(board.Closed.Count(x => EffectiveStatus(x) == "gagne"), "gagnée", "gagnées") · @Plural(board.Closed.Count(x => EffectiveStatus(x) == "perdu"), "perdue", "perdues")</span>
+                        </button>
+                        @if (closedOpen) { @Rows("closed", board.Closed) }
+                    </section>
+                }
                 <section class="demandes-group">
-                    <button type="button" class="demandes-fold" aria-expanded="@closedOpen.ToString().ToLowerInvariant()" @onclick="() => closedOpen = !closedOpen">
-                        <Icon Name="@(closedOpen ? "chevron" : "chevron-right")" Size="14" />Clôturées<span class="faint num">@closed.Count</span>
-                        <span class="faint">@Plural(closed.Count(x => EffectiveStatus(x) == "gagne"), "gagnée", "gagnées") · @Plural(closed.Count(x => EffectiveStatus(x) == "perdu"), "perdue", "perdues")</span>
+                    <button type="button" class="demandes-fold" aria-expanded="@reportOpen.ToString().ToLowerInvariant()" @onclick="() => reportOpen = !reportOpen">
+                        <Icon Name="@(reportOpen ? "chevron" : "chevron-right")" Size="14" />Bilan du mois
                     </button>
-                    @if (closedOpen) { @Rows("closed", closed) }
+                    @if (reportOpen) { @Report() }
                 </section>
-            }
+            </div>
         }
+    };
+
+    /// <summary>One gesture of the day; empty, it says so in one quiet line rather than disappearing (the page never reshuffles).</summary>
+    private RenderFragment Block(string key, string title, List<QuoteInbox.LocalQuote> entries, string empty) => __builder =>
+    {
+        <section class="demandes-group demandes-block @key @(entries.Count == 0 ? "empty" : "")" aria-labelledby="@("block-" + key)">
+            <div class="section-head"><h2 id="@("block-" + key)">@title</h2><span class="faint num">@entries.Count</span>@if (entries.Count == 0) { <span class="faint demandes-empty-note">@empty</span> }</div>
+            @if (entries.Count > 0) { @Rows(key, entries) }
+        </section>
     };
 
     private RenderFragment Rows(string group, IReadOnlyList<QuoteInbox.LocalQuote> entries) => __builder =>
@@ -160,24 +197,28 @@
         var shown = expanded.Contains(group) ? entries : entries.Take(GroupSize).ToList();
         @foreach (var entry in shown)
         {
+            var data = entry.Data;
             var stage = EffectiveStatus(entry);
             var due = EffectiveDue(entry);
-            var late = due > 0 && LocalDate(due) < DateTime.Today && IsOpen(stage);
-            <button type="button" @key="entry.Data.Ref" id="@("request-" + entry.Data.Ref)" class="li demandes-row" disabled="@busy" @onclick="() => Select(entry)">
-                <span class="demandes-avatar" aria-hidden="true">@Initials(entry.Data.FullName)</span>
+            var late = due > 0 && LocalDate(due) < DateTime.Today && (IsOpen(stage) || Postponed(entry));
+            <button type="button" @key="data.Ref" id="@("request-" + data.Ref)" class="li demandes-row" disabled="@busy" @onclick="() => Select(entry)">
                 <span class="li-text">
-                    <span class="li-title">@entry.Data.FullName</span>
-                    <span class="li-sub"><span class="num">@entry.Data.Ref</span> · @QuoteInbox.SourceLabel(entry.Data) · @(string.IsNullOrWhiteSpace(entry.Data.ProjectType) ? "Demande" : entry.Data.ProjectType) · reçue @When(entry.Data.CreatedAt)</span>
+                    <span class="li-title">@data.FullName</span>
+                    <span class="li-sub"><span class="num">@data.Ref</span> · @QuoteInbox.SourceLabel(data) · @(string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType)@(data.Files.Length > 0 ? " · " + Plural(data.Files.Length, "fichier", "fichiers") : "")</span>
                 </span>
                 <span class="demandes-next">
                     @if (entry.Conflict is not null) { <span class="badge warn">À vérifier</span> }
                     else if (entry.Pending is not null) { <span class="badge">En attente d’envoi</span> }
-                    @if (group is "todo" or "search" or "closed") { <span class="badge @StageClass(stage)">@Stages.GetValueOrDefault(stage, stage)</span> }
-                    @if (IsOpen(stage) && (entry.Pending?.Update.NextAction ?? entry.Data.NextAction) is { Length: > 0 } next)
+                    @if (group is "search" or "closed") { <span class="badge @StageClass(stage)">@Stages.GetValueOrDefault(stage, stage)</span> }
+                    @if (stage == "nouveau")
+                    {
+                        <span class="@(Age(entry) >= 2 ? "warn" : "faint")">@Received(entry)</span>
+                    }
+                    else if ((IsOpen(stage) || Postponed(entry)) && (entry.Pending?.Update.NextAction ?? data.NextAction) is { Length: > 0 } next)
                     {
                         <span class="demandes-next-text"><span>@next</span>@if (due > 0) { <span class="num @(late ? "warn" : "faint")">@(late ? "en retard · " : "")@Day(due)</span> }</span>
                     }
-                    else if (stage == "nouveau") { <span class="faint">À prendre en charge</span> }
+                    else if (stage == "perdu") { <span class="faint">@Losses.GetValueOrDefault(entry.Pending?.Update.LostReason ?? data.LostReason, "Perdue")</span> }
                 </span>
                 <span class="go"><Icon Name="chevron-right" Size="16" /></span>
             </button>
@@ -220,25 +261,27 @@
                 <div>
                     <h1 id="demande-heading" tabindex="-1">@data.FullName</h1>
                     <div class="sheet-meta">
-                        <span class="muted"><span class="num">@data.Ref</span> · @(string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType) · reçue @When(data.CreatedAt)</span>
+                        <span class="muted"><span class="num">@data.Ref</span> · @(string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType) · @Received(item)</span>
                         <span class="badge">@QuoteInbox.SourceLabel(data)</span>
                         <span class="badge @StageClass(stage)">@Stages.GetValueOrDefault(stage, stage)</span>
                         @if (item.Pending is not null) { <span class="badge">En attente d’envoi</span> }
                     </div>
                 </div>
                 <div class="row-actions">
-                    @if (canWrite) { <button type="button" class="btn primary" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Écrire</button> }
-                    else if (data.Email.Length > 0) { <button type="button" class="btn" disabled="@busy" @onclick="() => OpenMail(data)"><Icon Name="mail" Size="15" />Ouvrir la messagerie</button> }
-                    <button type="button" class="btn" disabled="@(busy || data.Email.Length == 0)" @onclick='() => Copy(data.Email, "Adresse e-mail copiée.")'><Icon Name="copy" Size="15" />Copier l’e-mail</button>
+                    <button id="demande-more" type="button" class="ibtn" aria-label="Autres actions de la demande" aria-haspopup="menu" disabled="@busy" @onclick="OpenMore"><Icon Name="more" /></button>
                 </div>
             </div>
         </header>
         @if (data.Suspect.Length > 0) { <p class="demandes-notice" role="status"><Icon Name="alert" Size="15" /><span>Demande à vérifier · @data.Suspect</span></p> }
         @if (data.StageVersion != version)
         {
-            <div class="demandes-notice" role="alert"><Icon Name="alert" Size="15" /><span>Cette demande a changé depuis son ouverture. Conservez vos notes avant de recharger la fiche.</span><button type="button" class="btn small" disabled="@busy" @onclick="() => Reload(item)">Recharger la fiche</button></div>
+            <div class="demandes-notice" role="alert"><Icon Name="alert" Size="15" /><span>Cette demande a changé depuis son ouverture. Recharger la fiche garde la note en cours.</span><button type="button" class="btn small" disabled="@busy" @onclick="() => Reload(item)">Recharger la fiche</button></div>
         }
-        @NextAction(item, stage)
+        @if (item.Conflict is { } conflict) { <p class="demandes-notice danger" role="alert"><Icon Name="alert" Size="15" /><span>@conflict</span></p> }
+        @if (conflictNotice is not null) { <p class="demandes-feedback danger" role="alert">@conflictNotice</p> }
+        @if (item.Pending is not null) { <p class="demandes-feedback warn" role="status">Changement enregistré sur ce PC, transmis au site à la prochaine connexion.</p> }
+        @Banner(item, stage, canWrite)
+        @if (step is not null) { @Step(item) }
         <div class="demandes-columns">
             <div class="col-main">
                 <section class="demandes-request" aria-label="La demande">
@@ -276,6 +319,10 @@
                             }
                         }
                     </ol>
+                    <div class="demandes-note">
+                        <textarea aria-label="Note au journal" placeholder="Ajouter une note : appel, précision du client…" rows="2" disabled="@busy" @bind="note" @bind:event="oninput"></textarea>
+                        <div class="row-actions"><button type="button" class="btn" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick="SaveNote">Ajouter au journal</button></div>
+                    </div>
                     @if (mailAddress.Length == 0 && data.Email.Length > 0)
                     {
                         <p class="faint">Pour écrire d’ici et voir les réponses, reliez votre boîte dans <a class="lnk-btn" href="parametres?section=connexions">Paramètres › Connexions › Boîtes mail</a>.</p>
@@ -286,36 +333,56 @@
                 <section>
                     <div class="section-head"><h2>Coordonnées</h2></div>
                     <dl class="facts demandes-contact">
-                        <div><dt>E-mail</dt><dd>@(data.Email.Length > 0 ? data.Email : "Non renseigné")</dd></div>
-                        <div><dt>Téléphone</dt><dd class="@(string.IsNullOrWhiteSpace(data.Phone) ? "faint" : "num")">@(string.IsNullOrWhiteSpace(data.Phone) ? "Non renseigné" : data.Phone)</dd></div>
+                        <div><dt>E-mail</dt><dd class="@(data.Email.Length > 0 ? "" : "faint")">@(data.Email.Length > 0 ? data.Email : "Non renseigné")</dd></div>
+                        <div><dt>Téléphone</dt><dd class="@(string.IsNullOrWhiteSpace(data.Phone) ? "faint" : "num")">
+                            @if (string.IsNullOrWhiteSpace(data.Phone)) { <text>Non renseigné</text> }
+                            else { <a class="lnk" href="@("tel:" + new string(data.Phone.Where(ch => char.IsDigit(ch) || ch == '+').ToArray()))" title="Appeler">@Clients.PhoneText(data.Phone)</a> }
+                        </dd></div>
                     </dl>
                 </section>
-                @Followup(item)
+                @ProjectBox(item, stage)
                 @Offer(item)
             </aside>
         </div>
+        <div class="pop" popover="auto" @ref="menu">
+            <div class="pop-list" role="menu">
+                @if (data.Manual) { <button class="pop-item" role="menuitem" @onclick="() => FromMenu(() => StartEdit(data))"><Icon Name="edit" Size="14" />Modifier la demande</button> }
+                @if (data.Email.Length > 0) { <button class="pop-item" role="menuitem" @onclick='() => FromMenu(() => Copy(data.Email, "Adresse e-mail copiée."))'><Icon Name="copy" Size="14" />Copier l’e-mail</button> }
+                @if (IsOpen(stage))
+                {
+                    <hr />
+                    <button class="pop-item" role="menuitem" disabled="@Locked(item)" @onclick='() => FromMenu(() => OpenStep("perdu"))'><Icon Name="close" Size="14" />Demande perdue…</button>
+                    @if (!data.Manual) { <button class="pop-item" role="menuitem" disabled="@Locked(item)" @onclick="() => FromMenu(MarkSpam)"><Icon Name="alert" Size="14" />Marquer comme spam</button> }
+                }
+            </div>
+        </div>
     };
 
-    /// <summary>The next step, with the usual moves one click away; each goes through the same checks as the follow-up form.</summary>
-    private RenderFragment NextAction(QuoteInbox.LocalQuote item, string stage) => __builder =>
+    /// <summary>The next step and its date, with one main gesture for the stage; a gesture that needs a detail opens it below.</summary>
+    private RenderFragment Banner(QuoteInbox.LocalQuote item, string stage, bool canWrite) => __builder =>
     {
         var data = item.Data;
         var next = item.Pending?.Update.NextAction ?? data.NextAction;
         var due = EffectiveDue(item);
-        var late = due > 0 && LocalDate(due) < DateTime.Today;
-        var locked = busy || item.Pending is not null || data.StageVersion != version;
+        var open = IsOpen(stage) || Postponed(item);
+        var late = open && due > 0 && LocalDate(due) < DateTime.Today;
+        var locked = Locked(item);
         <section class="demandes-nextaction @(late ? "late" : "")" aria-label="Prochaine action">
             <div class="demandes-nextaction-text">
-                @if (IsOpen(stage))
+                @if (open)
                 {
-                    <span class="faint">Prochaine action</span>
-                    <strong>@(next.Length > 0 ? next : stage == "nouveau" ? "Répondre à la demande" : "À définir")</strong>
-                    @if (due > 0) { <span class="num @(late ? "warn" : "muted")">@(late ? "En retard · " : "")@Capitalized(LocalDate(due).ToString("dddd d MMMM", French))</span> }
+                    <span class="faint">@(Postponed(item) ? "Projet reporté" : Stages.GetValueOrDefault(stage, stage)) · prochaine action</span>
+                    <strong>@(next.Length > 0 ? next : Core.Workshop.Requests.Followup(stage).Action)</strong>
+                    <label class="demandes-due">
+                        @if (late) { <span class="warn">En retard ·</span> }
+                        <span class="faint">prévue le</span>
+                        <input type="date" aria-label="Date de la prochaine action" disabled="@locked" value="@(due > 0 ? LocalDate(due) : DateTime.Today).ToString("yyyy-MM-dd")" @onchange="SetDue" />
+                    </label>
                 }
                 else if (stage == "gagne")
                 {
                     <span class="faint">Demande gagnée</span>
-                    <strong>@(item.ProjectPath is null ? "Projet à créer dans l’atelier" : "Projet créé dans l’atelier")</strong>
+                    <strong>@(item.ProjectPath is null ? "Projet à créer dans l’atelier" : "Projet en cours dans l’atelier")</strong>
                 }
                 else
                 {
@@ -327,77 +394,99 @@
                 @switch (stage)
                 {
                     case "nouveau":
-                        <button type="button" class="btn small" disabled="@locked" @onclick="@(() => Move("infos_demandees"))">Infos demandées</button>
-                        <button type="button" class="btn small" disabled="@locked" @onclick="@(() => Move("a_chiffrer"))">À chiffrer</button>
+                        @if (canWrite) { <button type="button" class="btn primary" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Répondre</button> }
+                        <button type="button" class="btn @(canWrite ? "" : "primary")" disabled="@locked" @onclick='() => OpenStep("a_chiffrer")'>À chiffrer…</button>
+                        <button type="button" class="btn" disabled="@locked" @onclick='() => Move("infos_demandees")'>Infos demandées</button>
                         break;
                     case "infos_demandees":
-                        <button type="button" class="btn small" disabled="@locked" @onclick="@(() => Move("a_chiffrer"))">Infos reçues · à chiffrer</button>
+                        <button type="button" class="btn primary" disabled="@locked" @onclick='() => OpenStep("a_chiffrer")'>Infos reçues · à chiffrer…</button>
+                        <button type="button" class="btn" disabled="@locked" @onclick="Reminded">Relance faite</button>
+                        @if (canWrite) { <button type="button" class="btn" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Écrire</button> }
                         break;
                     case "a_chiffrer":
-                        <button type="button" class="btn small" disabled="@locked" @onclick="@(() => Move("devis_envoye"))">Devis envoyé</button>
+                        @if (linked is { } project) { <a class="btn primary" href="@($"estimations?projet={Uri.EscapeDataString(project.Reference)}")"><Icon Name="calc" Size="15" />Chiffrer</a> }
+                        else if (item.ToConvert is null) { <button type="button" class="btn primary" disabled="@locked" @onclick='() => OpenStep("projet")'>Créer le projet…</button> }
+                        <button type="button" class="btn" disabled="@locked" @onclick='() => OpenStep("devis_envoye")'>Devis envoyé…</button>
+                        @if (canWrite) { <button type="button" class="btn" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Écrire</button> }
                         break;
                     case "devis_envoye":
-                        <button type="button" class="btn small" disabled="@locked" @onclick="Reminded">Relance faite</button>
-                        <button type="button" class="btn small" disabled="@locked" @onclick="@(() => Move("gagne"))">Gagnée</button>
+                        @if (canWrite) { <button type="button" class="btn primary" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Relancer</button> }
+                        <button type="button" class="btn @(canWrite ? "" : "primary")" disabled="@locked" @onclick="Reminded">Relance faite</button>
+                        <button type="button" class="btn" disabled="@locked" @onclick='() => OpenStep("gagne")'>Gagnée…</button>
                         break;
-                    case "gagne" when item.ProjectPath is { } path:
-                        <button type="button" class="btn small" @onclick="() => Desktop.OpenFolder(path)"><Icon Name="folder" Size="15" />Ouvrir le projet</button>
+                    case "gagne":
+                        @if (linked is { } won) { <a class="btn primary" href="@ProjectVisuals.SheetUrl(won)"><Icon Name="folder" Size="15" />Ouvrir le projet</a> }
+                        else if (item.ToConvert is null) { <button type="button" class="btn primary" disabled="@locked" @onclick='() => OpenStep("projet")'>Créer le projet…</button> }
+                        break;
+                    default:
+                        <button type="button" class="btn" disabled="@locked" @onclick="() => Reopen(item)">Rouvrir</button>
                         break;
                 }
-                @if (IsOpen(stage)) { <button type="button" class="btn small quiet" disabled="@locked" @onclick="@(() => Move("perdu"))">Perdue…</button> }
             </div>
         </section>
     };
 
-    private RenderFragment Followup(QuoteInbox.LocalQuote item) => __builder =>
+    /// <summary>The detail a gesture needs (expiry, deposit, reason, project), asked only then; the same checks as before apply.</summary>
+    private RenderFragment Step(QuoteInbox.LocalQuote item) => __builder =>
     {
-        var data = item.Data;
-        <section aria-labelledby="followup-title">
-            <div class="section-head"><h2 id="followup-title">Suivi</h2>@if (HasFollowupChanges) { <span class="faint">Modifié, à enregistrer</span> }</div>
-            @if (item.Conflict is { } conflict) { <p class="danger" role="alert">@conflict</p> }
-            @if (conflictNotice is not null) { <p class="demandes-feedback danger" role="alert">@conflictNotice</p> }
-            @if (item.Pending is not null) { <p class="warn" role="status">Changement enregistré sur ce PC, transmis au site à la prochaine connexion.</p> }
+        var needsProject = NeedsProject(item);
+        <section class="demandes-step" aria-labelledby="step-title">
+            <h2 id="step-title">@(step switch { "a_chiffrer" => "Passer au chiffrage", "devis_envoye" => "Devis envoyé", "gagne" => "Demande gagnée", "perdu" => "Demande perdue", _ => "Créer le projet" })</h2>
             <fieldset class="demandes-fields" disabled="@busy">
-                <label class="field">Étape <select value="@status" @onchange="Suggest">@foreach (var stage in Stages) { <option value="@stage.Key">@stage.Value</option> }</select></label>
-                @if (status == "perdu")
+                @if (step == "perdu")
                 {
-                    <label class="field">Raison de la perte <select id="demande-reason" aria-invalid='@Invalid("demande-reason")' aria-describedby='@ErrorDescription("demande-reason")' required value="@reason" @onchange="SetReason"><option value="">Choisir une raison</option>@foreach (var loss in Losses) { <option value="@loss.Key">@loss.Value</option> }</select></label>
+                    <label class="field">Raison <select id="demande-reason" aria-invalid='@Invalid("demande-reason")' aria-describedby='@ErrorDescription("demande-reason")' required value="@reason" @onchange="SetReason"><option value="">Choisir une raison</option>@foreach (var loss in Losses) { <option value="@loss.Key">@loss.Value</option> }</select></label>
+                    @if (reason == "budget_reporte")
+                    {
+                        <label class="field">Recontacter le <input type="date" id="demande-action-date" aria-invalid="@Invalid("demande-action-date")" aria-describedby="@ErrorDescription("demande-action-date")" required @bind="actionDate" /></label>
+                    }
                 }
-                @if (IsOpen(status) || reason == "budget_reporte")
-                {
-                    <label class="field">Prochaine action <input id="demande-action" aria-invalid="@Invalid("demande-action")" aria-describedby="@ErrorDescription("demande-action")" required @bind="action" @bind:event="oninput" /></label>
-                    <label class="field">Le <input type="date" id="demande-action-date" aria-invalid="@Invalid("demande-action-date")" aria-describedby="@ErrorDescription("demande-action-date")" required @bind="actionDate" /></label>
-                }
-                @if (status == "devis_envoye")
+                @if (step == "devis_envoye")
                 {
                     <label class="field">Le devis expire le <input type="date" id="demande-expires" aria-invalid="@Invalid("demande-expires")" aria-describedby="@ErrorDescription("demande-expires")" required @bind="expires" /></label>
+                    <p class="faint">Première relance prévue : @Day(actionDate ?? DateTime.Today)</p>
                 }
-                @if (status == "gagne")
+                @if (step == "gagne")
                 {
                     <label class="field">Acompte ou bon de commande reçu le <input type="date" id="demande-deposit" aria-invalid="@Invalid("demande-deposit")" aria-describedby="@ErrorDescription("demande-deposit")" required @bind="deposit" /></label>
-                    @if (item.ProjectPath is null)
-                    {
-                        <label class="field">Nom du projet <input id="demande-project" aria-invalid="@Invalid("demande-project")" aria-describedby="@ErrorDescription("demande-project")" required @bind="project" @bind:event="oninput" /></label>
-                        @if (matches.Count > 0)
-                        {
-                            <label class="field">Client <select @bind="clientPath"><option value="">Créer un client</option>@foreach (var client in matches) { <option value="@client.ClientPath">@client.DisplayName · @client.ClientCode</option> }</select></label>
-                        }
-                        <p class="faint">L’enregistrement crée le client si besoin et le projet dans l’atelier, avec les pièces jointes.</p>
-                    }
                 }
-                <label class="field">Note <textarea aria-label="Note au journal" placeholder="Appel, précision du client…" @bind="note" @bind:event="oninput" rows="3"></textarea></label>
+                @if (needsProject)
+                {
+                    <label class="field">Nom du projet <input id="demande-project" aria-invalid="@Invalid("demande-project")" aria-describedby="@ErrorDescription("demande-project")" required @bind="project" @bind:event="oninput" /></label>
+                    @if (matches.Count > 0)
+                    {
+                        <label class="field">Client <select @bind="clientPath"><option value="">Créer un client</option>@foreach (var client in matches) { <option value="@client.ClientPath">@client.DisplayName · @client.ClientCode</option> }</select></label>
+                    }
+                    <p class="faint">Le projet est créé dans l’atelier (étape À faire), avec @(matches.Count > 0 ? "le client choisi" : "un nouveau client") et les pièces jointes : le chiffrage se fait ensuite dans Estimations.</p>
+                }
                 @if (saveError is not null) { <p id="demandes-save-error" class="demandes-feedback danger" role="alert">@saveError</p> }
                 <div class="row-actions">
-                    @if (item.Pending is not null)
-                    {
-                        <button type="button" class="btn primary" disabled="@string.IsNullOrWhiteSpace(note)" @onclick="SaveNote">Ajouter la note au journal</button>
-                    }
-                    else
-                    {
-                        <button type="button" class="btn primary" disabled="@(data.StageVersion != version)" aria-describedby="@(saveError is null ? null : "demandes-save-error")" @onclick="Save">Enregistrer le suivi</button>
-                    }
+                    <button type="button" class="btn primary" disabled="@(item.Data.StageVersion != version)" aria-describedby="@(saveError is null ? null : "demandes-save-error")" @onclick="ConfirmStep">
+                        @(step switch { "a_chiffrer" => needsProject ? "Créer le projet et chiffrer" : "Passer au chiffrage", "devis_envoye" => "Enregistrer l’envoi", "gagne" => "Marquer gagnée", "perdu" => "Marquer perdue", _ => "Créer le projet" })
+                    </button>
+                    <button type="button" class="btn" @onclick="() => CancelStep(item)">Annuler</button>
                 </div>
             </fieldset>
+        </section>
+    };
+
+    /// <summary>The project of the request: made from À chiffrer on (or at Gagnée for an older request), then the way to Estimations.</summary>
+    private RenderFragment ProjectBox(QuoteInbox.LocalQuote item, string stage) => __builder =>
+    {
+        <section>
+            <div class="section-head"><h2>Projet</h2></div>
+            @if (linked is { } project)
+            {
+                <a class="li" href="@ProjectVisuals.SheetUrl(project)">
+                    <span class="li-text"><span class="li-title">@project.Title()</span><span class="li-sub">@project.Reference · @ProjectVisuals.Status(project.StatusLabel).Text</span></span>
+                    <span class="go"><Icon Name="chevron-right" Size="16" /></span>
+                </a>
+                @if (stage != "gagne") { <a class="lnk-btn" href="@($"estimations?projet={Uri.EscapeDataString(project.Reference)}")">Préparer une estimation</a> }
+            }
+            else if (item.ProjectPath is not null) { <p class="faint">Le projet n’est plus dans l’atelier (renommé, déplacé ou mis à la corbeille).</p> }
+            else if (item.ToConvert is { } pending) { <p class="faint">« @pending.ProjectName » sera créé dès que le site aura pris en compte l’étape.</p> }
+            else if (QuoteInbox.HasProjectStage(stage)) { <p class="faint">Pas encore de projet pour cette demande.</p> }
+            else { <p class="faint">Le projet est créé au passage « À chiffrer ».</p> }
         </section>
     };
 
@@ -441,8 +530,19 @@
     /// <summary>The conversation of Discussions the request is made from: joined to it once created.</summary>
     private IReadOnlyList<MailCenter.Message> draftMails = [];
 
+    /// <summary>The request entered by hand being corrected in the drawer; null when the drawer creates one.</summary>
+    private string? editingRef;
+
+    private void StartEdit(QuoteInbox.Quote data)
+    {
+        StartRequest();
+        editingRef = data.Ref;
+        (draftSource, draftName, draftEmail, draftPhone, draftType, draftDetails) = (data.Source, data.FullName, data.Email, data.Phone, data.ProjectType, data.Details);
+    }
+
     private void StartRequest()
     {
+        editingRef = null;
         draftError = null;
         draftMails = [];
         draftSource = "telephone";
@@ -457,6 +557,15 @@
     private Task CreateRequest() => Run(async () =>
     {
         draftError = null;
+        if (editingRef is { } edited)
+        {
+            try { await inbox!.UpdateManualAsync(edited, draftSource, draftName, draftEmail, draftPhone, draftType, draftDetails); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { draftError = ex.Message; return; }
+            creating = false;
+            editingRef = null;
+            Notifications.Notify($"Demande {edited} corrigée.");
+            return;
+        }
         string reference;
         try { reference = await inbox!.CreateAsync(draftSource, draftName, draftEmail, draftPhone, draftType, draftDetails, draftMails); }
         catch (ArgumentException ex) { draftError = ex.Message; return; }
@@ -476,7 +585,6 @@
     // ───── State ─────
 
     private static readonly System.Globalization.CultureInfo French = new("fr-FR");
-    private static readonly string[] OpenStages = ["nouveau", "infos_demandees", "a_chiffrer", "devis_envoye"];
     private string? focusAfterRender;
     private string baseline = "", offerBaseline = "";
     private string? saveError, saveField, conflictNotice;
@@ -484,7 +592,11 @@
     private string? ErrorDescription(string id) => saveField == id ? "demandes-save-error" : null;
     private string InvalidFollowup(string id, string message) { saveField = id; return message; }
     private static string EffectiveStatus(QuoteInbox.LocalQuote item) => item.Pending?.Update.Status ?? item.Data.Status;
-    private static string StageClass(string value) => value switch { "gagne" => "ok", "devis_envoye" => "info", "perdu" or "spam" => "", _ => "warn" };
+    private static string StageClass(string value) => value switch { "gagne" => "ok", "infos_demandees" or "devis_envoye" => "info", "perdu" or "spam" => "", _ => "warn" };
+    private static bool IsWaiting(string value) => Core.Workshop.Requests.IsWaiting(value);
+    /// <summary>Lost for now but to recontact: it comes back in Relancer on its date.</summary>
+    private static bool Postponed(QuoteInbox.LocalQuote item) => EffectiveStatus(item) == "perdu" && (item.Pending?.Update.LostReason ?? item.Data.LostReason) == "budget_reporte";
+    private static string Received(QuoteInbox.LocalQuote item) => Age(item) switch { 0 => "reçue aujourd’hui", 1 => "reçue hier", var days => $"reçue il y a {days} j" };
     private static string FileSize(long size) => size < 1024 ? $"{size} o" : size < 1048576 ? $"{size / 1024d:0.#} Ko" : $"{size / 1048576d:0.#} Mo";
     /// <summary>The text kept by Discussions; older requests still hold the copy made before.</summary>
     private string MailText(QuoteInbox.QuoteMail mail) => (mail.Text.Length > 0 ? mail.Text : inbox?.Mailbox?.Find(mail.Id) is var (_, c) ? c.Messages.FirstOrDefault(m => QuoteInbox.MailId(m) == mail.Id)?.Text ?? "" : "") is { Length: > 0 } text
@@ -497,16 +609,19 @@
         : date.ToString(date.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", French);
     private static string When(long value) => Day(LocalDate(value)) is var day && char.IsDigit(day[0]) ? "le " + day : day;
     private static string When(DateTimeOffset at) => When(at.ToUnixTimeSeconds());
-    private IEnumerable<QuoteInbox.LocalQuote> Searched => Items.Where(x => new[] { x.Data.Ref, x.Data.FullName, x.Data.Email, x.Data.ProjectType }
+    private IEnumerable<QuoteInbox.LocalQuote> Searched => inbox!.Current.Items.Values.OrderByDescending(x => x.Data.CreatedAt).Where(x => new[] { x.Data.Ref, x.Data.FullName, x.Data.Email, x.Data.ProjectType }
         .Any(text => System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(text, search.Trim(),
             System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0));
     private void ClearFilters() => search = "";
-    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new { status, action, actionDate, expires, deposit, reason, note, project, clientPath });
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new { status, action, actionDate, expires, deposit, reason, project, clientPath });
+    private static int Age(QuoteInbox.LocalQuote item) => (int)(DateTime.Today - LocalDate(item.Data.CreatedAt)).TotalDays;
     private string OfferSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { offerLabel, paymentUrl, offerUntil });
-    private bool HasFollowupChanges => selected is not null && baseline.Length > 0 && baseline != Snapshot();
+    private bool HasNote => selected is not null && !string.IsNullOrWhiteSpace(note);
+    private bool HasStepChanges => selected is not null && step is not null && baseline != Snapshot();
+    private bool HasFollowupChanges => HasNote || HasStepChanges;
     private bool HasOfferChanges => selected is not null && offerBaseline.Length > 0 && offerBaseline != OfferSnapshot();
     private bool HasChanges => HasFollowupChanges || HasOfferChanges;
-    private string UnsavedItems => string.Join(", ", new[] { HasFollowupChanges ? "le suivi" : null, HasOfferChanges ? "la préparation du lien d’accord" : null }.OfType<string>());
+    private string UnsavedItems => string.Join(", ", new[] { HasNote ? "la note" : null, HasStepChanges ? "le changement d’étape" : null, HasOfferChanges ? "la préparation du lien d’accord" : null }.OfType<string>());
     private Task<bool> CanLeave() => !HasChanges ? Task.FromResult(true) : Dialogs.Ask(new DialogRequest(
         "Quitter la demande sans enregistrer ?", $"Éléments non enregistrés : {UnsavedItems}. Restez sur la fiche pour les conserver.", "Abandonner les modifications", Destructive: true) { Cancel = "Rester sur la fiche" });
 
@@ -519,14 +634,23 @@
         if (reference is not null && inbox!.Current.Items.TryGetValue(reference, out var item))
         {
             // The row must be on screen to take the focus back: open its group whatever its size.
-            if (Due.Contains(item)) expanded.Add("todo");
-            else if (IsOpen(EffectiveStatus(item))) expanded.Add(EffectiveStatus(item));
+            var board = Sort();
+            if (board.Answer.Contains(item)) expanded.Add("repondre");
+            else if (board.Price.Contains(item)) expanded.Add("chiffrer");
+            else if (board.Remind.Contains(item)) expanded.Add("relancer");
+            else if (board.Waiting.Contains(item)) { waitingOpen = true; expanded.Add("attente"); }
             else { closedOpen = true; expanded.Add("closed"); }
             focusAfterRender = "#request-" + reference;
         }
         else focusAfterRender = "#requests-title";
     }
-    private async Task Reload(QuoteInbox.LocalQuote item) { if (!busy && await CanLeave()) Select(item); }
+    // The note typed is kept across the reload (Select keeps it for the same request): it does not depend on the stage that changed.
+    private async Task Reload(QuoteInbox.LocalQuote item)
+    {
+        if (busy || (HasStepChanges && !await Dialogs.Ask(new DialogRequest("Recharger la fiche ?", "Le changement d’étape en préparation sera abandonné ; la note est conservée.",
+            "Recharger", Destructive: true) { Cancel = "Garder ma saisie" }))) return;
+        Select(item);
+    }
     private async Task BeforeNavigate(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
     { if (busy || !await CanLeave()) context.PreventNavigation(); }
     /// <summary>Écrire opens the window of Discussions, addressed, the reference in the subject so the answers come back here.</summary>
@@ -544,16 +668,8 @@
     }
     private Task Copy(string text, string done) => Run(async () => { await JS.InvokeVoidAsync("ms3d.copy", text); Notifications.Notify(done); });
 
-    internal static readonly Dictionary<string, string> Stages = new()
-    {
-        ["nouveau"] = "Nouvelle", ["infos_demandees"] = "Infos demandées", ["a_chiffrer"] = "À chiffrer",
-        ["devis_envoye"] = "Devis envoyé", ["gagne"] = "Gagnée", ["perdu"] = "Perdue", ["spam"] = "Spam"
-    };
-    private static readonly Dictionary<string, string> Losses = new()
-    {
-        ["prix"] = "Trop cher", ["delai"] = "Délai trop long", ["concurrent"] = "Parti ailleurs", ["sans_reponse"] = "Plus de réponse",
-        ["budget_reporte"] = "Projet reporté", ["infaisable"] = "Pièce infaisable", ["refus_atelier"] = "Refusé par l’atelier", ["autre"] = "Autre"
-    };
+    internal static IReadOnlyDictionary<string, string> Stages => Core.Workshop.Requests.Stages;
+    private static IReadOnlyDictionary<string, string> Losses => Core.Workshop.Requests.Losses;
     private string offerLabel = "", paymentUrl = "";
     private string? offerLink;
     private DateTime? offerUntil;
@@ -574,12 +690,13 @@
     private int version;
     private bool configured, busy;
     private List<ClientSummary> matches = [];
-    private IEnumerable<QuoteInbox.LocalQuote> Items => inbox!.Current.Items.Values.OrderByDescending(x => x.Data.CreatedAt);
     private static long EffectiveDue(QuoteInbox.LocalQuote item) => item.Pending?.Update.NextActionAt ?? item.Data.NextActionAt;
-    private IEnumerable<QuoteInbox.LocalQuote> Due => Items.Where(x =>
-        ((IsOpen(EffectiveStatus(x)) || (x.Pending?.Update.LostReason ?? x.Data.LostReason) == "budget_reporte") &&
-            EffectiveDue(x) > 0 && LocalDate(EffectiveDue(x)) <= DateTime.Today) || EffectiveStatus(x) == "nouveau")
-        .OrderBy(x => EffectiveDue(x) == 0 ? long.MaxValue : EffectiveDue(x));
+    /// <summary>The gesture being prepared under the banner (a stage, or « projet »); null when none.</summary>
+    private string? step;
+    /// <summary>The project of the open request, read once per path.</summary>
+    private ProjectSummary? linked;
+    private string? linkedPath;
+    private ElementReference menu;
 
     protected override void OnInitialized()
     {
@@ -622,12 +739,6 @@
     private static bool IsOpen(string value) => value is "nouveau" or "infos_demandees" or "a_chiffrer" or "devis_envoye";
     private static DateTime LocalDate(long value) => DateTimeOffset.FromUnixTimeSeconds(value).LocalDateTime.Date;
     private static DateOnly? DateOnlyOf(DateTime? date) => date is { } value ? DateOnly.FromDateTime(value) : null;
-    private static string MailTo(QuoteInbox.Quote data) => $"mailto:{Uri.EscapeDataString(data.Email)}?subject={Uri.EscapeDataString($"[{data.Ref}] Votre demande MS3DPRINT")}";
-
-    private void OpenMail(QuoteInbox.Quote data)
-    {
-        if (!Desktop.OpenMail(MailTo(data))) Notifications.Notify("Aucun logiciel de messagerie ne peut ouvrir ce lien. Copiez l’adresse e-mail dans votre messagerie.", error: true);
-    }
 
     private async Task Run(Func<Task> work)
     {
@@ -645,16 +756,31 @@
         await JS.InvokeVoidAsync("ms3d.focus", target);
     }
 
+    /// <summary>Opens a request; the same one again (a reload, a sync) keeps the note and the link being prepared.</summary>
     private void Select(QuoteInbox.LocalQuote item, bool focus = true)
     {
         if (focus) focusAfterRender = "#demande-heading";
         var data = item.Data;
-        saveError = saveField = conflictNotice = null;
+        if (selected != data.Ref)
+        {
+            note = "";
+            offerLabel = data.Ref;
+            offerLink = null;
+            paymentUrl = "";
+            offerUntil = item.Expires?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(30);
+            offerBaseline = OfferSnapshot();
+        }
         selected = data.Ref;
-        offerLabel = data.Ref;
-        offerLink = null;
-        paymentUrl = "";
-        offerUntil = item.Expires?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(30);
+        conflictNotice = null;
+        Load(item);
+    }
+
+    /// <summary>The stage fields as stored; the gesture under preparation is closed.</summary>
+    private void Load(QuoteInbox.LocalQuote item)
+    {
+        var data = item.Data;
+        saveError = saveField = null;
+        step = null;
         version = data.StageVersion;
         status = item.Pending?.Update.Status ?? data.Status;
         action = item.Pending?.Update.NextAction ?? data.NextAction;
@@ -663,15 +789,25 @@
         expires = item.Expires?.ToDateTime(TimeOnly.MinValue);
         deposit = item.Deposit?.ToDateTime(TimeOnly.MinValue);
         reason = item.Pending?.Update.LostReason ?? data.LostReason;
-        note = "";
-        project = item.ToConvert?.ProjectName ?? (string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande de devis" : data.ProjectType);
-        if (status == "gagne" && item.ProjectPath is null)
+        // An open request noted before its next action was said: the usual one for its stage, so saving never asks to invent it.
+        if (IsOpen(status) && string.IsNullOrWhiteSpace(action))
         {
-            FindClients(data);
-            if (item.ToConvert is { } pending) clientPath = pending.ClientPath ?? "";
+            action = Core.Workshop.Requests.Followup(status).Action;
+            actionDate ??= DateTime.Today;
+        }
+        project = item.ToConvert?.ProjectName ?? (string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande de devis" : data.ProjectType);
+        clientPath = item.ToConvert?.ClientPath ?? "";
+        if (item.ProjectPath != linkedPath)
+        {
+            linkedPath = item.ProjectPath;
+            linked = null;
+            if (linkedPath is not null)
+            {
+                try { linked = new WorkspaceProjectReader().Load(new WorkspaceLocation().Resolve()).FirstOrDefault(p => string.Equals(p.ProjectPath, linkedPath, StringComparison.OrdinalIgnoreCase)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { linked = null; }
+            }
         }
         baseline = Snapshot();
-        offerBaseline = OfferSnapshot();
     }
 
     private void FindClients(QuoteInbox.Quote data)
@@ -682,23 +818,65 @@
         clientPath = matches.Count == 1 ? matches[0].ClientPath : "";
     }
 
-    private void Suggest(ChangeEventArgs args) => SetStage((string?)args.Value ?? "");
+    private bool Locked(QuoteInbox.LocalQuote item) => busy || item.Pending is not null || item.Data.StageVersion != version;
+
+    /// <summary>The project is asked for at the gestures that lead to one, while the request has none and none is on its way.</summary>
+    private bool NeedsProject(QuoteInbox.LocalQuote item) => step is "a_chiffrer" or "gagne" or "projet" && item.ProjectPath is null && item.ToConvert is null;
 
     private void SetStage(string value)
     {
         status = value;
         reason = "";
-        action = status switch { "infos_demandees" => "Relancer pour les informations", "devis_envoye" => "Première relance du devis",
-            "a_chiffrer" => "Préparer le devis", "nouveau" => "Répondre à la demande", _ => "" };
-        actionDate = IsOpen(status) ? DateTime.Today.AddDays(status is "infos_demandees" ? 2 : status is "devis_envoye" ? 3 : 0) : null;
+        var (next, days) = Core.Workshop.Requests.Followup(status);
+        action = next;
+        actionDate = IsOpen(status) ? DateTime.Today.AddDays(days) : null;
         if (status == "devis_envoye") expires = DateTime.Today.AddDays(30);
-        if (status == "gagne" && selected is not null) FindClients(inbox!.Current.Items[selected].Data);
     }
 
-    /// <summary>One-click move: fills the stage with its usual follow-up, then saves; a missing detail (loss reason, deposit date) gets the focus instead.</summary>
-    private Task Move(string stage) { SetStage(stage); return Save(); }
+    /// <summary>A gesture that needs a detail: its fields open under the banner, filled with the usual values.</summary>
+    private void OpenStep(string value)
+    {
+        var item = inbox!.Current.Items[selected!];
+        Load(item);
+        if (value != "projet") SetStage(value);
+        step = value;
+        if (NeedsProject(item)) FindClients(item.Data);
+        baseline = Snapshot();
+        focusAfterRender = value switch { "perdu" => "#demande-reason", "devis_envoye" => "#demande-expires", "gagne" => "#demande-deposit", _ => NeedsProject(item) ? "#demande-project" : "#step-title" };
+    }
 
-    private Task Reminded() { NextReminder(); return Save(); }
+    private void CancelStep(QuoteInbox.LocalQuote item) { Load(item); focusAfterRender = "#demande-heading"; }
+
+    private Task ConfirmStep() => Save();
+
+    /// <summary>One-click move, for a stage that needs no detail.</summary>
+    private Task Move(string value) { SetStage(value); return Save(); }
+
+    private Task Reopen(QuoteInbox.LocalQuote item) { SetStage(item.ProjectPath is null ? "nouveau" : "a_chiffrer"); return Save("Demande rouverte"); }
+
+    private async Task MarkSpam()
+    {
+        if (!await Dialogs.Ask(new DialogRequest("Marquer cette demande comme spam ?", "Elle sort des demandes à traiter. Vous pourrez la rouvrir depuis les clôturées.",
+            "Marquer comme spam") { Cancel = "Annuler" })) return;
+        SetStage("spam");
+        await Save();
+    }
+
+    /// <summary>The date of the next action, changed in the banner: saved at once, the stage unchanged.</summary>
+    private Task SetDue(ChangeEventArgs args)
+    {
+        if (!DateTime.TryParse((string?)args.Value, out var date)) return Task.CompletedTask;
+        Load(inbox!.Current.Items[selected!]);
+        actionDate = date.Date;
+        return Save();
+    }
+
+    private Task Reminded()
+    {
+        if (status == "infos_demandees") actionDate = DateTime.Today.AddDays(2);
+        else NextReminder();
+        return Save("Relance faite");
+    }
 
     private void NextReminder()
     {
@@ -721,29 +899,35 @@
         saveField = null;
         if (IsOpen(status) || reason == "budget_reporte")
         {
-            if (string.IsNullOrWhiteSpace(action)) return InvalidFollowup("demande-action", "Indiquez la prochaine action.");
+            if (string.IsNullOrWhiteSpace(action)) return InvalidFollowup("demande-action-date", "Indiquez la prochaine action.");
             if (actionDate is null) return InvalidFollowup("demande-action-date", "Indiquez la date de la prochaine action.");
         }
         if (status == "perdu" && reason.Length == 0) return InvalidFollowup("demande-reason", "Choisissez une raison de perte.");
         if (status == "devis_envoye" && expires is null) return InvalidFollowup("demande-expires", "Indiquez la date d’expiration du devis.");
         if (status == "gagne" && deposit is null) return InvalidFollowup("demande-deposit", "Indiquez la date de réception de l’acompte ou du bon de commande.");
-        if (status == "gagne" && item.ProjectPath is null && string.IsNullOrWhiteSpace(project))
-            return InvalidFollowup("demande-project", "Indiquez le nom du projet.");
+        if (NeedsProject(item) && string.IsNullOrWhiteSpace(project)) return InvalidFollowup("demande-project", "Indiquez le nom du projet.");
         return null;
     }
 
-    private Task Save() => Run(async () =>
+    /// <summary>Saves the stage as prepared (a gesture, a date); the note typed in the thread is not part of it.</summary>
+    private Task Save(string journal = "") => Run(async () =>
     {
         var item = inbox!.Current.Items[selected!];
         conflictNotice = null;
         saveError = ValidateFollowup(item);
-        if (saveError is not null) { await JS.InvokeVoidAsync("ms3d.focus", "#" + saveField); return; }
+        if (saveError is not null)
+        {
+            // A detail missing from a one-click gesture (a date left empty): its fields open with the message.
+            if (step is null && status != EffectiveStatus(item)) { var (error, field) = (saveError, saveField); OpenStep(status); (saveError, saveField) = (error, field); }
+            await JS.InvokeVoidAsync("ms3d.focus", "#" + saveField);
+            return;
+        }
         long due = actionDate is { } date ? new DateTimeOffset(date).ToUnixTimeSeconds() : 0;
         var data = item.Data;
         var update = data.Status == status && data.NextAction == action.Trim() && data.NextActionAt == due && data.LostReason == reason
             ? null : new QuoteInbox.StageUpdate(status, action.Trim(), due, reason, version);
-        var conversion = status == "gagne" && item.ProjectPath is null ? new QuoteInbox.Conversion(project, clientPath) : null;
-        await inbox.EditAsync(data.Ref, note, update, DateOnlyOf(expires), DateOnlyOf(deposit), item.ProjectPath, conversion);
+        var conversion = NeedsProject(item) ? new QuoteInbox.Conversion(project, clientPath) : item.ToConvert;
+        await inbox.EditAsync(data.Ref, journal, update, DateOnlyOf(expires), DateOnlyOf(deposit), item.ProjectPath, conversion);
         await inbox.SyncAsync();
         if (!inbox.Current.Items.TryGetValue(data.Ref, out var saved)) return;
         if (saved.Conflict is not null)
@@ -751,30 +935,44 @@
             conflictNotice = "Le site a refusé ce changement. Vos saisies sont conservées pour comparaison avant de recharger la fiche.";
             return;
         }
-        var draft = (offerLabel, paymentUrl, offerUntil, offerLink, offerBaseline);
-        Select(saved, focus: false);
-        (offerLabel, paymentUrl, offerUntil, offerLink, offerBaseline) = draft;
-        Notifications.Notify(saved.Pending is not null ? "Suivi enregistré sur ce PC. Il sera transmis au site à la prochaine connexion." : "Suivi enregistré.");
+        Load(saved);
+        Notifications.Notify(saved.Pending is not null ? "Enregistré sur ce PC. Transmis au site à la prochaine connexion."
+            : saved.ProjectPath is not null && item.ProjectPath is null ? $"Projet « {conversion?.ProjectName} » créé dans l’atelier."
+            : "Demande mise à jour.");
     });
 
+    /// <summary>A note goes to the journal at any stage, even while a change waits for the site.</summary>
     private Task SaveNote() => Run(async () =>
     {
         if (string.IsNullOrWhiteSpace(note)) return;
         var item = inbox!.Current.Items[selected!];
         await inbox.EditAsync(item.Data.Ref, note, null, item.Expires, item.Deposit, item.ProjectPath, item.ToConvert);
         note = "";
-        baseline = Snapshot();
         Notifications.Notify("Note ajoutée au journal.");
     });
+
+    private async Task OpenMore()
+    {
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", menu, "demande-more");
+    }
+
+    private async Task FromMenu(Func<Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", menu);
+        await action();
+    }
+
+    private Task FromMenu(Action action) => FromMenu(() => { action(); return Task.CompletedTask; });
 
     private (int Total, int Won, string Success, string Delay, string[] Losses) BuildReport()
     {
         var until = reportFrom.AddMonths(1);
-        var cohort = Items.Where(x => x.Data.Status != "spam" && LocalDate(x.Data.CreatedAt) >= reportFrom && LocalDate(x.Data.CreatedAt) < until).ToArray();
+        var cohort = inbox!.Current.Items.Values.Where(x => x.Data.Status != "spam" && LocalDate(x.Data.CreatedAt) >= reportFrom && LocalDate(x.Data.CreatedAt) < until).ToArray();
         int won = cohort.Count(x => x.Data.Status == "gagne");
         var lost = cohort.Where(x => x.Data.Status == "perdu").ToArray();
         var createdByRef = cohort.ToDictionary(x => x.Data.Ref, x => x.Data.CreatedAt);
-        var delays = inbox!.Current.Mail.Where(mail => mail.Ref is not null &&
+        var delays = inbox.Current.Mail.Where(mail => mail.Ref is not null &&
                 (mail.State is "sent" or "sent_pending_copy") && createdByRef.TryGetValue(mail.Ref, out var created) && mail.At.ToUnixTimeSeconds() >= created)
             .GroupBy(mail => mail.Ref!)
             .Select(group => group.Min(mail => (mail.At.ToUnixTimeSeconds() - createdByRef[group.Key]) / 3600d)).ToArray();
