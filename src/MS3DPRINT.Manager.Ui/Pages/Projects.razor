@@ -13,6 +13,7 @@
 @using MS3DPRINT.Manager.Ui.Components.Files
 @inject IJSRuntime JS
 @inject IDesktop Desktop
+@implements IDisposable
 @inject Dialogs Dialogs
 @inject Notifications Notifications
 @inject UiPreferences Preferences
@@ -433,6 +434,7 @@
     {
         root = new WorkspaceLocation().Resolve();
         if (StatusQuery is { } s) status = s;
+        Desktop.WorkspaceChanged += OnWorkspaceChanged;
         await LoadAsync();
         if (NewForClient is { Length: > 0 } clientPath)
             await Create(clients.FirstOrDefault(c => string.Equals(c.ClientPath, clientPath, StringComparison.OrdinalIgnoreCase)));
@@ -444,6 +446,11 @@
         loadedSheet = SheetPath;
         await LoadSheetAsync();
     }
+
+    // Written in another window or by the phone while this one was not in use: the list follows.
+    private void OnWorkspaceChanged() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose() => Desktop.WorkspaceChanged -= OnWorkspaceChanged;
 
     private async Task LoadAsync()
     {

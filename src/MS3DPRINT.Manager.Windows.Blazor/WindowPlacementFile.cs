@@ -39,6 +39,19 @@ internal sealed class WindowPlacementFile(string name)
         set { var saved = Read(); saved["CloseAction"] = value; Write(saved); }
     }
 
+    /// <summary>The page shown by another full window (second screen), reopened at the next start while <see cref="Open"/>.</summary>
+    public string? Page
+    {
+        get { try { return Read()["Page"]?.GetValue<string>(); } catch (InvalidOperationException) { return null; } }
+        set { var saved = Read(); saved["Page"] = value; Write(saved); }
+    }
+
+    public bool Open
+    {
+        get { try { return Read()["Open"]?.GetValue<bool>() == true; } catch (InvalidOperationException) { return false; } }
+        set { var saved = Read(); saved["Open"] = value; Write(saved); }
+    }
+
     /// <summary>Puts the window where it was, when that place is still on a screen; centred otherwise.</summary>
     public void Restore(Window window)
     {

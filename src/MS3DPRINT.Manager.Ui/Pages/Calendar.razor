@@ -186,6 +186,7 @@
         month = new DateOnly(today.Year, today.Month, 1);
         selected = today;
         Google.Changed += OnGoogle;
+        Desktop.WorkspaceChanged += OnWorkspaceChanged;
         await LoadAsync();
         if (Google.IsConnected) _ = InvokeAsync(SyncQuietly);
     }
@@ -324,9 +325,13 @@
 
     private void OnGoogle() => _ = InvokeAsync(StateHasChanged);
 
+    // Written in another window or by the phone while this one was not in use: the list follows.
+    private void OnWorkspaceChanged() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
     public void Dispose()
     {
         Google.Changed -= OnGoogle;
+        Desktop.WorkspaceChanged -= OnWorkspaceChanged;
         connecting?.Cancel();
     }
 }

@@ -9,6 +9,7 @@
 @inject Dialogs Dialogs
 @inject Notifications Notifications
 @implements IDisposable
+@inject IDesktop Desktop
 
 @*
     « Tâches », a single sheet like the paper one (MainWindow.Tasks.cs): a line to add a task (no date by default), then the
@@ -184,8 +185,13 @@
     {
         filter = newProject = ProjectQuery;
         highlight = TaskQuery;
+        Desktop.WorkspaceChanged += OnWorkspaceChanged;
         await LoadAsync();
     }
+
+    // Written in another window or by the phone while this one was not in use: the list follows.
+    private void OnWorkspaceChanged() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
 
     private async Task LoadAsync()
     {
@@ -400,7 +406,7 @@
         StateHasChanged();
     }
 
-    public void Dispose() => self?.Dispose();
+    public void Dispose() { self?.Dispose(); Desktop.WorkspaceChanged -= OnWorkspaceChanged; }
 
     private async Task GripKey(IReadOnlyList<WorkTask> siblings, WorkTask task, KeyboardEventArgs e)
     {

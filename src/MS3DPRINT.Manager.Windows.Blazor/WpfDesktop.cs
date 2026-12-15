@@ -9,10 +9,51 @@ namespace MS3DPRINT.Manager.Windows.Blazor;
 internal sealed class WpfDesktop : IDesktop
 {
     private readonly Dictionary<string, MainWindow> _windows = [];
+    private readonly Dictionary<int, MainWindow> _full = [];
+    private const int FirstSlot = 2, Slots = 20;
 
     public IServiceProvider? Services { get; set; }
 
-    public event Action<string, IReadOnlyList<string>>? FilesDropped;
+    /// <summary>The main window's view of the desktop; the window that last opened the model browser gets the downloads.</summary>
+    public WindowDesktop? Main { get; set; }
+    public WindowDesktop? ModelsOwner { get; set; }
+
+    /// <summary>The main window is closing for good: the other windows close with it and stay listed for the next start.</summary>
+    private bool _ending;
+
+    public void EndSession()
+    {
+        _ending = true;
+        // WPF raises no Closing on the other windows when the application ends.
+        foreach (var window in _full.Values.Concat(_windows.Values)) window.SavePlacement();
+    }
+
+    /// <summary>One more full window on a page; window-2.json, window-3.json… keep each one's place and page.</summary>
+    public void NewWindow(string path)
+    {
+        var slot = FirstSlot;
+        while (_full.ContainsKey(slot)) slot++;
+        OpenFull(slot, path.TrimStart('/'));
+    }
+
+    /// <summary>At start-up: the full windows open when the application last closed come back on their page and screen.</summary>
+    public void RestoreWindows()
+    {
+        for (var slot = FirstSlot; slot < FirstSlot + Slots; slot++)
+            if (new WindowPlacementFile($"window-{slot}.json") is { Open: true, Page: { } page }) OpenFull(slot, page);
+    }
+
+    private void OpenFull(int slot, string path)
+    {
+        var placement = new WindowPlacementFile($"window-{slot}.json") { Page = path, Open = true };
+        var window = new MainWindow(Services!, "/" + path, "MS3DPRINT Manager", main: false, placement) { Owner = null };
+        _full[slot] = window;
+        window.Closed += (_, _) => { _full.Remove(slot); if (!_ending) placement.Open = false; };
+        window.Show();
+    }
+
+    // Dropped files belong to a window: each window's WindowDesktop raises them.
+    public event Action<string, IReadOnlyList<string>>? FilesDropped { add { } remove { } }
     public event Action? Activated;
     public event Action<string>? PageRequested;
 
@@ -173,8 +214,6 @@ internal sealed class WpfDesktop : IDesktop
         main.Activate();
     }
 
-    public void Dropped(string zone, IReadOnlyList<string> paths) => FilesDropped?.Invoke(zone, paths);
-
     public Task<string?> PickFile(string title, string filter)
     {
         var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true };
@@ -221,7 +260,8 @@ internal sealed class WpfDesktop : IDesktop
     {
         // One window per page: asking again brings the open one to the front.
         if (_windows.TryGetValue(path, out var open)) { open.Activate(); return; }
-        var window = new MainWindow(Services!, path, title) { Owner = null };
+        var window = new MainWindow(Services!, path, title, main: false,
+            path.Contains("surveillance", StringComparison.Ordinal) ? new WindowPlacementFile("surveillance-window.json") : null) { Owner = null };
         _windows[path] = window;
         window.Closed += (_, _) => { _windows.Remove(path); WindowsChanged?.Invoke(); };
         window.Show();

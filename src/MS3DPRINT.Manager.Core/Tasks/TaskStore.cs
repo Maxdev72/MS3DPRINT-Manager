@@ -95,6 +95,7 @@ public sealed class TaskStore
             else File.Move(temporary, path);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        WorkspaceSignal.Raise();
     }
 
     private static WorkTask? TryRead(string path)

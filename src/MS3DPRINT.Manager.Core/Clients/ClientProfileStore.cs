@@ -55,6 +55,7 @@ public sealed class ClientProfileStore
         var temporary = active + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { WriteNew(temporary, profile); File.Move(temporary, active, overwrite: false); }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        WorkspaceSignal.Raise();
     }
 
     public void Update(ClientProfile profile) => UpdateCore(profile, null);
@@ -86,6 +87,7 @@ public sealed class ClientProfileStore
         {
             if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
         }
+        WorkspaceSignal.Raise();
         return profile;
     }
 

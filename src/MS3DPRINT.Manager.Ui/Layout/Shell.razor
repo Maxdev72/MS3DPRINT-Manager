@@ -33,9 +33,13 @@ else
             </div>
         }
         <div class="nav-group nav-footer">
-            <UpdateWatcher />
-            <CloseChoice />
-            <WorkspaceStartup />
+            @* Once for the whole application: in the main window only, not in each window of a second screen. *@
+            @if (Desktop.IsMainWindow)
+            {
+                <UpdateWatcher />
+                <CloseChoice />
+                <WorkspaceStartup />
+            }
             <MS3DPRINT.Manager.Ui.Components.Models.DownloadsPanel />
             @foreach (var entry in Navigation.Footer)
             {
@@ -51,6 +55,7 @@ else
             <button class="ibtn" title="Page suivante (Alt+→)" aria-label="Page suivante" @onclick="Forward"><Icon Name="arrow" Size="16" /></button>
             <GlobalSearch />
             <div class="topbar-actions">
+                <button class="ibtn" title="Nouvelle fenêtre sur cette page (ou Ctrl+clic sur le menu), pour un second écran" aria-label="Ouvrir cette page dans une nouvelle fenêtre" @onclick="NewWindow"><Icon Name="window" /></button>
                 <button class="ibtn" @onclick="ToggleTheme" aria-label="@(dark ? "Passer au thème clair" : "Passer au thème sombre")"><Icon Name="@(dark ? "sun" : "moon")" /></button>
                 <button class="ibtn badge-host" aria-label="Notifications · @Notifications.Unread non lue(s)" title="Notifications · @Notifications.Unread non lue(s)" @onclick="() => OpenCenter(null)">
                     <Icon Name="bell" />
@@ -117,6 +122,8 @@ else
     }
     // Another window may change the theme: follow it on this window's own thread.
     private void OnPreferencesChanged() => InvokeAsync(StateHasChanged);
+
+    private void NewWindow() => Desktop.NewWindow(Nav.ToBaseRelativePath(Nav.Uri));
 
     private void ToggleTheme() => Preferences.Dark = !Preferences.Dark;
 

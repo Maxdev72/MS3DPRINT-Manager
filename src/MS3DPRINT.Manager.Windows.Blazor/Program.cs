@@ -74,6 +74,8 @@ internal static class Program
         var mobile = services.GetRequiredService<MobilePublisher>();
         mobile.Start();
         new Thread(() => { while (wake.WaitOne()) desktop.ShowPage("surveillance"); }) { IsBackground = true, Name = "Surveillance link" }.Start();
+        // Once the main window is up: the other full windows left open last time come back on their screen.
+        app.Dispatcher.BeginInvoke(desktop.RestoreWindows, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         app.Run(new MainWindow(services, showSurveillance ? "/surveillance" : "/"));
     }
 

@@ -49,6 +49,7 @@ public sealed class ProjectProfileStore
         var temporary = active + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { Write(temporary, profile); File.Move(temporary, active, overwrite: false); }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        WorkspaceSignal.Raise();
     }
 
     public void Update(ProjectProfile profile) => UpdateCore(profile, null);
@@ -76,6 +77,7 @@ public sealed class ProjectProfileStore
             Storage.AtomicFile.Replace(temporary, active);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        WorkspaceSignal.Raise();
         return profile;
     }
 

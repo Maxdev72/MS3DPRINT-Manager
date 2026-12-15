@@ -16,20 +16,31 @@ namespace MS3DPRINT.Manager.Windows.Blazor;
 
 /// <summary>
 /// A window of the application: it only hosts Blazor pages; everything visible is HTML/CSS from MS3DPRINT.Manager.Ui.
-/// The main window starts on the home page; other windows (Surveillance…) start on their own page and share the services.
+/// The main window starts on the home page; other windows (Surveillance, more full windows for a second screen) start on
+/// their own page and share the services: one mail link, one printer link, one camera stream whatever the number of windows.
 /// </summary>
 internal sealed class MainWindow : Window
 {
     private readonly WpfDesktop _desktop;
+    private readonly WindowDesktop _window;
     private readonly UiPreferences _preferences;
+    private readonly WindowPlacementFile? _placement;
+    private readonly bool _main;
 
-    public MainWindow(IServiceProvider services, string startPath = "/", string title = "MS3DPRINT Manager")
+    /// <param name="main">The first window: closing it closes the application; the others close alone.</param>
+    /// <param name="placement">Where the window was; the main window always uses window.json.</param>
+    public MainWindow(IServiceProvider services, string startPath = "/", string title = "MS3DPRINT Manager", bool main = true, WindowPlacementFile? placement = null)
     {
         _desktop = (WpfDesktop)services.GetRequiredService<IDesktop>();
         _preferences = services.GetRequiredService<UiPreferences>();
+        _main = main;
+        _window = new WindowDesktop(_desktop, this, main);
+        if (main) _desktop.Main = _window;
+        Closed += (_, _) => _window.Dispose();
+        services = new WindowServices(services, _window);
         Title = title;
-        Width = startPath == "/" ? 1440 : 1200;
-        Height = startPath == "/" ? 920 : 800;
+        Width = main ? 1440 : 1200;
+        Height = main ? 920 : 800;
         MinWidth = 640;
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -48,23 +59,25 @@ internal sealed class MainWindow : Window
         _redrawView = () => Redraw(services, startPath);
 
         // Size and place kept between launches, in the files of the current version.
-        var placement = startPath == "/" ? new WindowPlacementFile("window.json") : startPath.Contains("surveillance") ? new WindowPlacementFile("surveillance-window.json") : null;
+        placement = _placement = main ? new WindowPlacementFile("window.json") : placement;
         placement?.Restore(this);
         Closing += (_, e) =>
         {
-            if (startPath == "/" && !_desktop.Quitting)
+            if (main && !_desktop.Quitting)
             {
                 // The close button reduces to the notification area or quits, as the user chose; the first time it asks.
                 var action = placement!.CloseAction;
                 if (action == "tray") { e.Cancel = true; _desktop.MinimizeToTray(this); return; }
                 if (action is null) { e.Cancel = true; _desktop.RaiseCloseRequested(); return; }
             }
-            placement?.Save(this);
+            // The application ends with the main window: the other windows keep their page and place for the next start.
+            if (main) _desktop.EndSession();
+            SavePlacement();
         };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SourceInitialized += (_, _) => UseDarkTitleBar(new WindowInteropHelper(this).Handle);
-        if (startPath == "/") Activated += (_, _) => _desktop.RaiseActivated();
+        if (main) Activated += (_, _) => _desktop.RaiseActivated();
 
         // Mouse side buttons, and the Back/Forward keys some mice and keyboards send instead: WebView2 in composition mode
         // does not reliably pass them to the page, so the window takes them and plays the header's arrows (ms3d.back).
@@ -112,7 +125,7 @@ internal sealed class MainWindow : Window
         try
         {
             var hidden = WindowState == WindowState.Minimized || !IsVisible;
-            if (!hidden) _redrawView?.Invoke();
+            if (!hidden) { _redrawView?.Invoke(); _window.OnShown(); }
             view.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
             web.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
         }
@@ -149,6 +162,14 @@ internal sealed class MainWindow : Window
             // An element shown full screen (Surveillance): the window fills the screen while it lasts.
             e.WebView.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => FillScreen(e.WebView.CoreWebView2.ContainsFullScreenElement);
             var web = _web = e.WebView.CoreWebView2;
+            // Ctrl+click, middle click or Maj+click on a link of the menu: that page in one more window (second screen).
+            // Any other address is left to WebView2, as before.
+            web.NewWindowRequested += (_, request) =>
+            {
+                if (PageOf(request.Uri) is not { } page) return;
+                request.Handled = true;
+                Dispatcher.BeginInvoke(() => _desktop.NewWindow(page));
+            };
             // BlazorWebView turns the engine's menus off, and then the right click raises nothing: on again, drawn below.
             web.Settings.AreDefaultContextMenusEnabled = true;
             web.ContextMenuRequested += OnContextMenuRequested;
@@ -347,7 +368,7 @@ internal sealed class MainWindow : Window
             {
                 var target = await ZoneAt(e.GetPosition(view));
                 if (_web is { } web) await web.ExecuteScriptAsync("window.ms3dprintDropZone?.(null)");
-                if (target.Length > 0 && paths.Length > 0) _desktop.Dropped(target, paths);
+                if (target.Length > 0 && paths.Length > 0) _window.Dropped(target, paths);
             }
             catch (Exception exception) when (exception is COMException or InvalidOperationException or JsonException) { ErrorLog.Write(exception); }
             zone = "";
@@ -368,7 +389,7 @@ internal sealed class MainWindow : Window
             {
                 case "drop":
                     var paths = message.AdditionalObjects?.OfType<CoreWebView2File>().Select(file => file.Path).ToArray() ?? [];
-                    if (paths.Length > 0) _desktop.Dropped(root.GetProperty("zone").GetString() ?? "", paths);
+                    if (paths.Length > 0) _window.Dropped(root.GetProperty("zone").GetString() ?? "", paths);
                     break;
                 case "drag-out":
                     var files = root.GetProperty("paths").EnumerateArray().Select(p => p.GetString()).OfType<string>()
@@ -381,6 +402,20 @@ internal sealed class MainWindow : Window
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or COMException)
         { ErrorLog.Write(exception); }
+    }
+
+    /// <summary>A page of the application (« projets?statut=… »), or null for any other address.</summary>
+    internal static string? PageOf(string address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host == "0.0.0.1"
+            ? uri.PathAndQuery.TrimStart('/') : null;
+
+    /// <summary>Place and size, and for another full window the page it shows, for the next start.</summary>
+    internal void SavePlacement()
+    {
+        if (_placement is null) return;
+        _placement.Save(this);
+        try { if (!_main && _web is { } web && PageOf(web.Source) is { } page && !page.StartsWith("fenetre/", StringComparison.Ordinal)) _placement.Page = page; }
+        catch (Exception exception) when (exception is COMException or InvalidOperationException) { }
     }
 
     private WindowState _beforeFullScreen;

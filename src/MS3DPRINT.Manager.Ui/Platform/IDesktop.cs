@@ -37,6 +37,21 @@ public interface IDesktop
 
     void CloseWindow(string path);
 
+    /// <summary>Opens one more full window of the application on this page (double screen); there can be several.</summary>
+    void NewWindow(string path) { }
+
+    /// <summary>
+    /// False in the other full windows: what runs once for the whole application (updates, close choice, start-up) stays
+    /// in the main one.
+    /// </summary>
+    bool IsMainWindow => true;
+
+    /// <summary>
+    /// A client, project or task was written while this window was not the one in use (another window, the phone…): the
+    /// page reloads what it shows. Never raised in the window being worked in, so a form being filled is not reset.
+    /// </summary>
+    event Action? WorkspaceChanged { add { } remove { } }
+
     /// <summary>The main window came back to the front.</summary>
     event Action? Activated;
 

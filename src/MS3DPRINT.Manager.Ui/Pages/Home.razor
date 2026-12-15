@@ -301,8 +301,13 @@
         if (mail is not null) mail.Changed += OnData;
         // The day and « depuis 26 min » move on even when nothing reports.
         clock = new Timer(_ => OnData(), null, 60_000, 60_000);
+        Desktop.WorkspaceChanged += OnWorkspaceChanged;
         await LoadDashboard();
     }
+
+    // Written in another window or by the phone while this one was not in use: the list follows.
+    private void OnWorkspaceChanged() => _ = InvokeAsync(async () => { await LoadDashboard(); StateHasChanged(); });
+
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -492,6 +497,7 @@
         if (inbox is not null) inbox.Changed -= OnData;
         if (mail is not null) mail.Changed -= OnData;
         clock?.Dispose();
+        Desktop.WorkspaceChanged -= OnWorkspaceChanged;
         foreach (var id in feeds.Keys) Cameras.Release(id);
     }
 
