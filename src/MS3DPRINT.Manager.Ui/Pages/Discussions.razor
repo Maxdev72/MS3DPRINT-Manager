@@ -103,9 +103,9 @@
                         @* Two tabs, each with its unread count (as the folders), and « Non lus » that applies to the tab shown. *@
                         <div class="mail-views">
                             <div class="segmented" role="group" aria-label="Messages affichés">
-                                @foreach (var (key, label, unread) in new[] { ("main", "Principales", InboxUnread(true)), ("other", "Autres", InboxUnread(false)) })
+                                @foreach (var (key, label, unread) in new[] { ("main", "Principales", InboxUnread(true)), ("other", "Autres", InboxUnread(false)), ("requests", "Demandes", 0) })
                                 {
-                                    <button type="button" class="@(view == key ? "on" : "")" aria-pressed="@((view == key).ToString().ToLowerInvariant())" title="@(key == "main" ? "Clients, demandes et messages écrits par une personne" : "Newsletters et notifications automatiques")" @onclick="() => view = key">@label@if (unread > 0) { <span class="tab-count num" aria-label="@($"{unread} non lus")">@unread</span> }</button>
+                                    <button type="button" class="@(view == key ? "on" : "")" aria-pressed="@((view == key).ToString().ToLowerInvariant())" title="@(key switch { "main" => "Clients, demandes et messages écrits par une personne", "other" => "Newsletters et notifications automatiques", _ => "Conversations rattachées à une demande ou à vérifier" })" @onclick="() => view = key">@label@if (unread > 0) { <span class="tab-count num" aria-label="@($"{unread} non lus")">@unread</span> }</button>
                                 }
                             </div>
                             <button type="button" class="chip @(unreadOnly ? "on" : "")" aria-pressed="@unreadOnly.ToString().ToLowerInvariant()" title="N’afficher que les messages non lus" @onclick="() => unreadOnly = !unreadOnly"><Icon Name="mail" Size="14" />Non lus</button>
@@ -132,14 +132,14 @@
                 <div class="mail-rows" @onkeydown="e => ListKey(e, shown)">
                     @if (shown.Count == 0)
                     {
-                        <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun message ne correspond." : folder != "inbox" ? "Ce dossier est vide." : unreadOnly ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : mail.LastSync is null ? "Première relève en cours…" : "Boîte de réception vide.")</p>
+                        <p class="muted discussions-empty">@(search.Length > 0 ? "Aucun message ne correspond." : folder != "inbox" ? "Ce dossier est vide." : unreadOnly ? "Tout est lu." : view == "other" ? "Aucune newsletter ni notification." : view == "requests" ? "Aucune conversation liée à une demande." : mail.LastSync is null ? "Première relève en cours…" : "Boîte de réception vide.")</p>
                     }
                     @foreach (var c in shown.Take(limit))
                     {
                         var last = c.Last;
                         var on = c.Id == selected;
-                        // As in the message read: the request joined, or the one in progress for the sender, never a closed one.
-                        var request = inbox?.LinkedRequest(c.Messages) ?? inbox?.OpenRequest(c.Address)?.Data.Ref;
+                        // As in the message read: the request joined (plain tag) or suggested (dashed tag), never a closed one.
+                        var link = MailLinks.LinkOf(inbox, c);
                         <div class="mail-row @(on ? "on" : "") @(c.Unread > 0 ? "unread" : "") @(picked.Contains(c.Id) ? "picked" : "")">
                             <input type="checkbox" class="mail-pick" checked="@picked.Contains(c.Id)" aria-label="@("Sélectionner : " + c.Name + ", " + c.Subject)" @onchange="e => Pick(c.Id, e.Value is true)" />
                             <button type="button" class="mail-row-main" aria-current="@(on ? "true" : null)" @onclick="() => Open(c)">
@@ -147,7 +147,8 @@
                                 <span class="mail-row-top">
                                     <span class="li-title">@(folder is "sent" or "drafts" ? "À : " + c.Name : c.Name)@if (c.Messages.Count > 1) { <span class="faint mail-row-n">@c.Messages.Count</span> }</span>
                                     @if (Replies.ContainsKey(c.Id)) { <span class="badge">Brouillon</span> }
-                                    @if (request is not null) { <span class="badge warn">@request</span> }
+                                    @if (link is { Linked: true }) { <span class="badge warn" title="Rattachée à la demande @link.Ref">@link.Ref</span> }
+                                    else if (link is not null) { <span class="badge hint" title="@("Demande suggérée : " + link.Why)">@link.Ref</span> }
                                     else if (ClientOf(c.Address) is not null) { <span class="badge ok">Client</span> }
                                     @if (c.Messages.Any(m => m.Attachments.Length > 0)) { <span class="mail-clip" title="Pièces jointes" role="img" aria-label="Pièces jointes"><Icon Name="clip" Size="14" /></span> }
                                     <span class="faint num">@When(last.At)</span>
@@ -196,6 +197,9 @@
                     <label class="compose-row"><span>Objet</span><input id="reply-subject" @bind="subject" @bind:event="oninput" maxlength="250" /></label>
                 </div>
                 <RichEditor @ref="replyEditor" @bind-Value="body" Label="Réponse" Placeholder="Votre réponse…" Rows="10" />
+                @{ var quoted = rc.Messages.LastOrDefault(MailCenter.IsReceived) ?? rc.Last; }
+                @* Sent with the reply, under it (Quote); folded here so the reply keeps the room. *@
+                <details class="reply-quote"><summary><Icon Name="reply" Size="13" />Message cité · @QuoteHead(quoted, rc)</summary><p>@quoted.Text.Trim()</p></details>
                 <div class="mail-compose-foot">
                 <TemplateMenu Anchor="tpl-reply" Templates="templates" Signed="@(writing.Signature.Trim().Length > 0)" OnPick="model => InsertTemplate(model, rc)" OnManage="ManageTemplates" />
                 <AttachmentList Files="files" Disabled="busy" />
@@ -229,7 +233,8 @@
     private bool busy, showLast;
     // The reply window: "" normal, "min" folded down to its title bar, "max" over the whole page.
     private string replySize = "";
-    // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices.
+    // Principales: people (clients, requests, anyone who writes by hand); Autres: newsletters and automatic notices; Demandes: the
+    // conversations joined to a request or suggested for one.
     private string view = "main";
     private bool unreadOnly;
     private int limit = 100;
@@ -269,7 +274,12 @@
         {
             (folder, account) = (place, mail.Accounts.Count > 1 ? "" : found.Last.AccountId);
             _ = Open(found);
-            if (query["repondre"] == "1") StartReply(null);
+            if (query["repondre"] == "1")
+            {
+                StartReply(null);
+                // From a request: the usual words for its stage, unless a reply is already begun.
+                if (query["texte"] is { Length: > 0 } words && Blank(body)) body = MailCenter.TextToHtml(words);
+            }
         }
         _ = LoadClients();
         // The loop syncs every three minutes; opening the page brings an old copy up to date at once.
@@ -336,7 +346,7 @@
 
     private List<MailCenter.Conversation> Shown() => Conversations()
         .Where(c => !hidden.Contains(c.Id))
-        .Where(c => c.Id == selected || folder != "inbox" || IsMain(c) == (view == "main") && (!unreadOnly || c.Unread > 0))
+        .Where(c => c.Id == selected || folder != "inbox" || (view == "requests" ? MailLinks.LinkOf(inbox, c) is not null : IsMain(c) == (view == "main")) && (!unreadOnly || c.Unread > 0))
         .Where(c => search.Length == 0 || Matches(c.Name) || Matches(c.Address) || c.Messages.Any(m => Matches(m.Subject) || Matches(m.Text)))
         .ToList();
     private bool Matches(string value) => French.CompareInfo.IndexOf(value, search.Trim(), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
@@ -351,7 +361,6 @@
 
     private bool IsMain(MailCenter.Conversation c) => mail!.IsMain(c);
 
-    private QuoteInbox.LocalQuote? RequestOf(string address) => MailLinks.RequestOf(inbox, address);
     private ClientSummary? ClientOf(string address) => MailLinks.ClientOf(clients, address);
 
     private void ChangeFolder(string accountId, string id)
@@ -497,7 +506,7 @@
     private void StartReply(string[]? everyone)
     {
         if (everyone is not null) ReplyAll(everyone);
-        (replying, focusReply, replySize) = (true, true, "");
+        (replying, focusReply, replySize) = (true, true, Opening);
         // One window in front at a time: the new message folds down beside.
         Compose.Minimize();
     }
@@ -512,7 +521,7 @@
         Notifications.Notify("Réponse effacée.", action: ("Rétablir", () => _ = InvokeAsync(() =>
         {
             Replies[id] = kept;
-            if (selected == id) { Restore(id); replySize = ""; }
+            if (selected == id) { Restore(id); replySize = Opening; }
             StateHasChanged();
         })));
     }
@@ -551,9 +560,7 @@
     /// <summary>The open conversation read like a mail: actions, subject, the last message open, the earlier ones folded, the reply beneath.</summary>
     private RenderFragment Reader(MailCenter.Conversation c) => __builder =>
     {
-        var request = RequestOf(c.Address);
-        var linked = inbox?.LinkedRequest(c.Messages);
-        var running = linked is null ? inbox?.OpenRequest(c.Address) : null;
+        var link = folder is "drafts" or "junk" or "trash" ? null : MailLinks.LinkOf(inbox, c);
         var client = ClientOf(c.Address);
         var latest = c.Messages[^1];
         <header class="mail-read-head">
@@ -583,8 +590,8 @@
                 }
             </div>
             <h2>@(c.Subject.Length > 0 ? c.Subject : "(sans objet)")</h2>
-            @* What the workshop knows of the sender: the client, its open projects, its request, or the way to make one. *@
-            @if (client is not null || request is not null || IsMain(c) && folder is not ("sent" or "drafts" or "junk" or "trash"))
+            @* What the workshop knows of the sender: the client, its open projects, and the request of the conversation (joined, suggested, or none). *@
+            @if (client is not null || link is not null || inbox is not null && IsMain(c) && folder is not ("drafts" or "junk" or "trash"))
             {
                 <div class="mail-context">
                     @if (client is not null)
@@ -595,18 +602,7 @@
                             <a class="mail-context-link" href="@MS3DPRINT.Manager.Ui.Components.Projects.ProjectVisuals.SheetUrl(p)"><Icon Name="folder" Size="13" />@p.Reference · @p.ProjectName</a>
                         }
                     }
-                    @* One request per conversation: joined, it is a link; its sender with a request in progress, the mail joins that one rather than making a second. *@
-                    @if (linked is not null) { <a class="badge warn" href="demandes?ref=@linked">Demande @linked</a> }
-                    else if (running is not null)
-                    {
-                        <a class="badge warn" href="demandes?ref=@running.Data.Ref">Demande @running.Data.Ref en cours</a>
-                        @if (folder is not ("drafts" or "junk" or "trash")) { <button type="button" class="btn small" disabled="@busy" @onclick="() => LinkToRequest(c, running.Data.Ref)"><Icon Name="plus" Size="14" />Rattacher à @running.Data.Ref</button> }
-                    }
-                    else
-                    {
-                        @if (request is not null) { <a class="badge" href="demandes?ref=@request.Data.Ref">Demande @request.Data.Ref</a> }
-                        @if (folder is not ("sent" or "drafts" or "junk" or "trash")) { <button type="button" class="btn small" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
-                    }
+                    @if (inbox is not null && folder is not ("drafts" or "junk" or "trash")) { @RequestField(c, link) }
                 </div>
             }
         </header>
@@ -877,7 +873,24 @@
         if (replying) replySize = "min";
     }
 
-    private void SizeReply(string size) => (replySize, focusReply) = (size, size != "min");
+    private void SizeReply(string size)
+    {
+        (replySize, focusReply) = (size, size != "min");
+        if (size != "min" && Services.GetService<UiPreferences>() is { } prefs) prefs.ComposeLarge = size == "max";
+    }
+
+    /// <summary>The size a reply opens at: the last one chosen for a window of writing, the whole page at first.</summary>
+    private string Opening => Services.GetService<UiPreferences>()?.ComposeLarge == false ? "" : "max";
+
+    /// <summary>The message answered, as Gmail quotes it under the reply: « Le …, X a écrit : » then the message in a quote.</summary>
+    private string Quote(MailCenter.Conversation c)
+    {
+        var m = c.Messages.LastOrDefault(MailCenter.IsReceived) ?? c.Last;
+        return "<br><div>" + Html(QuoteHead(m, c)) + "</div><blockquote>" + Html(m.Text.Trim()) + "</blockquote>";
+    }
+
+    private string QuoteHead(MailCenter.Message m, MailCenter.Conversation c) =>
+        $"Le {m.At.ToLocalTime().ToString("d MMMM yyyy à HH:mm", French)}, {(MailCenter.IsReceived(m) ? (c.Name == c.Address ? c.Address : $"{c.Name} <{m.FromAddress}>") : mail!.Accounts.FirstOrDefault(a => a.Id == m.AccountId)?.Address ?? "")} a écrit :";
 
     private async Task ReplyKey(KeyboardEventArgs e, MailCenter.Conversation c)
     {
@@ -958,7 +971,7 @@
 
     private Task Send(MailCenter.Conversation c) => Run(async () =>
     {
-        await mail!.SendAsync(from, c.Address, subject, body, Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), html: true, draft: replyDraft);
+        await mail!.SendAsync(from, c.Address, subject, body + Quote(c), Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), html: true, draft: replyDraft);
         Reset();
         Replies.Remove(c.Id);
         showLast = true;
@@ -966,7 +979,7 @@
 
     /// <summary>The message being written kept in Brouillons on the server (found again here, in Thunderbird or the webmail).</summary>
     private Task SaveDraft(MailCenter.Conversation c) => Run(async () =>
-        replyDraft = await mail!.SaveDraftAsync(from, c.Address, subject, body, Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), replyDraft),
+        replyDraft = await mail!.SaveDraftAsync(from, c.Address, subject, body + Quote(c), Parent(c.Messages.LastOrDefault(MailCenter.IsReceived)), files.ToArray(), Addresses(replyCc), replyDraft),
         "Brouillon enregistré dans la boîte.");
 
     /// <summary>The message prepared by another page (a request's client); a message already begun is replaced only if the user agrees.</summary>
@@ -1015,6 +1028,39 @@
 
     private Task OpenAttachment(MailCenter.Message m, int index) => Run(async () => await Opener.Open(await mail!.SaveAttachmentAsync(m, index)), null);
 
+    /// <summary>
+    /// The one field of the request of a conversation: joined (Changer, Détacher), suggested with its reason (Rattacher, Ignorer,
+    /// Autre demande), or none (Rattacher à, Créer une demande). The list offers the requests in progress, the sender's first.
+    /// </summary>
+    private RenderFragment RequestField(MailCenter.Conversation c, MailLinks.RequestLink? link) => __builder =>
+    {
+        var item = link is null ? null : inbox!.Current.Items.GetValueOrDefault(link.Ref);
+        <div class="mail-request @(link is { Linked: false } ? "hint" : "")" role="group" aria-label="Demande de la conversation">
+            <span class="mail-request-label">Demande</span>
+            @if (link is { } l)
+            {
+                <a class="mail-request-ref" href="@("demandes?ref=" + Uri.EscapeDataString(l.Ref))"><span class="num">@l.Ref</span>@(item is null ? "" : " · " + item.Data.FullName)</a>
+                @if (l.Linked) { <span class="faint">rattachée</span> }
+                else { <span class="faint">suggestion : @l.Why</span> }
+            }
+            else { <span class="faint">aucune</span> }
+            @if (link is { Linked: false } hint)
+            {
+                <button type="button" class="btn small primary" disabled="@busy" @onclick="() => LinkToRequest(c, hint.Ref)">Rattacher</button>
+                <button type="button" class="btn small" disabled="@busy" @onclick="() => IgnoreSuggestion(c)">Ignorer</button>
+            }
+            @if (link is { Linked: true }) { <button type="button" class="btn small" disabled="@busy" @onclick="() => Detach(c, link.Ref)">Détacher</button> }
+            @if (MailLinks.Choices(inbox!, c.Address).Where(q => q.Data.Ref != link?.Ref).ToList() is { Count: > 0 } choices)
+            {
+                <select class="select mail-request-pick" aria-label="@(link is { Linked: true } ? "Rattacher à une autre demande" : "Rattacher à une demande")" value="" disabled="@busy" @onchange="e => Choose(c, link, e.Value as string)">
+                    <option value="">@(link is { Linked: true } ? "Changer…" : link is null ? "Rattacher à…" : "Autre demande…")</option>
+                    @foreach (var q in choices) { <option value="@q.Data.Ref">@q.Data.Ref · @q.Data.FullName</option> }
+                </select>
+            }
+            @if (link is not { Linked: true } && folder != "sent") { <button type="button" class="btn small" @onclick="() => NewRequest(c)"><Icon Name="plus" Size="14" />Créer une demande</button> }
+        </div>
+    };
+
     private async Task LinkToRequest(MailCenter.Conversation c, string reference)
     {
         try
@@ -1023,6 +1069,27 @@
             Notifications.Notify($"Conversation rattachée à la demande {reference}.", action: ("Ouvrir la demande", () => Nav.NavigateTo("demandes?ref=" + Uri.EscapeDataString(reference))));
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException) { Notifications.Notify("La conversation n’a pas pu être rattachée.", error: true, detail: ex.Message); }
+    }
+
+    /// <summary>Another request from the list: a joined conversation leaves its request first (a message belongs to one request only).</summary>
+    private async Task Choose(MailCenter.Conversation c, MailLinks.RequestLink? link, string? reference)
+    {
+        if (string.IsNullOrEmpty(reference)) return;
+        if (link is { Linked: true }) await inbox!.UnlinkAsync(c.Messages);
+        await LinkToRequest(c, reference);
+    }
+
+    /// <summary>Taken from its request, never joined again on its own; « Annuler » joins it back.</summary>
+    private async Task Detach(MailCenter.Conversation c, string reference)
+    {
+        await inbox!.UnlinkAsync(c.Messages);
+        Notifications.Notify($"Conversation détachée de la demande {reference}.", action: ("Annuler", () => _ = InvokeAsync(async () => { await LinkToRequest(c, reference); StateHasChanged(); })));
+    }
+
+    private async Task IgnoreSuggestion(MailCenter.Conversation c)
+    {
+        await inbox!.IgnoreSuggestionAsync(c.Messages);
+        Notifications.Notify("Suggestion ignorée : elle ne sera plus proposée pour cette conversation.");
     }
 
     private void NewRequest(MailCenter.Conversation c)

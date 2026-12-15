@@ -98,6 +98,34 @@ public sealed class MailCenterTests : IDisposable
     }
 
     [Fact]
+    public void TablesAndQuotesAreStyledInlineAndReadInText()
+    {
+        var html = MailCenter.Inline("<table><tbody><tr><th>Pièce</th><td colspan=\"2\">2 €</td></tr></tbody></table><blockquote>Avant</blockquote><td style=\"x\">gardé</td>");
+        Assert.StartsWith("<table style=\"border-collapse:collapse", html);
+        Assert.Contains("<th style=\"border:1px solid #ccc", html);
+        Assert.Contains("<td style=\"border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top\" colspan=\"2\">", html);
+        Assert.Contains("<blockquote style=\"margin:0 0 0 .8ex", html);
+        Assert.Contains("<td style=\"x\">gardé", html);
+        Assert.Equal("Pièce\t2 €", MailCenter.PlainText("<table><tr><th>Pièce</th><td>2 €</td></tr></table>"));
+    }
+
+    [Fact]
+    public void TheWindowForWritingOpensAtTheLastSizeChosen()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "manager-interface-" + Guid.NewGuid() + ".json");
+        try
+        {
+            Assert.True(new Platform.UiPreferences(path).ComposeLarge);
+            new Platform.UiPreferences(path).ComposeLarge = false;
+            Assert.False(new Platform.UiPreferences(path).ComposeLarge);
+            var state = new Platform.ComposeState { Opening = "" };
+            state.Show();
+            Assert.Equal("", state.Size);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void ListsKeepTheirLinesInTheTextVersion() =>
         Assert.Equal("Bonjour\n• un\n• deux\nMerci", MailCenter.PlainText("<div>Bonjour</div><ul><li>un</li><li>deux</li></ul><div>Merci</div>"));
 
@@ -235,7 +263,7 @@ public sealed class MailCenterTests : IDisposable
         await quotes.SyncMailAsync(); // nothing taken twice
 
         // Only links: the answer and what was sent with the reference, never their text (it stays in Discussions).
-        var mails = quotes.Current.Mail;
+        var mails = quotes.Current.Mail.Where(m => m.Ref is not null).ToArray();
         Assert.Equal(["<1@x>", "<4@x>"], mails.Select(m => m.Id).Order());
         Assert.All(mails, m => Assert.Equal("MS3-2412-001", m.Ref));
         Assert.All(mails, m => Assert.Equal("", m.Text));
@@ -243,9 +271,10 @@ public sealed class MailCenterTests : IDisposable
         Assert.Contains(quotes.Current.Items["MS3-2412-001"].Journal, j => j.Text.StartsWith("Réponse reçue"));
         Assert.Equal("contact@ms3dprint.fr", quotes.MailAddress);
 
-        // The sender of a request in progress, without reference: nothing waits « à trier »; Discussions offers to join it, once.
+        // The sender of a request in progress, without reference: only suggested; Discussions offers to join it, once.
         var lucas = quotes.Mailbox!.Find("<2@x>")!.Value.Conversation;
         Assert.Null(quotes.LinkedRequest(lucas.Messages));
+        Assert.Equal("MS3-2412-002", quotes.SuggestionFor(lucas.Messages)?.Ref);
         Assert.Equal("MS3-2412-002", quotes.OpenRequest("Lucas@example.invalid")!.Data.Ref);
         await quotes.LinkAsync("MS3-2412-002", lucas.Messages);
         await quotes.LinkAsync("MS3-2412-001", lucas.Messages); // already joined: not taken by another request

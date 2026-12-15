@@ -557,6 +557,7 @@ public sealed partial class AutonomousWorkshopPage : UserControl
             ActionRow(actions), message
         };
         if (ClientDetails(client, page: true) is Panel { Children.Count: > 0 } details) parts.AddRange([UiKit.Overline("Coordonnées"), details]);
+        parts.AddRange(ReviewBlock(client, Again));
         parts.Add(UiKit.Overline(projects.Length > 0 ? $"Projets · {projects.Length}" : "Projets"));
         parts.Add(projects.Length > 0 ? Group(null, projects) : UiKit.Muted("Aucun projet pour ce client."));
         ShowDetails(WorkshopControls.ClientName(client), to, [.. parts]);

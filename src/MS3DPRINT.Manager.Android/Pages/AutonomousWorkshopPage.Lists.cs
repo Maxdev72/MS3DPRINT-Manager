@@ -113,6 +113,12 @@ public sealed partial class AutonomousWorkshopPage
     private int ClientRows(WorkshopState state, string query)
     {
         SetAdd("Nouveau client", true);
+        if (query.Length == 0)
+        {
+            var now = DateTimeOffset.Now;
+            AddGroup("Avis Google à demander", ReviewsDue(state).Select(client => (Control)Row(WorkshopControls.ClientName(client),
+                ReviewFollowUp.ToRemind(client, now) ? "À relancer une fois" : "Livré récemment", "WorkshopReviewRow-" + client.Id, () => ShowClient(client))));
+        }
         var clients = state.Clients.Where(client => Matches(query, WorkshopControls.ClientName(client), client.ClientCode,
             client.PrimaryContact?.Email, City(client.Address))).OrderBy(WorkshopControls.ClientName, StringComparer.CurrentCultureIgnoreCase).ToArray();
         AddGroup(clients.Length > 0 ? $"{clients.Length} client{(clients.Length > 1 ? "s" : "")}" : null, clients.Select(client =>

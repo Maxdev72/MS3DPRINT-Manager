@@ -102,6 +102,8 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     public IReadOnlyDictionary<string, string> BoxErrors { get; private set; } = new Dictionary<string, string>();
     public DateTimeOffset? LastSync { get; private set; }
     public event Action? Changed;
+    /// <summary>A message has left: its recipients (to and cc) and its body.</summary>
+    public event Action<string[], string>? Sent;
     public IReadOnlyList<Account> Accounts { get { EnsureLoaded(); return accounts; } }
     private string AccountsPath => Path.Combine(directory, "comptes");
     private string BoxPath(string id) => Path.Combine(directory, id + ".boite");
@@ -604,7 +606,9 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
 
     /// <summary>The text of an HTML-only message: line breaks kept, markup and scripts dropped.</summary>
     public static string PlainText(string? html) => Blank().Replace(WebUtility.HtmlDecode(Tags().Replace(html ?? "",
-        m => ListItem().IsMatch(m.Value) ? "• " : LineEnd().IsMatch(m.Value) ? "\n" : "")), "\n\n").Trim();
+        m => ListItem().IsMatch(m.Value) ? "• " : LineEnd().IsMatch(m.Value) ? "\n" : CellEnd().IsMatch(m.Value) ? "\t" : "")), "\n\n").Trim();
+    [GeneratedRegex(@"^</t[dh]\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CellEnd();
     [GeneratedRegex(@"^<li\b", RegexOptions.IgnoreCase)]
     private static partial Regex ListItem();
     [GeneratedRegex(@"^<(br|/p|/div|/li|/h\d|/tr|/blockquote)\b", RegexOptions.IgnoreCase)]
@@ -772,6 +776,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
             await smtp.SendAsync(message, timeout.Token);
         }
         lock (sends) sends.Add((account.Id, DateTimeOffset.Now));
+        Sent?.Invoke([recipient.Address, .. copies.Select(c => c.Address)], body);
         // The copy in Envoyés (IONOS) and the draft's removal go on behind: the message has left, no need to wait for them.
         _ = Task.Run(() => FileSentAsync(account, server, message, body, files, draft));
         return message.MessageId ?? "";
@@ -900,7 +905,21 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     }
 
     private static string Page(string html) => "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><div style=\"font-family:'Segoe UI',Arial,sans-serif;font-size:14px;line-height:1.5\">"
-        + html + "</div></body></html>";
+        + Inline(html) + "</div></body></html>";
+
+    /// <summary>
+    /// Mail programs drop style sheets: the tables pasted in the editor (ui.js keeps them bare) and the quoted message get their
+    /// look inline, as Gmail does.
+    /// </summary>
+    public static string Inline(string html) => CellTag().Replace(BareTag().Replace(html, m => m.Groups[1].Value.ToLowerInvariant() switch
+    {
+        "table" => "<table style=\"border-collapse:collapse;margin:8px 0\"",
+        _ => "<blockquote style=\"margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex;color:#555\""
+    }), m => m.Value + " style=\"border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top\"");
+    [GeneratedRegex(@"<(table|blockquote)(?=[\s>])(?![^>]*\bstyle=)", RegexOptions.IgnoreCase)]
+    private static partial Regex BareTag();
+    [GeneratedRegex(@"<t[dh](?=[\s>])(?![^>]*\bstyle=)", RegexOptions.IgnoreCase)]
+    private static partial Regex CellTag();
 
     /// <summary>What the copy keeps of a message sent or saved from here, until the next pass brings the server's.</summary>
     private static Message Local(Account account, string folder, MimeMessage message, string body, bool html, IReadOnlyList<string> files) =>

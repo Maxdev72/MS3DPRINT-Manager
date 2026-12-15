@@ -370,7 +370,7 @@
         dueTasks = tasks.Where(t => !t.IsDeleted && !t.IsCompleted && t.DueDate <= today).OrderBy(t => t.DueDate).ThenByDescending(t => (int)t.Priority).ToArray();
         var requests = inbox?.Current.Items.Values.ToArray() ?? [];
         actions = Dashboard.Actions(Monitor.Printers, tasks, requests, dashboard.Dated.Where(p => p.Profile!.DueDate < today),
-            dashboard.IncompleteProjects, dashboard.IncompleteClients, now);
+            dashboard.IncompleteProjects, dashboard.IncompleteClients, now, dashboard.ReviewsToAsk, dashboard.ReviewsToRemind);
         day = Dashboard.Day(Monitor.Printers, dashboard.Dated.Where(p => p.Profile!.DueDate == today), now);
         week = Dashboard.Week(dashboard.Dated, tasks, today);
         stages = Dashboard.Stages(requests);

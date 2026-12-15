@@ -49,7 +49,10 @@ public sealed class ComposeState
         Files.Clear();
     }
 
-    public void Show() { (Open, Size, Focus) = (true, "", true); Notify(); }
+    /// <summary>The size it opens at: "max" or "", the last one chosen (UiPreferences.ComposeLarge, set by ComposeWindow).</summary>
+    public string Opening { get; set; } = "max";
+
+    public void Show() { (Open, Size, Focus) = (true, Opening, true); Notify(); }
     public void Minimize() { if (Open) { Size = "min"; Notify(); } }
     /// <summary>Closing keeps what is written (Écrire brings it back); an empty message is simply forgotten.</summary>
     public void Close() { Open = false; Notify(); }

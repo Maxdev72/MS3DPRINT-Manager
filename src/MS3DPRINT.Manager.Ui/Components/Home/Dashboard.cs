@@ -32,7 +32,7 @@ public static class Dashboard
     /// </summary>
     public static IReadOnlyList<Action> Actions(IReadOnlyList<WatchedPrinter> printers, IEnumerable<WorkTask> tasks,
         IEnumerable<QuoteInbox.LocalQuote> requests, IEnumerable<ProjectSummary> lateProjects, int incompleteProjects, int incompleteClients,
-        DateTime now)
+        DateTime now, int reviewsToAsk = 0, int reviewsToRemind = 0)
     {
         var today = DateOnly.FromDateTime(now);
         var list = new List<Action>();
@@ -59,6 +59,10 @@ public static class Dashboard
             list.Add(new(4, $"Compléter {incompleteProjects} fiche{(incompleteProjects > 1 ? "s" : "")} de projet", "dossiers sans fiche", "projets?statut=TODO", "Voir les projets"));
         if (incompleteClients > 0)
             list.Add(new(4, $"Compléter {incompleteClients} fiche{(incompleteClients > 1 ? "s" : "")} client", "dossiers sans fiche", $"clients?type={Uri.EscapeDataString("Fiche à compléter")}", "Voir les clients"));
+        if (reviewsToAsk > 0)
+            list.Add(new(4, reviewsToAsk == 1 ? "Demander un avis Google à 1 client" : $"Demander un avis Google à {reviewsToAsk} clients", "livré ces 30 derniers jours", "clients?avis=demander", "Voir les clients"));
+        if (reviewsToRemind > 0)
+            list.Add(new(4, reviewsToRemind == 1 ? "Relancer 1 demande d’avis" : $"Relancer {reviewsToRemind} demandes d’avis", "demandé il y a plus de 15 jours, une seule relance", "clients?avis=relancer", "Voir les clients"));
         return list;
     }
 
@@ -125,7 +129,7 @@ public static class Dashboard
     /// </summary>
     public static readonly (string Id, string Label, (int W, int H)[] Sizes)[] Tiles =
     [
-        ("now", "Maintenant", [(1, 2), (2, 2), (3, 2)]),
+        ("now", "Maintenant", [(1, 2), (2, 1), (2, 2), (3, 1), (3, 2)]),
         ("kpis", "Chiffres", [(1, 2), (2, 1), (3, 1)]),
         ("atelier", "À l’atelier", Sizes(1..3, 2..6)),
         ("journee", "La journée", Sizes(1..2, 1..6)),

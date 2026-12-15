@@ -40,7 +40,8 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
     public sealed record Entry(DateTimeOffset At, string Text);
     public sealed record Conversion(string ProjectName, string? ClientPath);
     public sealed record LocalQuote(Quote Data, List<Entry> Journal, Pending? Pending = null, string? Conflict = null,
-        DateOnly? Expires = null, DateOnly? Deposit = null, string? ProjectPath = null, Conversion? ToConvert = null);
+        DateOnly? Expires = null, DateOnly? Deposit = null, string? ProjectPath = null, Conversion? ToConvert = null,
+        decimal? Amount = null);
     public sealed record State
     {
         public List<QuoteMail> Mail { get; init; } = [];
@@ -48,7 +49,16 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         public string? Source { get; set; }
         public DateTimeOffset? LastSync { get; set; }
         public Dictionary<string, LocalQuote> Items { get; init; } = [];
+        /// <summary>Requests deleted here, kept whole (with their mail links) so the deletion can be undone and the site's copy is not taken in again.</summary>
+        public Dictionary<string, Removed> Deleted { get; init; } = [];
+        /// <summary>Mails detached from a request or whose suggestion was ignored: the automatic linking never takes their conversation again.</summary>
+        public HashSet<string> Refused { get; init; } = [];
+        /// <summary>When each request was last opened (Unix seconds): a client's answer after it, and after our last mail, is new.</summary>
+        public Dictionary<string, long> Seen { get; init; } = [];
+        /// <summary>Other addresses learned for a request (a colleague of the client): their mails are suggested for it.</summary>
+        public Dictionary<string, List<string>> Addresses { get; init; } = [];
     }
+    public sealed record Removed(DateTimeOffset At, LocalQuote Item, QuoteMail[] Mail);
     private sealed record Event(string Ref, string Type);
     private sealed record EventPage(Event[] Events, long Next, bool More);
     private sealed record Snapshot(Quote[] Submissions, long Next);
@@ -254,6 +264,78 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         finally { gate.Release(); Changed?.Invoke(); }
     }
 
+    /// <summary>
+    /// Deletes a request from the workshop and the phone: one entered by hand loses its file, one of the site stays on the site
+    /// but is no longer taken in. Its project and its mails are untouched; the request is kept whole for <see cref="RestoreAsync"/>.
+    /// </summary>
+    public async Task DeleteAsync(string reference)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            if (!state.Items.TryGetValue(reference, out var item)) throw new InvalidOperationException("Cette demande n’existe plus.");
+            item.Journal.Add(new(DateTimeOffset.Now, "Demande supprimée"));
+            state.Deleted[reference] = new(DateTimeOffset.Now, item with { Pending = null, Conflict = null }, [.. state.Mail.Where(m => m.Ref == reference)]);
+            Erase(state, reference);
+            // Save never deletes a request entered by hand (its file may come from the phone): done here, once.
+            if (item.Data.Manual && ManualFolder is { } folder) File.Delete(Path.Combine(folder, reference + ".json"));
+            Save(state);
+            Current = state;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>Puts back a deleted request as it was, with its mail links.</summary>
+    public async Task RestoreAsync(string reference)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            if (!state.Deleted.Remove(reference, out var removed)) throw new InvalidOperationException("Cette demande n’est plus dans les demandes supprimées.");
+            removed.Item.Journal.Add(new(DateTimeOffset.Now, "Suppression annulée"));
+            state.Items[reference] = removed.Item;
+            foreach (var mail in removed.Mail)
+            {
+                // Taken by another request meanwhile: it stays there.
+                if (state.Mail.Any(x => x.Id == mail.Id && x.Ref is not null)) continue;
+                state.Mail.RemoveAll(x => x.Id == mail.Id);
+                state.Mail.Add(mail);
+            }
+            Save(state);
+            Current = state;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>The request has been looked at: the client's answers so far are no longer new.</summary>
+    public async Task MarkSeenAsync(string reference)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            if (!state.Items.ContainsKey(reference)) return;
+            state.Seen[reference] = DateTimeOffset.Now.ToUnixTimeSeconds();
+            Save(state);
+            Current = state;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>
+    /// The client wrote since we last answered and since the request was last opened. Before <see cref="State.Seen"/> existed,
+    /// only the answer to our last mail counts: an old request does not light up for answers already dealt with.
+    /// </summary>
+    public bool HasNewAnswer(string reference)
+    {
+        var mails = Current.Mail.Where(m => m.Ref == reference).ToArray();
+        var lastIn = mails.Where(m => m.State == "received").Select(m => m.At.ToUnixTimeSeconds()).DefaultIfEmpty(0).Max();
+        var lastOut = mails.Where(m => m.State is "sent" or "sent_pending_copy").Select(m => m.At.ToUnixTimeSeconds()).DefaultIfEmpty(0).Max();
+        return lastIn > 0 && lastIn > lastOut && lastIn > Current.Seen.GetValueOrDefault(reference);
+    }
+
     private async Task Refresh(State state, Settings settings)
     {
         using var response = await Send(settings, HttpMethod.Get, "submissions");
@@ -300,7 +382,8 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         finally { gate.Release(); }
     }
 
-    public async Task EditAsync(string reference, string note, StageUpdate? update, DateOnly? expires, DateOnly? deposit, string? projectPath, Conversion? conversion = null)
+    /// <param name="amount">The amount of the quote sent (kept on this PC only); null keeps the one noted.</param>
+    public async Task EditAsync(string reference, string note, StageUpdate? update, DateOnly? expires, DateOnly? deposit, string? projectPath, Conversion? conversion = null, decimal? amount = null)
     {
         await gate.WaitAsync();
         try
@@ -311,7 +394,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
                 throw new InvalidOperationException("La fiche a changé. Rouvrez-la avant de modifier l’étape.");
             if (!string.IsNullOrWhiteSpace(note)) item.Journal.Add(new(DateTimeOffset.Now, note.Trim()));
             if (update is not null) item = WithStage(item, update);
-            state.Items[reference] = item with { Expires = expires, Deposit = deposit, ProjectPath = projectPath, ToConvert = conversion };
+            state.Items[reference] = item with { Expires = expires, Deposit = deposit, ProjectPath = projectPath, ToConvert = conversion, Amount = amount ?? item.Amount };
             Save(state);
             Current = state;
         }
@@ -351,6 +434,14 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         var applied = false;
         foreach (var (path, change) in changes.OrderBy(x => x.Change.At))
         {
+            // Deleted on the PC meanwhile: what the phone wrote goes to the request kept for « Annuler », nothing is recreated.
+            if (state.Deleted.TryGetValue(change.Ref, out var removed))
+            {
+                if (change.Note.Length > 0) removed.Item.Journal.Add(new(change.At, $"{change.Note.Trim()} (téléphone, après la suppression)"));
+                File.Delete(path);
+                applied = true;
+                continue;
+            }
             // The request itself may not have arrived from the phone yet: the change waits for it.
             if (!state.Items.TryGetValue(change.Ref, out var item)) continue;
             if (change.Note.Length > 0) item.Journal.Add(new(change.At, $"{change.Note.Trim()} (téléphone)"));
@@ -439,6 +530,8 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
 
     private static void Merge(State state, Quote quote)
     {
+        // Deleted here: the site still has it, the workshop no longer takes it in.
+        if (state.Deleted.ContainsKey(quote.Ref)) return;
         if (state.Items.TryGetValue(quote.Ref, out var item))
         {
             if (item.Data.StageVersion != quote.StageVersion)
@@ -479,7 +572,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
                 // An unreadable file (half-synced, edited by hand) is left untouched on disk rather than blocking every request.
                 try { item = JsonSerializer.Deserialize<LocalQuote>(File.ReadAllBytes(path), Json); }
                 catch (JsonException) { continue; }
-                if (item?.Data is { Manual: true } data && Path.GetFileNameWithoutExtension(path) == data.Ref && !state.Items.ContainsKey(data.Ref))
+                if (item?.Data is { Manual: true } data && Path.GetFileNameWithoutExtension(path) == data.Ref && !state.Items.ContainsKey(data.Ref) && !state.Deleted.ContainsKey(data.Ref))
                     state.Items[data.Ref] = item with { Journal = item.Journal ?? [] };
             }
         return state;

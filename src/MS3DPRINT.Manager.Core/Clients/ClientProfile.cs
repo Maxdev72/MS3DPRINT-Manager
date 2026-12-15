@@ -14,4 +14,6 @@ public sealed record ClientProfile(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? Siret = null,
-    string? RelativePath = null);
+    string? RelativePath = null,
+    // Left out when empty: a sheet never asked is written as before, so the phone journal's hashes do not move.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ClientReview? Review = null);

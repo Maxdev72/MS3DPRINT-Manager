@@ -728,6 +728,8 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .tile > .block:has(> .stages) .stages { margin-block: auto; }
 /* A low « Maintenant »: tighter, its title smaller. */
 @container (max-height: 210px) { .tile .now { padding-block: 10px; row-gap: 2px; } .tile .now h2 { font-size: 18px; margin-bottom: 4px; } }
+/* « Maintenant » on one band (wide only): no label line, the button closer, the next two lines tighter. */
+@container (max-height: 150px) { .tile .now { padding-block: 8px; } .tile .now-label { display: none; } .tile .now .row-actions { margin-top: 6px; } .tile .now .then .li { padding-block: 2px; } }
 .home-head { flex-direction: row; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px; }
 .home-head > div:first-child { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .home .page-head h1.hero { font-size: clamp(24px, 2.2vw, 32px); max-width: none; }
@@ -1203,6 +1205,12 @@ a.cal-row-title:hover { text-decoration: underline; }
 .rich-area ul, .rich-area ol { margin: 4px 0; padding-left: 22px; }
 .rich-area a { color: var(--accent, #2563eb); }
 .rich-area blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line, rgba(127,127,127,.35)); color: var(--muted, inherit); }
+.rich-area table { border-collapse: collapse; margin: 8px 0; max-width: 100%; }
+.rich-area th, .rich-area td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.rich-area th { background: var(--hover); font-weight: 600; }
+.rich-area h1, .rich-area h2, .rich-area h3 { margin: 10px 0 4px; font-size: 1.15em; }
+.rich-area pre { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: var(--hover); white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, Consolas, monospace; }
+.rich-area code { font: .92em ui-monospace, Consolas, monospace; }
 .discussions-folders { min-width: 150px; }
 .discussions-row-subject { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussions-row.unread .discussions-row-subject { color: var(--text, inherit); }
@@ -1282,6 +1290,15 @@ a.cal-row-title:hover { text-decoration: underline; }
 .mail-context .badge { height: 22px; font-size: 12.5px; }
 .mail-context-link { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); text-decoration: none; }
 .mail-context-link:hover { color: var(--text); text-decoration: underline; }
+/* The request of a conversation (lot 5): one field, joined or suggested (dashed); the same tag in the list. */
+.mail-request { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.mail-request.hint { border-style: dashed; border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.mail-request-label { color: var(--faint); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.mail-request-ref { color: var(--text); font-weight: 500; text-decoration: none; }
+.mail-request-ref:hover { text-decoration: underline; }
+.mail-request-pick { height: 28px; padding: 0 8px; font-size: 12.5px; max-width: 220px; }
+.badge.hint { background: none; border: 1px dashed color-mix(in srgb, var(--warn) 60%, transparent); color: var(--warn); }
+.compose-request { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 6px 0 2px; font-size: 12.5px; }
 .ibtn.spinning .icon { animation: spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ibtn.spinning .icon { animation: none; } }
 .mail-read-head { display: flex; flex-direction: column; gap: 10px; padding: 12px 22px 14px; border-bottom: 1px solid var(--line); }
@@ -1316,7 +1333,7 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 @media (max-width: 900px) { .page.discussions { height: auto; } .mail-layout { grid-template-columns: 1fr; grid-template-rows: auto; } .mail-folders, .mail-list { border-right: 0; border-bottom: 1px solid var(--line); } .mail-rows { max-height: 40vh; } }
 
 /* The new-message window: floats over the page, moved by its bar, resized from its corner, folded or enlarged. */
-.compose-window { position: fixed; right: 28px; bottom: 24px; z-index: 40; width: min(640px, calc(100vw - 40px)); height: min(620px, calc(100vh - 40px)); min-width: 380px; min-height: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .45); overflow: hidden; resize: both; animation: compose-in var(--t-slow, .22s) var(--ease-out, ease-out); }
+.compose-window { position: fixed; right: 28px; bottom: 24px; z-index: 40; width: min(900px, calc(100vw - 40px)); height: min(85vh, calc(100vh - 40px)); min-width: 380px; min-height: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .45); overflow: hidden; resize: both; animation: compose-in var(--t-slow, .22s) var(--ease-out, ease-out); }
 /* Folded, it docks at the bottom right like a mail program's draft; reopened, it goes back where it was moved. */
 .compose-window.min { left: auto !important; top: auto !important; right: 28px !important; bottom: 0 !important; height: auto !important; min-height: 0; width: 320px !important; border-radius: 12px 12px 0 0; resize: none; }
 .compose-window.max { inset: 12px !important; width: auto !important; height: auto !important; resize: none; }
@@ -1331,6 +1348,9 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 .compose-row input, .compose-row select { width: 100%; min-width: 0; padding: 10px 4px; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
 .compose-row:focus-within { border-bottom-color: var(--accent); }
 .compose-body .rich { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.reply-quote { flex: none; font-size: 12.5px; color: var(--muted); }
+.reply-quote > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.reply-quote > p { margin: 4px 0 0; padding-left: 10px; border-left: 3px solid var(--line); max-height: 22vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .compose-body .rich-area { max-height: none; min-height: 140px !important; }
 .compose-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); }
 .compose-hint { margin-left: auto; font-size: 12px; }
@@ -1365,12 +1385,13 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 /* The reply window: folded, it docks left of a folded new message. */
 /* Folded windows wait left of an open one (640 px from the right), never over its Envoyer. */
 .compose-window.reply-compose.min { right: 360px !important; }
-body:has(.compose-window:not(.min)) .compose-window.min { right: calc(min(640px, 100vw - 40px) + 40px) !important; }
+body:has(.compose-window:not(.min)) .compose-window.min { right: calc(min(900px, 100vw - 40px) + 40px) !important; }
 .compose-to { padding: 10px 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Fiche client : son suivi à gauche, ce qui est à faire à droite. */
 .client-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 40px; align-items: start; }
 .client-side { display: flex; flex-direction: column; gap: 32px; }
+.review-block p { margin: 0 0 12px; }
 .client-grid .li.unread .li-title { font-weight: 600; }
 .client-grid .li.unread .li-title::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .client-grid .late { color: var(--warn); }
@@ -1421,6 +1442,68 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 .demandes-block .section-head { justify-content: flex-start; gap: 10px; }
 .demandes-block .demandes-empty-note { font-size: 13px; margin-left: auto; }
 .demandes-folds { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+
+/* Demandes on one screen (15 December 2026, lot 2): the counters, then the list and the open request side by side, each scrolling
+   on its own; the page itself does not scroll. Under 900 px: the list, or the request alone with its « Toutes les demandes ». */
+.page.demandes { height: 100%; min-height: 560px; box-sizing: border-box; max-width: none; gap: 18px; padding-top: clamp(20px, 2.4vw, 36px); padding-bottom: 0; }
+.page.demandes > * { flex-shrink: 0; }
+.demandes-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px; }
+.demandes-counter { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised);
+                    color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background var(--t, .15s), border-color var(--t, .15s); }
+.demandes-counter:hover { background: var(--hover); }
+.demandes-counter.on { border-color: var(--accent); background: var(--accent-soft); }
+.demandes-counter-label { font-size: 13px; color: var(--muted); }
+.demandes-counter-value { font-size: 28px; font-weight: 500; line-height: 1; letter-spacing: -.02em; }
+.demandes-counter-sub { font-size: 12.5px; color: var(--faint); }
+.demandes-counter-sub.info { color: var(--accent); } .demandes-counter-sub.warn { color: var(--warn); } .demandes-counter-sub.ok { color: var(--ok); }
+.page.demandes > .demandes-split { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: clamp(320px, 28vw, 440px) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.demandes-list, .demandes-sheet { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.demandes-list { display: flex; flex-direction: column; gap: 18px; padding: 16px 20px 32px 0; border-right: 1px solid var(--line); }
+.demandes-sheet { display: flex; flex-direction: column; gap: 24px; padding: 20px 0 40px clamp(24px, 2.6vw, 44px); }
+.demandes-list .demandes-row { flex-wrap: wrap; row-gap: 4px; padding-block: 10px; padding-inline: 10px; border-radius: 10px; border-bottom-color: transparent; }
+.demandes-list .demandes-row.on { background: var(--accent-soft); }
+.demandes-list .demandes-next { max-width: none; flex-basis: 100%; justify-content: flex-start; }
+.demandes-list .demandes-next-text { flex-direction: row; align-items: baseline; gap: 8px; text-align: left; }
+.demandes-list .go { display: none; }
+.demandes-dot { display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.demandes-filtered { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.demandes-pick { margin: auto; }
+.demandes-name { margin: 0; font-size: 26px; font-weight: 500; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.demandes-sheet .demandes-back { display: none; }
+.demandes-sheet { container-type: inline-size; }
+@container (max-width: 980px) { .demandes-columns { grid-template-columns: minmax(0, 1fr); gap: 32px; } .demandes-columns > .col-side { padding-left: 0; border-left: 0; } }
+/* The sheet (lot 3): the way of the request, the client's answer as a proposal, one line per conversation, the history folded. */
+.demandes-steps { list-style: none; display: flex; gap: 4px; margin: 6px 0 0; padding: 0; }
+.demandes-steps li { flex: 1 1 0; min-width: 0; padding-top: 8px; border-top: 3px solid var(--line); font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.demandes-steps li.done { border-top-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--muted); }
+.demandes-steps li.on { border-top-color: var(--accent); color: var(--text); font-weight: 500; }
+.demandes-steps.closed li { border-top-color: var(--line); }
+.demandes-steps li.end { flex: 1.6 1 0; border-top-color: var(--muted); color: var(--muted); font-weight: 500; }
+.demandes-suggest { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 12px; font-size: 13.5px; }
+.demandes-suggest > span { flex: 1 1 240px; }
+.demandes-talks { display: flex; flex-direction: column; gap: 10px; }
+.demandes-talk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.demandes-talk-list > li { border-bottom: 1px solid var(--line); }
+.demandes-talk { padding-inline: 4px; }
+.demandes-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 4px; }
+.demandes-hint .li-text { flex: 1 1 260px; }
+.demandes-hint .li-title .badge { margin-right: 6px; }
+.demandes-history .demandes-feed { margin-top: 10px; }
+.demandes-history .demandes-event { align-self: flex-start; justify-content: flex-start; text-align: left; max-width: none; }
+.demandes-amount { margin: 0 0 8px; }
+.demandes-amount strong { font-size: 18px; font-weight: 500; }
+@media (max-width: 900px) {
+    .page.demandes { height: auto; padding-bottom: 56px; }
+    .demandes-band { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .demandes-counter { padding: 8px 10px; gap: 2px; }
+    .demandes-counter-value { font-size: 20px; }
+    .demandes-counter-label { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .demandes-counter-sub { display: none; }
+    .page.demandes > .demandes-split { display: block; border-top: 0; }
+    .demandes-list, .demandes-sheet { overflow: visible; padding: 0; border: 0; }
+    .page.demandes.has-sheet .demandes-list, .page.demandes:not(.has-sheet) .demandes-sheet { display: none; }
+    .demandes-sheet .demandes-back { display: inline-flex; }
+}
 .demandes-due { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; }
 .demandes-due input { padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: inherit; }
 .demandes-step { padding: 18px 22px; border: 1px solid var(--accent); border-radius: 14px; background: var(--panel); animation: demandes-step-in .18s ease-out; }

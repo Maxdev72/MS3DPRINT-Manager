@@ -58,6 +58,13 @@ public sealed partial class AutonomousWorkshopPage
             inbox.HorizontalAlignment = HorizontalAlignment.Left;
             _results.Children.Add(inbox);
         }
+        if (ReviewsDue(state).Length is > 0 and var reviews)
+        {
+            var ask = ActionButton(reviews == 1 ? "1 avis Google à demander" : $"{reviews} avis Google à demander", Glyph.Users, "WorkshopTodayReviews",
+                () => SelectSection("Clients"));
+            ask.HorizontalAlignment = HorizontalAlignment.Left;
+            _results.Children.Add(ask);
+        }
         _results.Children.Add(UiKit.Overline("Prochaines actions"));
         if (rows.Length == 0) _results.Children.Add(AllDone());
         else _results.Children.Add(Group(null, rows));

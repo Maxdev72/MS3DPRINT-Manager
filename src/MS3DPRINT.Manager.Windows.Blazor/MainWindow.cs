@@ -279,8 +279,18 @@ internal sealed class MainWindow : Window
                 MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect, root);
         });
         // Mailboxes stay on this PC (never in the synced workshop): copy and passwords encrypted for the Windows user.
-        services.AddSingleton(_ => new MS3DPRINT.Manager.Services.MailCenter(Path.Combine(MS3DPRINT.Manager.Core.Storage.ApplicationPaths.DataDirectory, "messagerie"),
-            MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect, MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect));
+        services.AddSingleton(_ =>
+        {
+            var mail = new MS3DPRINT.Manager.Services.MailCenter(Path.Combine(MS3DPRINT.Manager.Core.Storage.ApplicationPaths.DataDirectory, "messagerie"),
+                MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect, MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect);
+            // A mail carrying the review page's link marks its client « avis demandé » (docs/plans/2026-12-15-suivi-avis-google.md).
+            mail.Sent += (to, body) =>
+            {
+                try { new MS3DPRINT.Manager.Desktop.Dashboard.WorkspaceProfileEditor().MarkReviewAsked(new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve(), to, body, mail.ReadWriting().ReviewLink, DateTimeOffset.Now); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException) { }
+            };
+            return mail;
+        });
         services.AddSingleton<MailAlerts>();
         services.AddSingleton<UiPreferences>();
         services.AddSingleton<Notifications>();

@@ -12,7 +12,7 @@ public sealed record DashTile(string Id, int C, int R, int W, int H);
 /// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
 public sealed class UiPreferences
 {
-    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null);
+    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null, bool ComposeLarge = true);
 
     private readonly string _path;
     private Saved _saved;
@@ -54,6 +54,13 @@ public sealed class UiPreferences
     {
         get => _saved.Board;
         set { _saved = _saved with { Board = value?.ToArray() }; Save(); }
+    }
+
+    /// <summary>The windows for writing (new message, reply) open over the whole page, unless « Taille normale » was the last choice.</summary>
+    public bool ComposeLarge
+    {
+        get => _saved.ComposeLarge;
+        set { if (value == _saved.ComposeLarge) return; _saved = _saved with { ComposeLarge = value }; Save(); }
     }
 
     private void Save()

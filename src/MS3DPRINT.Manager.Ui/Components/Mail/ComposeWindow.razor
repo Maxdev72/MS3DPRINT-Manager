@@ -37,6 +37,12 @@
                     <label class="compose-row"><span>À</span><input id="new-to" type="email" list="compose-addresses" @bind="State.To" @bind:event="oninput" @bind:after="Touched" /></label>
                     <label class="compose-row"><span>Cc</span><input list="compose-addresses" @bind="State.Cc" @bind:event="oninput" @bind:after="Touched" placeholder="facultatif, adresses séparées par des virgules" /></label>
                     <label class="compose-row"><span>Objet</span><input @bind="State.Subject" @bind:event="oninput" @bind:after="Touched" maxlength="250" /></label>
+                    @* The reference in the subject brings the answers back to the request on their own (QuoteInbox.SyncMailAsync). *@
+                    @if (inbox?.OpenRequest(State.To) is { } open && !State.Subject.Contains($"[{open.Data.Ref}]", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <p class="compose-request"><span class="faint">Demande en cours pour cette adresse : @open.Data.Ref · @open.Data.FullName</span>
+                            <button type="button" class="lnk-btn" @onclick="() => AddReference(open.Data.Ref)">Ajouter [@open.Data.Ref] à l’objet</button></p>
+                    }
                 </div>
                 <datalist id="compose-addresses">@foreach (var c in mail.Conversations().DistinctBy(c => c.Address).Take(200)) { <option value="@c.Address">@c.Name</option> }</datalist>
                 <RichEditor @ref="editor" @bind-Value="State.Body" @bind-Value:after="Touched" Label="Message" Rows="10" />
@@ -71,6 +77,7 @@
     {
         mail = Services.GetService<MailCenter>();
         inbox = Services.GetService<QuoteInbox>();
+        if (Services.GetService<UiPreferences>() is { } prefs) State.Opening = prefs.ComposeLarge ? "max" : "";
         if (mail is not null) writing = mail.ReadWriting();
         State.Changed += OnChanged;
     }
@@ -89,7 +96,14 @@
         await JS.InvokeVoidAsync("ms3d.focus", State.To.Length == 0 ? "#new-to" : ".compose-window:not(.reply-compose) [contenteditable]");
     }
 
-    private void Size(string size) => (State.Size, State.Focus) = (size, size != "min");
+    private void Size(string size)
+    {
+        (State.Size, State.Focus) = (size, size != "min");
+        // Folding down is not a choice of size: only Agrandir and Taille normale are kept for the next opening.
+        if (size == "min") return;
+        State.Opening = size;
+        if (Services.GetService<UiPreferences>() is { } prefs) prefs.ComposeLarge = size == "max";
+    }
 
     private async Task Key(KeyboardEventArgs e)
     {
@@ -98,6 +112,12 @@
     }
 
     /// <summary>A change: the message goes to Brouillons once nothing has been typed for a while.</summary>
+    private void AddReference(string reference)
+    {
+        State.Subject = $"[{reference}] {State.Subject.Trim()}".TrimEnd();
+        Touched();
+    }
+
     private void Touched()
     {
         pending?.Cancel();

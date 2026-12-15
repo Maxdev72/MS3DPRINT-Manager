@@ -303,8 +303,9 @@ const fitFrame = frame => {
         doc.body.style.zoom = "";
         const wide = Math.max(doc.documentElement.scrollWidth, doc.body.scrollWidth), room = frame.clientWidth;
         if (room > 0 && wide > room + 2) doc.body.style.zoom = Math.max(room / wide, .5);
-        // A scaled-down mail is shorter than its layout: its box gives the height seen.
-        const tall = doc.body.style.zoom ? Math.ceil(doc.body.getBoundingClientRect().bottom) : doc.documentElement.scrollHeight;
+        // A scaled-down mail is shorter than its layout: its box gives the height seen. Never the root's scrollHeight: it is at
+        // least the frame's own height, so each fitting (one per render of Email, so per key typed in a reply) added 2 px.
+        const body = doc.body, tall = body.style.zoom ? Math.ceil(body.getBoundingClientRect().bottom) : Math.max(Math.ceil(body.getBoundingClientRect().bottom), body.scrollHeight);
         frame.style.height = Math.min(tall + 2, 6000) + "px";
     } catch { }
 };
@@ -336,10 +337,14 @@ window.ms3d.fitFrames = () => document.querySelectorAll("iframe.mail-html").forE
     if (frame.contentDocument && frame.contentDocument.readyState !== "loading" && frame.contentDocument.body?.childNodes.length) ready();
 });
 window.addEventListener("resize", () => document.querySelectorAll("iframe.mail-html").forEach(fitFrame));
-// Discussions: the formatted message being written. Whatever comes in (draft, template) is cleaned to a few harmless tags;
-// a paste comes in as plain text, so no outside style or script ever reaches the page.
+// Discussions: the formatted message being written. Whatever comes in (draft, template, paste) is cleaned to a few harmless
+// tags, no style, no script, no attribute but a link's address and a cell's span; a table typed in Markdown (ChatGPT) becomes
+// a table. Checked by tests/web/rich-paste.test.cjs.
 window.ms3d.rich = (() => {
-    const allowed = new Set(["B", "STRONG", "I", "EM", "U", "A", "BR", "P", "DIV", "UL", "OL", "LI", "BLOCKQUOTE", "SPAN"]);
+    const allowed = new Set(["B", "STRONG", "I", "EM", "U", "A", "BR", "P", "DIV", "UL", "OL", "LI", "BLOCKQUOTE", "SPAN",
+        "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "H1", "H2", "H3", "CODE", "PRE"]);
+    const kept = (tag, a) => tag === "A" ? a.name === "href" && /^(https?:|mailto:)/i.test(a.value.trim())
+        : (tag === "TD" || tag === "TH") && (a.name === "colspan" || a.name === "rowspan") && /^\d{1,2}$/.test(a.value.trim());
     const dropped = /^(SCRIPT|STYLE|HEAD|TITLE|META|LINK|BASE|IFRAME|FRAME|OBJECT|EMBED|SVG|MATH|TEMPLATE|NOSCRIPT|FORM|INPUT|BUTTON|SELECT|TEXTAREA|IMG|PICTURE|VIDEO|AUDIO|SOURCE|CANVAS)$/;
     const clean = node => {
         for (const child of [...node.childNodes]) {
@@ -347,23 +352,56 @@ window.ms3d.rich = (() => {
                 if (dropped.test(child.tagName)) { child.remove(); continue; }
                 clean(child);
                 if (!allowed.has(child.tagName)) { child.replaceWith(...child.childNodes); continue; }
-                for (const a of [...child.attributes])
-                    if (!(child.tagName === "A" && a.name === "href" && /^(https?:|mailto:)/i.test(a.value.trim()))) child.removeAttribute(a.name);
+                for (const a of [...child.attributes]) if (!kept(child.tagName, a)) child.removeAttribute(a.name);
             } else if (child.nodeType !== 3) child.remove();
         }
     };
     const sanitize = html => { const doc = new DOMParser().parseFromString(html || "", "text/html"); clean(doc.body); return doc.body.innerHTML; };
+    const escape = t => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const row = line => /^\s*\|.*\|\s*$/.test(line);
+    const rule = line => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line || "");
+    const cells = (line, tag) => line.trim().replace(/^\||\|$/g, "").split("|").map(c => `<${tag}>${escape(c.trim())}</${tag}>`).join("");
+    /** Text with at least one Markdown table (a row of | cells |, then | --- |) as HTML; null when it holds none. */
+    const markdown = text => {
+        const lines = (text || "").replace(/\r\n?/g, "\n").split("\n"), out = [];
+        let found = false;
+        for (let i = 0; i < lines.length;) {
+            if (row(lines[i]) && rule(lines[i + 1])) {
+                let table = `<table><thead><tr>${cells(lines[i], "th")}</tr></thead><tbody>`;
+                for (i += 2; i < lines.length && row(lines[i]); i++) table += `<tr>${cells(lines[i], "td")}</tr>`;
+                // A line after it, so what is typed next goes below the table, not in its last cell.
+                out.push(table + "</tbody></table><br>");
+                found = true;
+            } else out.push(escape(lines[i++]) + "<br>");
+        }
+        return found ? out.join("") : null;
+    };
+    /** What a paste brings, as clean HTML: a page's own tables first, else Markdown tables of its text, else its HTML; null for plain text. */
+    const pasted = (html, text) => {
+        if (html && /<table/i.test(html)) return sanitize(html);
+        const md = markdown(text);
+        return md !== null ? sanitize(md) : html && html.trim() ? sanitize(html) : null;
+    };
     const state = new WeakMap();
     const notify = el => { const s = state.get(el); if (s) s.ref.invokeMethodAsync("Changed", el.innerHTML); };
     return {
         sanitize,
+        pasted,
         attach(el, ref) {
             const onInput = () => { notify(el); remember(); };
             // Where the caret was last in the editor: a model chosen from a menu goes there.
             const remember = () => { const sel = getSelection(), s = state.get(el); if (s && sel.rangeCount && el.contains(sel.anchorNode)) s.caret = sel.getRangeAt(0).cloneRange(); };
             el.addEventListener("keyup", remember);
             el.addEventListener("mouseup", remember);
-            const onPaste = e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+            const onPaste = e => {
+                e.preventDefault();
+                const text = e.clipboardData.getData("text/plain"), html = pasted(e.clipboardData.getData("text/html"), text);
+                if (html === null) { document.execCommand("insertText", false, text); return; }
+                document.execCommand("insertHTML", false, html);
+                // Chromium copies computed styles onto what it inserts: cleaned again, then told to Blazor.
+                clean(el);
+                notify(el);
+            };
             el.addEventListener("input", onInput);
             el.addEventListener("paste", onPaste);
             state.set(el, { ref, onInput, onPaste, range: null });
@@ -376,6 +414,7 @@ window.ms3d.rich = (() => {
             if (s?.caret && el.contains(s.caret.startContainer)) { sel.removeAllRanges(); sel.addRange(s.caret); }
             else { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
             document.execCommand("insertHTML", false, sanitize(html));
+            clean(el);
             if (s && sel.rangeCount) s.caret = sel.getRangeAt(0).cloneRange();
             notify(el);
         },

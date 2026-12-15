@@ -49,6 +49,29 @@ public sealed class WorkspaceProfileEditorTests : IDisposable
         Assert.Equal("12345678900012", updated.Siret);
     }
 
+    [Fact]
+    public void A_mail_with_the_review_link_marks_only_the_clients_never_asked_it_went_to()
+    {
+        var paths = new WorkspaceMetadataPaths(_root);
+        paths.EnsureMetadataDirectories();
+        ClientProfile Client(string code, string email, ClientReview? review = null) => new ClientProfile(Guid.NewGuid(), ClientKind.Professional, code, code, code, null, null, null, null,
+            new PrimaryContact(null, null, null, null, email), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, RelativePath: "01_CLIENTS/" + code) { Review = review };
+        var store = new ClientProfileStore(paths);
+        var fresh = Client("ACME", "achats@acme.test");
+        var left = Client("BETA", "beta@acme.test", new ClientReview(ReviewState.Left, DateTimeOffset.UtcNow.AddDays(-90)));
+        var other = Client("GAMMA", "gamma@acme.test");
+        foreach (var c in new[] { fresh, left, other }) store.Create(c);
+        const string link = "https://g.page/r/abc/review";
+        var editor = new WorkspaceProfileEditor();
+
+        Assert.Equal(0, editor.MarkReviewAsked(_root, ["achats@acme.test"], "<p>Bonjour</p>", link, DateTimeOffset.UtcNow));
+        Assert.Equal(1, editor.MarkReviewAsked(_root, [" ACHATS@acme.test", "beta@acme.test"], $"<a href=\"{link}\">{link}</a>", link, DateTimeOffset.UtcNow));
+
+        Assert.Equal(ReviewState.Asked, store.Load(fresh.Id).Review?.State);
+        Assert.Equal(ReviewState.Left, store.Load(left.Id).Review?.State);
+        Assert.Null(store.Load(other.Id).Review);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);

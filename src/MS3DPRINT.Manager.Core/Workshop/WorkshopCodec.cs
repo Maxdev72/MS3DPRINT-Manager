@@ -96,6 +96,8 @@ public static class WorkshopCodec
                 if (NameNormalizer.Normalize(c.ClientCode).Length == 0 || !Enum.IsDefined(c.Kind) || c.PrimaryContact is null
                     || string.IsNullOrWhiteSpace(c.Kind == ClientKind.Professional ? c.CompanyName : c.LastName))
                     throw new InvalidDataException("Le nom, le type ou le contact du client est invalide.");
+                if (c.Review is { } review && (!Enum.IsDefined(review.State) || review.At == default))
+                    throw new InvalidDataException("Le suivi d’avis du client est invalide.");
                 CheckText(c.Notes, 10000);
                 CheckText(c.Address, 4000);
                 foreach (var s in new[] { c.CompanyName, c.FirstName, c.LastName, c.Siret, c.PrimaryContact.FirstName,

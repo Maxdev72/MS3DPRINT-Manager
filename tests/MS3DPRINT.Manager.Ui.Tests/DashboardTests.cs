@@ -38,6 +38,16 @@ public sealed class DashboardTests
     }
 
     [Fact]
+    public void Reviews_to_ask_and_to_remind_come_last_and_open_the_filtered_clients()
+    {
+        var actions = Dashboard.Actions([], [], [], [], 0, 0, Now, reviewsToAsk: 2, reviewsToRemind: 1);
+
+        Assert.Equal(["Demander un avis Google à 2 clients", "Relancer 1 demande d’avis"], actions.Select(a => a.Title));
+        Assert.Equal(["clients?avis=demander", "clients?avis=relancer"], actions.Select(a => a.Href));
+        Assert.Empty(Dashboard.Actions([], [], [], [], 0, 0, Now));
+    }
+
+    [Fact]
     public void The_day_lists_what_frees_up_today_then_tonight_and_the_week_names_deadlines()
     {
         var day = Dashboard.Day([Printer("H2D", "RUNNING", 57), Printer("H2S", "RUNNING", 19 * 60 + 21), Printer("A1", "RUNNING", 3 * 24 * 60), Printer("P1S", "PAUSE", 30)], [], Now);
@@ -74,6 +84,7 @@ public sealed class DashboardTests
         Assert.Null(Dashboard.Valid(Change("kpis", t => t with { C = 2 })));                           // over « Maintenant »
         Assert.Null(Dashboard.Valid(Change("recents", t => t with { R = 7 })));                        // past the last band
         Assert.NotNull(Dashboard.Valid(Change("now", t => t with { W = 1 })));                       // a size drawn for it, a free slot left
+        Assert.NotNull(Dashboard.Valid(Change("now", t => t with { H = 1 })));                       // one band, wide: drawn for it
         Assert.Null(Dashboard.Valid(Change("now", t => t with { W = 1, H = 1 })));                     // not a size drawn for it (cut)
         Assert.Null(Dashboard.Valid(Change("kpis", t => t with { H = 1 })));                           // nor this one
         Assert.Null(Dashboard.Valid([.. Dashboard.DefaultLayout.Take(7), new DashTile("autre", 3, 6, 1, 1)])); // a box it does not know

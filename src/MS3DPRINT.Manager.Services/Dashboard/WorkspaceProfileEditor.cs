@@ -50,6 +50,32 @@ public sealed class WorkspaceProfileEditor
         }, profile.UpdatedAt);
     }
 
+    public ClientProfile SetReview(string workspaceRoot, ClientProfile profile, ClientReview? review)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
+        ArgumentNullException.ThrowIfNull(profile);
+        return new ClientProfileStore(new WorkspaceMetadataPaths(workspaceRoot)).Update(profile with { Review = review }, profile.UpdatedAt);
+    }
+
+    /// <summary>A mail sent from the application with the review page's link, to a client never asked: that client is now « asked ».
+    /// Returns how many sheets changed.</summary>
+    public int MarkReviewAsked(string workspaceRoot, IEnumerable<string> recipients, string body, string reviewLink, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
+        if (!reviewLink.Contains("http", StringComparison.OrdinalIgnoreCase) || !body.Contains(reviewLink.Trim(), StringComparison.OrdinalIgnoreCase)) return 0;
+        var to = recipients.Select(r => r.Trim()).Where(r => r.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var paths = new WorkspaceMetadataPaths(workspaceRoot);
+        var clients = new ClientProfileStore(paths);
+        var projects = new ProjectProfileStore(paths).LoadReadable();
+        var changed = 0;
+        foreach (var client in clients.LoadReadable().Where(c => c.Review is null && c.PrimaryContact?.Email?.Trim() is { Length: > 0 } email && to.Contains(email)))
+        {
+            clients.Update(client with { Review = ReviewFollowUp.Asked(now, ReviewFollowUp.ToAsk(client, projects, now)?.Id) }, client.UpdatedAt);
+            changed++;
+        }
+        return changed;
+    }
+
     private static string? Normalize(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

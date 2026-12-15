@@ -13,6 +13,7 @@
 @using MS3DPRINT.Manager.Desktop.Dashboard
 @using MS3DPRINT.Manager.Ui.Components.Clients
 @using MS3DPRINT.Manager.Ui.Components.Projects
+@using MS3DPRINT.Manager.Ui.Components.Mail
 @inject IJSRuntime JS
 @inject IDesktop Desktop
 @implements IDisposable
@@ -131,6 +132,36 @@
                 </div>
             </section>
             <aside class="client-side">
+                @if (sheet.Profile is { } reviewed)
+                {
+                    var asked = reviewed.Review;
+                    <section class="review-block">
+                        <div class="section-head"><h2>Avis Google</h2></div>
+                        <p class="@(asked is null ? "faint" : "")">@(ReviewFollowUp.Label(asked) ?? (ReviewFollowUp.ToAsk(reviewed, profiles, DateTimeOffset.Now) is not null ? "À demander : livré récemment" : "Jamais demandé"))</p>
+                        <div class="row-actions">
+                            @if (asked is null || ReviewFollowUp.ToRemind(reviewed, DateTimeOffset.Now))
+                            {
+                                @if (WriteUrl(sheet) is not null)
+                                {
+                                    <button class="btn small primary" @onclick="() => AskReview(sheet, reviewed)"><Icon Name="edit" Size="14" />@(asked is null ? "Demander par mail" : "Relancer par mail")</button>
+                                }
+                                <button class="btn small" @onclick="@(() => SetReview(reviewed, asked is null ? ReviewFollowUp.Asked(DateTimeOffset.Now, ReviewFollowUp.ToAsk(reviewed, profiles, DateTimeOffset.Now)?.Id) : ReviewFollowUp.Reminder(asked, DateTimeOffset.Now), asked is null ? "Avis noté comme demandé." : "Relance notée."))">@(asked is null ? "Marquer demandé" : "Marquer relancé")</button>
+                            }
+                            @if (asked?.State != ReviewState.Left)
+                            {
+                                <button class="btn small" @onclick="@(() => SetReview(reviewed, new ClientReview(ReviewState.Left, DateTimeOffset.Now, asked?.ProjectId), "Avis Google noté comme laissé."))"><Icon Name="check" Size="14" />Avis laissé</button>
+                            }
+                            @if (asked is null)
+                            {
+                                <button class="btn small" @onclick="@(() => SetReview(reviewed, new ClientReview(ReviewState.Declined, DateTimeOffset.Now), "Ce client ne sera plus proposé pour un avis."))">Ne pas demander</button>
+                            }
+                            else
+                            {
+                                <button class="btn small" title="Revenir à « jamais demandé »" @onclick="@(() => SetReview(reviewed, null, "Suivi d’avis effacé."))">Effacer</button>
+                            }
+                        </div>
+                    </section>
+                }
                 <section>
                     <div class="section-head"><h2>À faire</h2><a class="lnk" href="taches">Toutes les tâches</a></div>
                     @if (activity is null) { <p class="faint list-empty">Lecture des tâches…</p> }
@@ -206,6 +237,12 @@
                         <button aria-pressed="@((kind == value).ToString().ToLowerInvariant())" class="@(kind == value ? "on" : "")" @onclick="() => { kind = value; page = 0; }">@label</button>
                     }
                 </div>
+                <div class="segmented" role="group" aria-label="Avis Google">
+                    @foreach (var (value, label) in ReviewFollowUp.Filters)
+                    {
+                        <button aria-pressed="@((review == value).ToString().ToLowerInvariant())" class="@(review == value ? "on" : "")" @onclick="() => { review = value; page = 0; }">@(value.Length == 0 ? "Avis : tous" : label)</button>
+                    }
+                </div>
                 <label class="search-box">
                     <Icon Name="search" Size="15" />
                     <input type="search" placeholder="Rechercher un client ou un code" aria-label="Rechercher un client" @bind="search" @bind:event="oninput" @bind:after="() => page = 0" />
@@ -250,7 +287,7 @@
                                     </a>
                                 </td>
                                 <td class="num muted">@(string.IsNullOrWhiteSpace(client.ClientCode) ? "—" : client.ClientCode)</td>
-                                <td>@if (client.IsProfileMissing) { <span class="badge warn">@client.ProfileLabel</span> } else { <span class="muted">@client.ProfileLabel</span> }</td>
+                                <td>@if (client.IsProfileMissing) { <span class="badge warn">@client.ProfileLabel</span> } else { <span class="muted">@client.ProfileLabel</span> }@if (ReviewBadge(client.Profile) is var (reviewLabel, reviewClass)) { <span class="badge @reviewClass">@reviewLabel</span> }</td>
                                 <td class="@(client.ProjectCount == 0 ? "faint" : "")">@(client.ProjectCount switch { 0 => "—", 1 => "1 projet", var n => $"{n} projets" })</td>
                                 <td class="actions-col">
                                     <button id="@("client-more-" + client.GetHashCode())" class="ibtn small" aria-label="@("Actions : " + client.Title())" title="Actions"
@@ -325,6 +362,8 @@
     [SupplyParameterFromQuery(Name = "fiche")] public string? SheetPath { get; set; }
     /// <summary>« Fiches client à compléter » from the home page.</summary>
     [SupplyParameterFromQuery(Name = "type")] public string? KindQuery { get; set; }
+    /// <summary>« Demander / relancer un avis » from the home page.</summary>
+    [SupplyParameterFromQuery(Name = "avis")] public string? ReviewQuery { get; set; }
 
     private string root = "";
     private IReadOnlyList<ClientSummary>? all;
@@ -333,7 +372,8 @@
     private string tab = "projets";
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private string? loadError, loadedSheet;
-    private string kind = "", search = "";
+    private string kind = "", search = "", review = "";
+    private IReadOnlyList<ProjectProfile> profiles = [];
     private int page;
     private ElementReference menu;
     private ClientSummary? menuClient, editing, rename, move;
@@ -350,6 +390,7 @@
     protected override async Task OnInitializedAsync()
     {
         if (Kinds.Any(k => k.Item2 == KindQuery)) kind = KindQuery!;
+        if (ReviewFollowUp.Filters.Any(f => f.Key == ReviewQuery)) review = ReviewQuery!;
         root = new WorkspaceLocation().Resolve();
         Desktop.WorkspaceChanged += OnWorkspaceChanged;
         await LoadAsync();
@@ -437,7 +478,11 @@
     private async Task LoadAsync()
     {
         loadError = null;
-        try { all = await Task.Run(() => new WorkspaceClientReader().Load(root)); }
+        try
+        {
+            all = await Task.Run(() => new WorkspaceClientReader().Load(root));
+            profiles = await Task.Run(() => new ProjectProfileStore(new WorkspaceMetadataPaths(root)).LoadReadable());
+        }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
             all = null;
@@ -454,7 +499,9 @@
         get
         {
             var text = search.Trim();
+            var now = DateTimeOffset.Now;
             var clients = (all ?? []).Where(c => kind.Length == 0 || c.ProfileLabel == kind)
+                .Where(c => ReviewFollowUp.Matches(review, c.Profile, profiles, now))
                 .Where(c => text.Length == 0 || $"{c.DisplayName} {c.ClientCode}".Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToArray();
             if (sortColumn < 0) return clients;
             IOrderedEnumerable<ClientSummary> ordered = sortColumn switch
@@ -484,7 +531,7 @@
         sortColumn = column;
     }
 
-    private void ClearFilters() { kind = ""; search = ""; page = 0; }
+    private void ClearFilters() { kind = ""; search = ""; review = ""; page = 0; }
 
     /// <summary>How to reach them (e-mail, else mobile, else phone), so the list answers « who is it, how do I call them ».</summary>
     private static string? Contact(ClientSummary client)
@@ -610,6 +657,37 @@
                 v.ContactPhone, v.ContactEmail, v.CompanyName, v.Siret, v.FirstName, v.LastName, v.ContactMobile);
             return "Fiche client enregistrée.";
         });
+    }
+
+    /// <summary>What the list shows of the review: to ask and to remind stand out, the rest is the state.</summary>
+    private (string, string)? ReviewBadge(ClientProfile? profile)
+    {
+        if (profile is null) return null;
+        var now = DateTimeOffset.Now;
+        if (ReviewFollowUp.ToAsk(profile, profiles, now) is not null) return ("Avis à demander", "info");
+        if (ReviewFollowUp.ToRemind(profile, now)) return ("Avis à relancer", "warn");
+        return ReviewFollowUp.Label(profile.Review) is { } label ? (label, profile.Review!.State == ReviewState.Left ? "ok" : "") : null;
+    }
+
+    private async Task SetReview(ClientProfile profile, ClientReview? value, string done) =>
+        await Write(() => { new WorkspaceProfileEditor().SetReview(root, profile, value); return done; });
+
+    /// <summary>A new message to the client with the review model (the first one holding {lien_avis}) filled in; sending it marks the client asked.
+    /// A reminder is marked as soon as the message is opened: the send only marks a client never asked.</summary>
+    private async Task AskReview(ClientSummary client, ClientProfile profile)
+    {
+        if (WriteUrl(client) is not { } url || Services.GetService<MailCenter>() is not { } mail) return;
+        if (profile.Review is { } asked && !await Write(() => { new WorkspaceProfileEditor().SetReview(root, profile, ReviewFollowUp.Reminder(asked, DateTimeOffset.Now)); return "Relance notée."; })) return;
+        var writing = mail.ReadWriting();
+        if (writing.Templates.FirstOrDefault(t => t.Text.Contains("{lien_avis}")) is { } model)
+        {
+            var values = MailLinks.Values(profile.PrimaryContact.Email!.Trim(), "", all ?? [], clientProjects ?? [], null, writing);
+            if (!values.ContainsKey("lien_avis"))
+                Notifications.Notify("Le lien de votre page d’avis n’est pas encore réglé.", detail: "Ajoutez-le dans Paramètres › Connexions › Boîtes mail, puis remplacez « {lien_avis} » dans le message.");
+            url += "&objet=" + Uri.EscapeDataString(Discussions.Fill(model.Subject.Length > 0 ? model.Subject : "Votre avis compte", values, html: false))
+                + "&texte=" + Uri.EscapeDataString(Discussions.Fill(model.Text, values, html: false));
+        }
+        Nav.NavigateTo(url);
     }
 
     private async Task ChangeCode(ClientSummary client)

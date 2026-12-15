@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Plan — refonte de la page Demandes et du rattachement des mails</title>
+<style>
+:root{--bg:#0B0B0D;--panel:#131316;--raised:#18181C;--line:rgba(255,255,255,.08);--field:#6B6B73;--text:#F4F4F5;--muted:#A1A1AA;--faint:#8B8B94;--accent:#8CA0FF;--soft:rgba(140,160,255,.12);--ok:#5EDB9C;--warn:#F2B94B;--danger:#F87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:48px 28px 80px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:21px;margin:56px 0 10px;padding-top:20px;border-top:1px solid var(--line)}
+h3{font-size:15px;margin:22px 0 6px}
+p,li{color:#D4D4D8}
+.muted{color:var(--muted)}.faint{color:var(--faint)}
+code{font:12.5px "Cascadia Mono",Consolas,monospace;background:var(--raised);padding:1px 5px;border-radius:5px;color:#D4D4D8}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin:24px 0}
+.toc a{display:block;padding:12px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line);color:var(--text);text-decoration:none}
+.toc a span{display:block;color:var(--faint);font-size:12.5px}
+.note{padding:12px 14px;border-radius:10px;background:var(--soft);color:#DDE3FF;margin:14px 0}
+.risk{padding:12px 14px;border-radius:10px;border:1px solid rgba(242,185,75,.45);margin:14px 0}
+/* Croquis : boîtes simples, pas une maquette */
+.sk{margin:16px 0;padding:14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.sk .b{border:1px dashed rgba(255,255,255,.18);border-radius:8px;padding:8px 10px}
+.sk .f{background:var(--raised);border-radius:8px;padding:8px 10px}
+.sk strong{color:var(--text);font-weight:600}
+.row{display:flex;gap:8px}.col{display:flex;flex-direction:column;gap:8px}
+.grow{flex:1;min-width:0}
+.k{flex:1;background:var(--raised);border-radius:8px;padding:8px 10px}
+.k b{display:block;font-size:20px;color:var(--text)}
+.k.on{outline:1px solid var(--accent);background:var(--soft)}
+.pill{display:inline-block;padding:0 6px;border-radius:5px;font-size:11.5px}
+.p-acc{color:var(--accent);background:var(--soft)}.p-warn{color:var(--warn);border:1px dashed rgba(242,185,75,.6)}
+.step{display:flex;align-items:center;gap:6px}.dot{width:9px;height:9px;border-radius:50%;background:var(--accent)}.dot.o{background:none;border:2px solid rgba(255,255,255,.2)}
+.line{flex:1;height:2px;background:rgba(255,255,255,.12)}
+.btn{display:inline-block;padding:3px 9px;border-radius:7px;border:1px solid var(--line);color:var(--text)}
+.btn.p{background:var(--text);color:var(--panel);border-color:transparent}
+ol.lots>li{margin-bottom:6px}
+</style>
+</head>
+<body>
+<main>
+<p class="faint">Plan d’implémentation · 15 décembre 2026 · branche <code>feature/blazor-hybrid</code> · rien n’est codé</p>
+<h1>Refonte de la page Demandes et du rattachement des mails</h1>
+<p class="muted">Email devient le seul endroit où on lit et écrit les mails. La page Demandes devient un tableau de bord en pleine hauteur, avec une liste et une fiche côte à côte. Le plan reprend aussi les bugs de la fenêtre d’écriture et la carte « Maintenant » trop haute.</p>
+
+<div class="toc">
+<a href="#lot1">Lot 1 · Données<span>rattachement, suggestions, suppression</span></a>
+<a href="#lot2">Lot 2 · Page en pleine hauteur<span>bandeau compteur, liste + fiche</span></a>
+<a href="#lot3">Lot 3 · Fiche simplifiée<span>frise, action, conversations</span></a>
+<a href="#lot4">Lot 4 · Supprimer<span>manuelle, site, annulation</span></a>
+<a href="#lot5">Lot 5 · Email<span>champ Demande, suggestions</span></a>
+<a href="#lot6">Lot 6 · Fenêtre d’écriture<span>taille, citation, tableaux, bug</span></a>
+<a href="#lot7">Lot 7 · Accueil<span>carte « Maintenant »</span></a>
+<a href="#ordre">Ordre, tests, risques</a>
+</div>
+
+<div class="note">Règles du projet appliquées partout : aucune donnée de l’atelier n’est effacée sans confirmation ; les intentions hors ligne et les conflits sont gardés ; les essais se font sur une instance isolée avec <code>MS3DPRINT_DATA_DIR</code> ; on mesure avant de corriger le bug de la fenêtre de réponse ; tout part dans une seule release, à la fin.</div>
+
+<!-- ───────────────────────── LOT 1 ───────────────────────── -->
+<h2 id="lot1">Lot 1 · Données et rattachement automatique</h2>
+<p>Tout se passe dans <code>src/MS3DPRINT.Manager.Services/QuoteInbox.cs</code> et <code>QuoteInbox.Mail.cs</code>. Le format de l’état local s’étend sans rien casser : les champs ajoutés sont facultatifs, et un ancien fichier se lit comme avant.</p>
+
+<h3>Champs ajoutés</h3>
+<table>
+<tr><th>Où</th><th>Champ</th><th>Sert à</th></tr>
+<tr><td><code>State</code></td><td><code>Deleted</code> : références supprimées</td><td>Une demande du site supprimée ne revient pas à la synchro (<code>Refresh</code> et <code>Merge</code> l’ignorent).</td></tr>
+<tr><td><code>State</code></td><td><code>Refused</code> : identifiants de mails détachés ou ignorés</td><td>L’automatique ne revient jamais dessus (<code>MatchMail</code> et les suggestions les sautent).</td></tr>
+<tr><td><code>LocalQuote</code></td><td><code>Addresses</code> : adresses apprises</td><td>Rattacher à la main un mail d’une autre adresse l’apprend ; ses mails suivants sont suggérés.</td></tr>
+<tr><td><code>LocalQuote</code></td><td><code>SeenAt</code></td><td>Pastille « Le client a répondu » : un mail reçu après la dernière ouverture de la fiche.</td></tr>
+<tr><td><code>LocalQuote</code></td><td><code>Amount</code> (montant du devis, facultatif)</td><td>Bandeau compteur (« devis en jeu ») et bilan du mois.</td></tr>
+<tr><td><code>QuoteMail</code></td><td><code>SuggestedRef</code> (existe déjà, inutilisé)</td><td>La suggestion de niveau 2, avec sa raison (<code>SuggestedWhy</code>, ajouté).</td></tr>
+</table>
+
+<h3>Les trois niveaux dans <code>SyncMailAsync</code></h3>
+<table>
+<tr><th>Niveau</th><th>Règle</th><th>Effet</th></tr>
+<tr><td><strong>1 · sûr</strong></td><td>Réponse dans le fil d’un mail rattaché · <code>[MS3-…]</code> dans l’objet · avis de non-remise · <em>nouveau :</em> un message d’une conversation dont un autre message est déjà rattaché (regroupement de <code>MailCenter.Conversations()</code>)</td><td>Rattaché tout seul, ligne dans l’historique</td></tr>
+<tr><td><strong>2 · probable</strong></td><td>Adresse d’une demande en cours · adresse apprise · référence écrite dans le texte · demande clôturée depuis plus de 30 jours</td><td><code>SuggestedRef</code> renseigné, rien n’est rattaché</td></tr>
+<tr><td><strong>3 · jamais</strong></td><td>Vue « Autres », spam, corbeille, brouillons · message présent dans <code>Refused</code></td><td>Ignoré</td></tr>
+</table>
+
+<h3>Méthodes</h3>
+<ul>
+<li><code>LinkAsync(reference, messages)</code> : existe. Ajout : retire les identifiants de <code>Refused</code> et apprend l’adresse si elle diffère de celle de la demande.</li>
+<li><code>UnlinkAsync(messages)</code> : <em>nouveau</em>. Enlève le lien, met les identifiants dans <code>Refused</code> et ajoute une ligne à l’historique.</li>
+<li><code>IgnoreSuggestionAsync(messages)</code> : <em>nouveau</em>. Efface la suggestion et met les identifiants dans <code>Refused</code>.</li>
+<li><code>DeleteAsync(reference)</code> : <em>nouveau</em>, voir lot 4.</li>
+<li><code>MarkSeen(reference)</code> : <em>nouveau</em>, appelé à l’ouverture de la fiche.</li>
+</ul>
+
+<h3>Tests (<code>tests/MS3DPRINT.Manager.Core.Tests</code>)</h3>
+<ul>
+<li>Un message d’une conversation déjà rattachée suit, même sans référence ni en-tête de réponse.</li>
+<li>Un mail venant de l’adresse d’une demande en cours est suggéré, mais pas rattaché.</li>
+<li>Une conversation détachée n’est pas re-rattachée à la synchro suivante, même avec <code>[MS3-…]</code> dans l’objet.</li>
+<li>Une demande du site supprimée ne revient pas quand le site la renvoie.</li>
+<li>Un ancien fichier d’état, sans les nouveaux champs, se lit sans perte.</li>
+</ul>
+
+<!-- ───────────────────────── LOT 2 ───────────────────────── -->
+<h2 id="lot2">Lot 2 · Page en pleine hauteur : bandeau compteur, liste et fiche</h2>
+<p>On réécrit <code>src/MS3DPRINT.Manager.Ui/Pages/Demandes.razor</code> (995 lignes aujourd’hui). On sort deux composants pour qu’elle reste lisible : <code>Components/Requests/RequestList.razor</code> et <code>Components/Requests/RequestSheet.razor</code>. Les styles <code>.demandes-*</code> de <code>wwwroot/app.css</code> sont revus.</p>
+
+<div class="sk">
+<div class="row" style="justify-content:space-between;margin-bottom:8px"><strong>Demandes</strong><span>recherche · <span class="btn p">Nouvelle demande</span></span></div>
+<div class="row" style="margin-bottom:8px">
+<div class="k on">À répondre<b>2</b><span class="pill p-acc">1 réponse du client</span></div>
+<div class="k">À chiffrer<b>2</b><span style="color:var(--warn)">1 en retard</span></div>
+<div class="k">À relancer<b>1</b>aujourd’hui</div>
+<div class="k">Attente client<b>2</b>1 180 € en jeu</div>
+<div class="k">Gagnées en déc.<b>1</b><span style="color:var(--ok)">860 € · 50 %</span></div>
+</div>
+<div class="row" style="height:200px">
+<div class="b col" style="flex:0 0 32%"><strong>Liste</strong> (défile seule)<div class="f">Atelier Berthier <span class="pill p-acc">Le client a répondu</span></div><div class="f">Camille Roussel · aujourd’hui</div><div class="f">Garage Delmas <span class="pill p-warn">1 mail à vérifier</span></div></div>
+<div class="b grow"><strong>Fiche de la demande</strong> (défile seule) → lot 3</div>
+</div>
+<p style="margin:8px 0 0">La page ne défile plus : seules la liste et la fiche défilent. Cliquer une case filtre la liste ; un second clic retire le filtre.</p>
+</div>
+
+<ul>
+<li><strong>Hauteur</strong> : <code>.page.demandes</code> prend toute la hauteur de <code>.content</code> (<code>height:100%</code>, en colonne). La liste et la fiche ont chacune <code>overflow-y:auto</code>. Sous 900 px de large, on revient à liste → fiche, avec le bouton retour d’aujourd’hui.</li>
+<li><strong>Bandeau</strong> : 5 cases, ce sont des boutons avec <code>aria-pressed</code>. Les chiffres viennent de <code>Sort()</code>, qui existe déjà ; le bilan du mois vient de <code>BuildReport()</code>, aussi existant, qui s’ouvre en cliquant la dernière case. Le pli « Bilan du mois » disparaît.</li>
+<li><strong>Liste</strong> : on garde les groupes Répondre / Chiffrer / Relancer / Attente / Clôturées. Une demande avec une réponse du client non lue passe dans « À répondre », quelle que soit son étape. Les pastilles : « Le client a répondu », « N mail(s) à vérifier », retard.</li>
+<li><strong>Adresse</strong> : <code>demandes?ref=…</code> sélectionne la demande, comme aujourd’hui. Les liens depuis Email, l’Accueil et la fiche Client continuent de marcher.</li>
+<li><strong>Clavier</strong> : ↑/↓ dans la liste, Entrée ouvre la demande, Échap revient à la liste ; <code>n</code> et <code>ctrl+f</code> restent.</li>
+<li><strong>Gardé tel quel</strong> : le garde-fou contre les modifications non enregistrées (<code>NavigationLock</code>) s’applique aussi quand on change de demande dans la liste.</li>
+</ul>
+
+<!-- ───────────────────────── LOT 3 ───────────────────────── -->
+<h2 id="lot3">Lot 3 · Fiche simplifiée et plus utile</h2>
+<div class="sk">
+<div class="row" style="justify-content:space-between"><span><strong>Atelier Berthier</strong><br>MS3-0139 · Pièces de rechange · reçue le 9 déc. · e-mail</span><span><span class="btn">Écrire</span> <span class="btn">…</span></span></div>
+<div class="row" style="margin:12px 0;align-items:center"><span class="step"><span class="dot"></span>Nouvelle</span><span class="line"></span><span class="step"><span class="dot"></span><strong>Infos</strong></span><span class="line"></span><span class="step"><span class="dot o"></span>Chiffrage</span><span class="line"></span><span class="step"><span class="dot o"></span>Devis</span><span class="line"></span><span class="step"><span class="dot o"></span>Gagnée</span></div>
+<div class="f" style="margin-bottom:8px"><span>Infos demandées · prochaine action</span><br><strong>Relancer pour les dimensions</strong> · prévue le 16 déc. &nbsp; <span class="btn p">Infos reçues · à chiffrer…</span> <span class="btn">Relance faite</span>
+<div style="margin-top:8px;padding:6px 8px;border-radius:6px;background:var(--soft);color:#DDE3FF">Le client a répondu le 14 déc. Passer à « À chiffrer » ? <span class="btn">Oui</span> <span class="btn">Pas encore</span></div></div>
+<div class="row"><div class="col grow">
+<div class="b"><strong>La demande</strong> : texte + fichiers (y compris ceux reçus par mail)</div>
+<div class="b"><strong>Conversations</strong> : 1 ligne par conversation → ouvre Email · <span class="pill p-warn">mail à vérifier : Rattacher / Ignorer</span></div>
+<div class="b"><strong>▸ Historique</strong> (replié) : notes et étapes, sans les mails · champ Note</div>
+</div><div class="col" style="flex:0 0 30%">
+<div class="b"><strong>Coordonnées</strong> + adresses apprises</div><div class="b"><strong>Client</strong> reconnu par l’e-mail</div><div class="b"><strong>Projet et devis</strong> + montant</div></div></div>
+</div>
+<table>
+<tr><th>Bloc</th><th>Changement</th><th>Code repris</th></tr>
+<tr><td>En-tête</td><td>Une frise d’étapes remplace les 3 badges ; une demande perdue ou en spam l’affiche en gris avec sa raison.</td><td><code>Requests.Stages</code></td></tr>
+<tr><td>Prochaine action</td><td>Inchangée, avec 1 geste principal et 2 au plus à côté. <em>Nouveau :</em> la suggestion d’étape quand le client a répondu. On propose, on ne change rien tout seul.</td><td><code>Banner</code>, <code>Step</code>, <code>Save</code></td></tr>
+<tr><td>Conversations</td><td>Remplace le bloc « Échanges » : on ne lit plus le texte des mails ici.</td><td><code>Thread()</code> regroupé par conversation</td></tr>
+<tr><td>Historique</td><td>Le journal sans les mails, replié par défaut.</td><td><code>Journal</code>, <code>SaveNote</code></td></tr>
+<tr><td>Client</td><td>Le client existant est montré dès l’ouverture, plus seulement au moment de créer le projet.</td><td><code>FindClients</code></td></tr>
+<tr><td>Montant</td><td>Demandé (facultatif) à l’étape « Devis envoyé ».</td><td><code>Step("devis_envoye")</code></td></tr>
+<tr><td>Fichiers</td><td>Les pièces jointes des mails rattachés s’ajoutent, marquées « reçu par mail » ; un clic les ouvre via Email.</td><td><code>AttachmentList</code></td></tr>
+<tr><td>Menu « … »</td><td>Modifier, copier l’e-mail, perdue, spam, <strong>Supprimer</strong>.</td><td><code>OpenMore</code></td></tr>
+</table>
+<p class="faint">Hors de ce plan, à décider plus tard : modifier les coordonnées des demandes du site (il faudrait des corrections locales que le site n’écrase pas), fusionner deux demandes, et l’aperçu 3D des pièces jointes.</p>
+
+<!-- ───────────────────────── LOT 4 ───────────────────────── -->
+<h2 id="lot4">Lot 4 · Supprimer une demande</h2>
+<table>
+<tr><th>Demande</th><th>Ce que fait la suppression</th></tr>
+<tr><td>Notée à la main</td><td>Son fichier de l’atelier (<code>.ms3dprint-manager/demandes</code>) est retiré, et elle disparaît du téléphone par Nextcloud. La Corbeille de l’atelier refuse les fichiers internes : la demande est gardée entière dans <code>State.Deleted</code> (lot 1, fait), ce qui permet « Annuler ».</td></tr>
+<tr><td>Venue du site</td><td>Sa référence va dans <code>State.Deleted</code>, et sa copie dans l’atelier est retirée. Elle reste sur le site : la synchro l’ignore ensuite.</td></tr>
+<tr><td>Dans les deux cas</td><td>Le projet créé et les mails dans Email ne sont pas touchés ; seuls les liens sont retirés. Une confirmation détaille tout ça, puis le message « Demande supprimée » propose <strong>Annuler</strong> pendant 10 s.</td></tr>
+</table>
+<div class="risk"><strong>À vérifier avant de coder :</strong> si le téléphone a laissé dans l’atelier une note ou une étape pour une demande supprimée, le PC doit l’écarter proprement, avec une ligne dans le journal technique, sans plantage et sans recréer la demande (voir <code>QuoteInbox.cs</code> vers la ligne 335). Un essai sur l’émulateur isolé est prévu.</div>
+
+<!-- ───────────────────────── LOT 5 ───────────────────────── -->
+<h2 id="lot5">Lot 5 · Email : le champ « Demande »</h2>
+<p>Dans <code>Pages/Discussions.razor</code>, les badges et boutons actuels de l’en-tête (vers les lignes 586 à 610) sont remplacés par un seul champ.</p>
+<div class="sk col">
+<div class="f"><strong>Rattachée</strong> · MS3-0139 · Atelier Berthier — <span class="faint">automatique, référence dans l’objet</span> &nbsp; <span class="btn">Changer</span> <span class="btn">Détacher</span></div>
+<div class="f"><span class="pill p-warn">Suggestion</span> MS3-0128 · Garage Delmas — <span class="faint">même adresse que la demande en cours</span> &nbsp; <span class="btn p">Rattacher</span> <span class="btn">Ignorer</span> <span class="btn">Autre demande…</span></div>
+<div class="f"><strong>Aucune demande</strong> &nbsp; <span class="btn">Rattacher à…</span> <span class="btn">Créer une demande</span> <span class="faint">→ recherche dans les demandes ouvertes, celles de la même adresse en premier</span></div>
+</div>
+<ul>
+<li>Dans la liste d’Email, une étiquette <code>MS3-0139</code> marque une conversation rattachée et une étiquette en pointillés marque une suggestion. On ajoute un filtre « Demandes » à côté de Principal et Autres.</li>
+<li>Quand on écrit depuis Email à une adresse qui a une demande en cours sans <code>[réf]</code> dans l’objet, la fenêtre d’écriture propose « Ajouter [MS3-0128] ».</li>
+<li>Le code commun va dans <code>Components/Mail/MailLinks.cs</code>, qui existe déjà.</li>
+</ul>
+
+<!-- ───────────────────────── LOT 6 ───────────────────────── -->
+<h2 id="lot6">Lot 6 · Fenêtre d’écriture (bugs signalés)</h2>
+<table>
+<tr><th>Problème</th><th>Piste</th><th>Fichiers</th></tr>
+<tr><td><strong>Des lignes vides apparaissent dans le message affiché derrière pendant qu’on tape une réponse</strong></td><td>À reproduire et mesurer d’abord (instance isolée, outils du navigateur). Piste : chaque frappe redessine toute la page Email, et le cadre du message (<code>iframe.mail-html</code>) recalcule sa hauteur (<code>fitFrame</code>) en grandissant à chaque fois. Correction visée : ne plus redessiner le fil pendant la frappe, et calculer une hauteur stable.</td><td><code>Discussions.razor</code>, <code>wwwroot/ui.js</code></td></tr>
+<tr><td><strong>Fenêtre trop petite à l’ouverture</strong></td><td>Elle s’ouvre en grand (<code>max</code>, toute la page) ; la dernière taille choisie est retenue pour les ouvertures suivantes. La taille par défaut passe de 640×620 à environ 900 px × 85 % de la hauteur.</td><td><code>ComposeWindow.razor</code>, <code>ComposeState</code>, <code>app.css</code> (<code>.compose-window</code>)</td></tr>
+<tr><td><strong>La réponse doit reprendre les messages précédents</strong></td><td>Toute réponse (Répondre, Relancer depuis une demande) cite le fil sous le texte, comme Gmail : « Le 14 déc., X a écrit : » puis le message dans un bloc cité. La citation est repliée dans la fenêtre mais part bien avec le mail.</td><td><code>Discussions.razor</code> (envoi de la réponse), <code>MailCenter</code></td></tr>
+<tr><td><strong>Les tableaux collés depuis ChatGPT sont perdus</strong></td><td>Aujourd’hui, tout collage arrive en texte brut (<code>onPaste</code> → <code>insertText</code>). On accepte le HTML collé, nettoyé avec la même liste blanche, à laquelle on ajoute <code>TABLE THEAD TBODY TR TH TD H1–H3 CODE PRE</code>. Les styles et les scripts restent interdits. Un texte en Markdown (<code>| a | b |</code>) est converti en tableau. Le mail envoyé reçoit un style de tableau en ligne (bordures, marges) pour bien s’afficher chez le client.</td><td><code>wwwroot/ui.js</code> (<code>ms3d.rich</code>), <code>RichEditor.razor</code>, la mise en forme HTML de l’envoi</td></tr>
+</table>
+<div class="risk"><strong>Sécurité :</strong> le collage HTML doit passer par la liste blanche qui existe. Aucun attribut n’est gardé sauf <code>href</code> en http(s) ou mailto, ainsi que <code>colspan</code> et <code>rowspan</code>. Un test unitaire couvre un collage malveillant (script, onerror, style).</div>
+
+<!-- ───────────────────────── LOT 7 ───────────────────────── -->
+<h2 id="lot7">Lot 7 · Accueil : carte « Maintenant » trop grande</h2>
+<p>La carte s’étire sur la hauteur de sa case du tableau de bord et laisse un grand vide (capture du 15 déc.). Correction : la carte prend la hauteur de son contenu, et la case par défaut de <code>now</code> perd une rangée. Une case agrandie à la main garde son contenu centré, sans vide au-dessus. Fichiers : <code>Pages/Home.razor</code> (tailles par défaut de <code>Tile("now")</code>), <code>app.css</code> (<code>.tile > .now</code>, lignes 727 à 746).</p>
+
+<!-- ───────────────────────── ORDRE ───────────────────────── -->
+<h2 id="ordre">Ordre, vérification et risques</h2>
+<ol class="lots">
+<li><strong>Lot 6 bug + Lot 7</strong> : petits correctifs indépendants, faits en premier.</li>
+<li><strong>Lot 1</strong> : données, avec leurs tests. Rien ne change encore à l’écran.</li>
+<li><strong>Lot 2 puis 3</strong> : la nouvelle page.</li>
+<li><strong>Lot 4</strong> : la suppression.</li>
+<li><strong>Lot 5</strong> : le champ Demande dans Email.</li>
+<li><strong>Lot 6, le reste</strong> : taille, citation, tableaux.</li>
+</ol>
+<h3>Vérification</h3>
+<ul>
+<li><code>dotnet test</code> sur Core.Tests et Ui.Tests.</li>
+<li>Instance isolée (<code>MS3DPRINT_DATA_DIR</code>) : les parcours Demande du site, Demande manuelle, Rattacher / Détacher / Ignorer, Supprimer puis Annuler, et Répondre avec citation.</li>
+<li>Captures à 1440 × 900 et à 900 px de large.</li>
+<li>Le téléphone n’a pas d’écran modifié, mais on vérifie sur l’émulateur isolé qu’une demande supprimée disparaît et que les notes du téléphone restent bien prises en compte.</li>
+</ul>
+<h3>Risques</h3>
+<ul>
+<li>L’état local grossit (<code>Refused</code>, <code>Deleted</code>) : peu de volume, sans limite de durée.</li>
+<li>Une suggestion de niveau 2 peut viser à tort une demande d’un client qui en a plusieurs : on propose toujours la plus récente, et « Autre demande… » reste à côté.</li>
+<li>Une demande supprimée reste sur le site : on l’efface vraiment des deux côtés seulement si le site reçoit plus tard une commande de suppression.</li>
+</ul>
+</main>
+</body>
+</html>
