@@ -2,6 +2,17 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.14.0 — 15 décembre 2026
+
+- **Plusieurs fenêtres, pour un second écran** : le bouton à côté du thème ouvre la page affichée dans une nouvelle fenêtre complète, avec son menu. **Ctrl + clic** (ou clic du milieu) sur un élément du menu fait de même. Les fenêtres partagent la messagerie, les imprimantes et les caméras : rien ne tourne en double.
+- Un client, un projet ou une tâche enregistré dans une fenêtre apparaît dans les autres (Accueil, Projets, Clients, Tâches, Calendrier). La fenêtre où vous travaillez n'est jamais rechargée en plein formulaire.
+- Les fenêtres ouvertes quand vous quittez reviennent au démarrage, sur leur page et leur écran.
+- Accueil : « Devis en attente » compte les demandes au stade Devis envoyé (il comptait les projets à faire) et ouvre Demandes.
+- Demandes : « Infos demandées » et « Devis envoyé » se regroupent sous **En attente du client**, sur le PC comme sur le téléphone ; un projet peut être créé dès le chiffrage.
+- Projets : le filtre Terminés montre aussi les projets archivés. Aperçu des fichiers avec vignettes d'images.
+- Compagnon : la synchronisation ne s'arrêtera plus au bout d'environ un an et demi. Le PC range dans un dossier d'archives les modifications du téléphone appliquées depuis plus de 30 jours ; les conflits restent. **Mettez à jour le PC et le téléphone ensemble.**
+- Compagnon : une photo prise pendant qu'Android ferme l'application est gardée dans la galerie (album MS3DPRINT) au lieu d'être perdue.
+
 ## Version 1.13.2 — 14 décembre 2026
 
 - Email : raccourcis sur le message ouvert — **R** répondre, **Maj + R** répondre à tous, **F** transférer, **E** archiver, **U** remettre en non lu. Ils sont rappelés dans les info-bulles.
