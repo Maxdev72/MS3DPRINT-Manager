@@ -2,6 +2,16 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.16.0 — 16 décembre 2026
+
+- **Email, nouveau message** : il s'écrit dans la colonne de lecture, dans une fenêtre flottante, ou dans sa propre fenêtre pour un second écran (bouton « Détacher » ; « Rattacher » le ramène). Le choix est retenu.
+- Email : les trois colonnes se redimensionnent à la souris (double-clic pour revenir à la largeur d'origine, flèches du clavier aussi) ; les largeurs sont retenues.
+- Email : chaque dossier a sa couleur (envoyés, brouillons, archives, indésirables, corbeille en rouge) ; dans la corbeille, la liste et la sélection prennent la teinte rouge.
+- Email : la pastille « non lu » reste visible pendant une sélection de plusieurs mails.
+- Email : les images intégrées au mail (logos, signatures) s'affichent, et les mails à fond coloré gardent leurs couleurs. Valable pour les mails reçus à partir de cette version.
+- Demandes : la page a la même largeur que les autres.
+- Accueil : le bandeau « Maintenant » ne déborde plus quand la case est basse.
+
 ## Version 1.15.0 — 15 décembre 2026
 
 - **Demandes refaites** : une seule page en pleine hauteur, avec un bandeau de compteurs qui filtre, la liste et la fiche côte à côte, et des flèches pour passer d'une demande à l'autre.
