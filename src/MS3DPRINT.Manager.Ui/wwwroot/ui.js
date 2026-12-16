@@ -286,7 +286,11 @@ window.ms3d.spot = id => {
 };
 // The photo strip of the preview: the current picture's thumbnail brought into view, without moving the page.
 window.ms3d.stripTo = id => document.getElementById(id)?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
-window.ms3d.focus = selector => document.querySelector(selector)?.focus();
+// top: the page scrolled back to its start first (a sheet that replaces its list), the focus not moving it again.
+window.ms3d.focus = (selector, top) => {
+    if (top) document.querySelector(".content")?.scrollTo(0, 0);
+    document.querySelector(selector)?.focus({ preventScroll: !!top });
+};
 // Discussions: an HTML message takes the height of its content (frame of the same origin, without scripts).
 // A received mail: as tall as its content (no scrollbar of its own) and, when it is laid out wider than the bubble (signatures
 // in fixed-width tables), scaled down to fit it.

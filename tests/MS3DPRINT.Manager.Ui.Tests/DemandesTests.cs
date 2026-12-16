@@ -357,34 +357,38 @@ public sealed class DemandesTests : BunitContext, IDisposable
     }
 
     [Fact]
-    public void CountersFilterTheListAndTheMonthShowsItsReport()
+    public void FiltersFilterTheListAndTheMonthShowsItsReport()
     {
         var old = inbox.Current.Items["MS3-001"];
         inbox.Current.Items[old.Data.Ref] = old with { Data = old.Data with { Status = "a_chiffrer", NextActionAt = new DateTimeOffset(DateTime.Today.AddDays(-2)).ToUnixTimeSeconds() } };
         var page = Render<Demandes>();
-        var price = page.FindAll(".demandes-counter").Single(x => x.TextContent.Contains("À chiffrer"));
-        Assert.Contains("1 en retard", price.TextContent);
+        Assert.Contains("1 en retard", page.Find(".demandes-group.chiffrer .demandes-summary").TextContent);
+        Assert.Contains("warn", page.FindAll(".demandes-chip").Single(x => x.TextContent.Contains("À chiffrer")).ClassList);
         page.Find("#request-MS3-001").Click();
         Assert.Equal(DateTime.Today.AddDays(-2).ToString("yyyy-MM-dd"), page.Find(".demandes-due input").GetAttribute("value"));
-        page.FindAll(".demandes-counter").Single(x => x.TextContent.Contains("À chiffrer")).Click();
-        Assert.Equal("true", page.FindAll(".demandes-counter").Single(x => x.TextContent.Contains("À chiffrer")).GetAttribute("aria-pressed"));
+        page.Find("button[aria-label='Retour aux demandes']").Click();
+        page.FindAll(".demandes-chip").Single(x => x.TextContent.Contains("À chiffrer")).Click();
+        Assert.Equal("true", page.FindAll(".demandes-chip").Single(x => x.TextContent.Contains("À chiffrer")).GetAttribute("aria-pressed"));
         Assert.Equal(["request-MS3-001"], page.FindAll(".demandes-row").Select(x => x.Id));
-        page.FindAll(".demandes-counter").Single(x => x.TextContent.Contains("À chiffrer")).Click();
+        page.FindAll(".demandes-chip").Single(x => x.TextContent.Contains("Tout ce qui attend")).Click();
         Assert.Equal(51, page.FindAll(".demandes-row").Count); // 50 of « Répondre » and the one to price
-        page.FindAll(".demandes-counter").Single(x => x.TextContent.Contains("Gagnées ce mois")).Click();
+        page.FindAll(".demandes-chip").Single(x => x.TextContent.Contains("Gagnées ce mois")).Click();
         Assert.NotNull(page.Find("[aria-label='Bilan du mois']"));
     }
 
     [Fact]
-    public void TheListStaysBesideTheOpenRequestAndTheArrowsMoveInIt()
+    public void TheRequestTakesThePlaceOfTheListAndGoesToItsNeighbours()
     {
         var page = Render<Demandes>();
+        page.Find("#request-MS3-000").KeyDown(new KeyboardEventArgs { Key = "ArrowDown" });
+        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#request-MS3-001"));
         page.Find("#request-MS3-000").Click();
         Assert.Equal("Client 000", page.Find("#demande-heading").TextContent);
-        Assert.Equal("true", page.Find("#request-MS3-000").GetAttribute("aria-current"));
-        page.Find(".demandes-list").KeyDown(new KeyboardEventArgs { Key = "ArrowDown" });
+        Assert.Empty(page.FindAll(".demandes-row"));
+        Assert.Contains("1 sur 50", page.Find(".demandes-bar").TextContent);
+        Assert.True(page.Find("button[aria-label='Demande précédente']").HasAttribute("disabled"));
+        page.Find("button[aria-label='Demande suivante']").Click();
         Assert.Equal("Client 001", page.Find("#demande-heading").TextContent);
-        Assert.Contains(JSInterop.Invocations, call => call.Identifier == "ms3d.focus" && Equals(call.Arguments[0], "#request-MS3-001"));
     }
 
     [Fact]
@@ -397,7 +401,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
         var page = Render<Demandes>();
         Assert.Contains("Le client a répondu", page.Find("#request-MS3-002").TextContent);
         Assert.NotEmpty(page.FindAll(".demandes-group.repondre #request-MS3-002"));
-        Assert.Contains("1 réponse du client", page.FindAll(".demandes-counter").Single(x => x.TextContent.Contains("À répondre")).TextContent);
+        Assert.Contains("1 réponse du client", page.Find(".demandes-group.repondre .demandes-summary").TextContent);
         Assert.Contains("1 mail à vérifier", page.Find("#request-MS3-003").TextContent);
     }
 
@@ -417,7 +421,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
         await click;
         Assert.Empty(page.FindAll("#request-MS3-000"));
         Assert.False(inbox.Current.Items.ContainsKey("MS3-000"));
-        Assert.Contains("Choisissez une demande", page.Markup);
+        Assert.NotEmpty(page.FindAll(".demandes-row"));
         var done = Services.GetRequiredService<Notifications>().Entries.First(n => n.Title.Contains("supprimée"));
         done.Action!.Value.Run();
         page.WaitForAssertion(() => Assert.Equal("Client 000", page.Find("#demande-heading").TextContent));
