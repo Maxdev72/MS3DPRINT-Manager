@@ -261,7 +261,8 @@ internal sealed class WpfDesktop : IDesktop
         // One window per page: asking again brings the open one to the front.
         if (_windows.TryGetValue(path, out var open)) { open.Activate(); return; }
         var window = new MainWindow(Services!, path, title, main: false,
-            path.Contains("surveillance", StringComparison.Ordinal) ? new WindowPlacementFile("surveillance-window.json") : null) { Owner = null };
+            path.Contains("surveillance", StringComparison.Ordinal) ? new WindowPlacementFile("surveillance-window.json")
+            : path == "fenetre/ecrire" ? new WindowPlacementFile("compose-window.json") : null) { Owner = null };
         _windows[path] = window;
         window.Closed += (_, _) => { _windows.Remove(path); WindowsChanged?.Invoke(); };
         window.Show();

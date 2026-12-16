@@ -12,7 +12,7 @@ public sealed record DashTile(string Id, int C, int R, int W, int H);
 /// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
 public sealed class UiPreferences
 {
-    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null, bool ComposeLarge = true);
+    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null, bool ComposeLarge = true, bool ComposeDocked = true);
 
     private readonly string _path;
     private Saved _saved;
@@ -61,6 +61,13 @@ public sealed class UiPreferences
     {
         get => _saved.ComposeLarge;
         set { if (value == _saved.ComposeLarge) return; _saved = _saved with { ComposeLarge = value }; Save(); }
+    }
+
+    /// <summary>The new message is written in the Email page's reading column, unless « Fenêtre flottante » was the last choice.</summary>
+    public bool ComposeDocked
+    {
+        get => _saved.ComposeDocked;
+        set { if (value == _saved.ComposeDocked) return; _saved = _saved with { ComposeDocked = value }; Save(); }
     }
 
     private void Save()

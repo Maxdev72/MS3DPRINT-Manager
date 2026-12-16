@@ -295,11 +295,26 @@ public sealed class MailCenterTests : IDisposable
     }
 
     [Fact]
+    public void ImagesOfTheMessageItselfArePutInAsDataAddresses()
+    {
+        var html = "<img src=\"cid:logo@ionos\"><img src='cid:logo@ionos10'><img src=\"cid:big\">";
+        byte[] png = [1, 2, 3];
+        var shown = MailCenter.WithImages(html, [("logo@ionos", "image/png", png), ("big", "image/jpeg", new byte[4000])], budget: 1000);
+        Assert.Contains("src=\"data:image/png;base64,AQID\"", shown);
+        // Another identifier that starts the same is left alone, and an image over the budget stays a cid: address.
+        Assert.Contains("cid:logo@ionos10", shown);
+        Assert.Contains("cid:big", shown);
+        Assert.Equal(html, MailCenter.WithImages(html, [], 1000));
+    }
+
+    [Fact]
     public void QuotedHistoryIsFoldedAndPlainMailsTakeThePageColours()
     {
         var reply = "<div dir=\"ltr\">Merci !<br>-- <br>Yannick</div><div class=\"gmail_quote\"><table><tr><td>bannière</td></tr></table></div>";
         Assert.True(Pages.Discussions.IsPlain(reply));
         Assert.False(Pages.Discussions.IsPlain("<table><tr><td>Newsletter</td></tr></table>"));
+        // A layout of coloured blocks without a table keeps its colours.
+        Assert.False(Pages.Discussions.IsPlain("<div style=\"background-color:#0b3d91;color:#fff\">Votre commande</div>"));
         var folded = Pages.Discussions.Frame(reply, images: false, quotes: false);
         Assert.Contains(".gmail_quote,", folded);
         Assert.Contains("display:none!important", folded);

@@ -1,0 +1,44 @@
+@page "/fenetre/ecrire"
+@using MS3DPRINT.Manager.Ui.Components.Mail
+@inject IDesktop Desktop
+@implements IDisposable
+
+@* The new message detached into a window of its own (« Détacher », a second screen): the shell shows no menu for fenetre/ pages.
+   It writes the main window's message itself (ComposeState.Detaching), so closing this window gives it back, nothing lost. *@
+<div class="page wide compose-page">
+    @if (state is { Open: true, Detached: true })
+    {
+        <ComposeWindow Shared="state" />
+    }
+    else
+    {
+        <div class="state"><strong>Aucun message en cours</strong><p class="muted">Dans la page Email, « Détacher » ouvre ici le message que vous écrivez.</p></div>
+    }
+</div>
+
+@code {
+    private ComposeState? state;
+
+    protected override void OnInitialized()
+    {
+        (state, ComposeState.Detaching) = (ComposeState.Detaching, null);
+        if (state is not null) state.Changed += Changed;
+    }
+
+    // Sent, closed or put back in the main window: this window has nothing left to show.
+    private void Changed() => InvokeAsync(() =>
+    {
+        if (state is { Open: true, Detached: true }) StateHasChanged();
+        else Desktop.CloseWindow(ComposeWindow.WindowPath);
+    });
+
+    public void Dispose()
+    {
+        if (state is null) return;
+        state.Changed -= Changed;
+        // The window closed by its cross: the message goes back to the main window.
+        if (!state.Detached) return;
+        (state.Detached, state.Focus) = (false, true);
+        state.Notify();
+    }
+}

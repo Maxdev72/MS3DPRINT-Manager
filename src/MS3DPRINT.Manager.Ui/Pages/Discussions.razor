@@ -30,7 +30,10 @@
         @* Failures of a box show beside it; only what concerns no box (local copy, a sent copy not filed) comes here. *@
         @if (mail.Error is { } error && mail.BoxErrors.Count == 0) { <p class="demandes-notice" role="status"><Icon Name="alert" Size="15" /><span>@error</span></p> }
         @* Three columns, like a mail program: the boxes and their folders, the messages of the folder, the message read. *@
-        <div class="mail-layout">
+        <div class="mail-layout f-@(Kind(folder))">
+            @* The two borders between the columns, dragged to resize them (ui.js, kept on this PC). *@
+            <div class="mail-splitter s1" role="separator" aria-orientation="vertical" aria-label="Largeur des dossiers" title="Glisser pour élargir · double-clic : largeur d’origine" tabindex="0" data-col="1"></div>
+            <div class="mail-splitter s2" role="separator" aria-orientation="vertical" aria-label="Largeur de la liste des messages" title="Glisser pour élargir · double-clic : largeur d’origine" tabindex="0" data-col="2"></div>
             <nav class="mail-folders" aria-label="Boîtes et dossiers">
                 <div class="mail-folders-top">
                     <button type="button" class="btn primary mail-write" data-key="n" title="Écrire (N)" @onclick="StartNew"><Icon Name="edit" Size="15" />Écrire</button>
@@ -84,7 +87,8 @@
                     </div>
                 </section>
                 <section class="mail-read" aria-label="Modèle">
-                    @if (tpl >= 0 && tpl < templates.Count) { @TemplateEditor() }
+                    @if (ComposeHere) { <ComposeWindow Docked="true" /> }
+                    else if (tpl >= 0 && tpl < templates.Count) { @TemplateEditor() }
                     else if (templates.Count > 0) { <div class="mail-read-empty"><Icon Name="copy" Size="22" /><strong>Aucun modèle ouvert</strong><p class="muted">Choisissez un modèle pour le modifier. Il sert ensuite dans le menu Modèles de chaque réponse.</p></div> }
                 </section>
             }
@@ -162,7 +166,8 @@
                 </div>
             </section>
             <section class="mail-read" aria-label="Message">
-                @if (Current() is { } conversation) { @Reader(conversation) }
+                @if (ComposeHere) { <ComposeWindow Docked="true" /> }
+                else if (Current() is { } conversation) { @Reader(conversation) }
                 else if (shown.Count > 0) { <div class="mail-read-empty"><Icon Name="mail" Size="22" /><strong>Aucun message ouvert</strong><p class="muted">Choisissez un message dans la liste. Dans la liste, les flèches passent d’un message à l’autre@(folder is "drafts" or "sent" or "trash" ? "" : ", Suppr le met à la corbeille"). N écrit un nouveau message ; sur le message ouvert, R répond, Maj + R répond à tous, F transfère@(folder == "inbox" ? ", E archive" : ""), U le remet en non lu.</p></div> }
             </section>
             }
@@ -249,6 +254,7 @@
     private readonly HashSet<string> hidden = [];
     private CancellationTokenSource? reading;
     private bool syncing;
+    private bool ComposeHere => Compose is { Open: true, Docked: true, DockHost: true, Detached: false } && Compose.Size != "min";
     private static bool Blank(string html) => MailCenter.PlainText(html).Trim().Length == 0;
     private static string Html(string text) => System.Net.WebUtility.HtmlEncode(text).Replace("\n", "<br>");
 
@@ -258,6 +264,10 @@
         inbox = Services.GetService<QuoteInbox>();
         if (mail is null) return;
         mail.Changed += Changed;
+        // The new message is written in the reading column while this page is shown (ComposeWindow Docked).
+        Compose.Changed += Changed;
+        Compose.DockHost = true;
+        Compose.Notify();
         writing = mail.ReadWriting();
         LoadTemplates();
         from = mail.Accounts.FirstOrDefault()?.Id ?? "";
@@ -313,6 +323,8 @@
         Stash();
         reading?.Cancel();
         if (mail is not null) mail.Changed -= Changed;
+        Compose.Changed -= Changed;
+        if (Compose.DockHost) { Compose.DockHost = false; Compose.Notify(); }
         Nav.LocationChanged -= Navigated;
     }
 
@@ -460,6 +472,8 @@
     private Task Open(MailCenter.Conversation conversation)
     {
         if (selected != conversation.Id) Stash();
+        // A message opened while writing in the column: the new message folds down to its bar, ready to come back.
+        if (ComposeHere) Compose.Minimize();
         selected = conversation.Id;
         showLast = true;
         openMessages.Clear();
@@ -547,10 +561,13 @@
     private RenderFragment FolderLink(string accountId, string id, string label, int unread) => __builder =>
     {
         var on = account == accountId && folder == id;
-        <button type="button" class="mail-folder @(on ? "on" : "")" aria-current="@(on ? "true" : null)" @onclick="() => ChangeFolder(accountId, id)">
+        <button type="button" class="mail-folder f-@(Kind(id)) @(on ? "on" : "")" aria-current="@(on ? "true" : null)" @onclick="() => ChangeFolder(accountId, id)">
             <Icon Name="@FolderIcon(id)" Size="15" /><span>@label</span>@if (unread > 0) { <span class="num mail-count" aria-label="@($"{unread} non lus")">@unread</span> }
         </button>
     };
+
+    /// <summary>The colour family of a folder (app.css .f-…): its own for the usual ones, one for the box's other folders.</summary>
+    private static string Kind(string id) => id is "inbox" or "sent" or "drafts" or "archive" or "junk" or "trash" or "templates" ? id : "dir";
 
     private static string FolderIcon(string id) => id switch
     {
@@ -942,7 +959,7 @@
     private const string QuoteSelectors = ".gmail_quote,.gmail_quote_container,blockquote[type=cite],.moz-cite-prefix,#divRplyFwdMsg,#divRplyFwdMsg~*,#appendonsend~*";
     private static readonly System.Text.RegularExpressions.Regex QuoteMark = new(@"gmail_quote|type\s*=\s*[""']?cite|moz-cite-prefix|divRplyFwdMsg|appendonsend",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
-    private static readonly System.Text.RegularExpressions.Regex RichMark = new(@"<table|<img|bgcolor|background(-image)?\s*:",
+    private static readonly System.Text.RegularExpressions.Regex RichMark = new(@"<table|<img|bgcolor|background(-color|-image)?\s*:",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
     // « -- » before a signature, right after a tag (Thunderbird, old signatures of this program).
     private static readonly System.Text.RegularExpressions.Regex SignatureDashes = new(@"(>|^)\s*--\s*<br\s*/?>",

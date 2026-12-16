@@ -1240,7 +1240,7 @@ a.cal-row-title:hover { text-decoration: underline; }
 
 /* Discussions as a mail program: boxes and folders | messages | the message read, over the whole width. */
 .page.discussions { max-width: none; padding: 14px 18px 16px; gap: 10px; }
-.mail-layout { display: grid; grid-template-columns: clamp(190px, 14vw, 240px) clamp(300px, 27vw, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--panel); }
+.mail-layout { --c1: min(var(--mail-col1, clamp(190px, 14vw, 240px)), 26%); --c2: min(var(--mail-col2, clamp(300px, 27vw, 440px)), 42%); position: relative; display: grid; grid-template-columns: var(--c1) var(--c2) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--panel); }
 .mail-folders { display: flex; flex-direction: column; gap: 1px; padding: 12px 8px; overflow-y: auto; border-right: 1px solid var(--line); }
 .mail-folders-top { display: flex; gap: 6px; padding: 0 2px 8px; }
 .mail-write { flex: 1; justify-content: center; }
@@ -1280,7 +1280,10 @@ a.cal-row-title:hover { text-decoration: underline; }
 .mail-row-main { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; padding: 8px 12px 8px 6px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 /* The unread dot sits where the tick box appears on hover or while choosing: one signal at a time. */
 .mail-row.unread::before { content: ""; position: absolute; left: 15px; top: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); pointer-events: none; transition: opacity .15s; }
-.mail-row.unread:hover::before, .mail-row.unread:focus-within::before, .mail-rows:has(.mail-pick:checked) .mail-row::before { opacity: 0; }
+/* The tick box takes the dot's place: the dot slides into the margin beside it, so « non lu » stays visible while selecting. */
+.mail-row.unread::before { transition: left .18s var(--ease-out, ease-out), transform .18s var(--ease-out, ease-out); }
+.mail-row.unread:hover::before, .mail-row.unread:focus-within::before, .mail-rows:has(.mail-pick:checked) .mail-row.unread::before { left: 3px; transform: scale(.85); }
+@media (prefers-reduced-motion: reduce) { .mail-row.unread::before { transition: none; } }
 .mail-row.unread .li-title, .mail-row.unread .mail-row-subject { font-weight: 600; }
 .mail-row-top { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
 .mail-row-top .li-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1337,8 +1340,8 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 .mail-compose-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .mail-compose-foot > * { margin: 0; }
 .mail-row-n { margin-left: 5px; font-weight: 400; }
-@media (max-width: 1100px) { .mail-layout { grid-template-columns: 180px minmax(250px, 320px) minmax(0, 1fr); } }
-@media (max-width: 900px) { .page.discussions { height: auto; } .mail-layout { grid-template-columns: 1fr; grid-template-rows: auto; } .mail-folders, .mail-list { border-right: 0; border-bottom: 1px solid var(--line); } .mail-rows { max-height: 40vh; } }
+@media (max-width: 1100px) { .mail-layout { --c1: min(var(--mail-col1, 180px), 26%); --c2: min(var(--mail-col2, 300px), 42%); } }
+@media (max-width: 900px) { .page.discussions { height: auto; } .mail-splitter { display: none; } .mail-layout { grid-template-columns: 1fr; grid-template-rows: auto; } .mail-folders, .mail-list { border-right: 0; border-bottom: 1px solid var(--line); } .mail-rows { max-height: 40vh; } }
 
 /* The new-message window: floats over the page, moved by its bar, resized from its corner, folded or enlarged. */
 .compose-window { position: fixed; right: 28px; bottom: 24px; z-index: 40; width: min(900px, calc(100vw - 40px)); height: min(85vh, calc(100vh - 40px)); min-width: 380px; min-height: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgb(0 0 0 / .45); overflow: hidden; resize: both; animation: compose-in var(--t-slow, .22s) var(--ease-out, ease-out); }
@@ -1364,6 +1367,53 @@ button.mail-msg-head:hover .mail-msg-snippet { color: var(--text); }
 .compose-hint { margin-left: auto; font-size: 12px; }
 @keyframes compose-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .compose-window { animation: none; } }
+/* The new message in the Email page's reading column, or alone in its own window (fenetre/ecrire): part of the page, not floating. */
+.compose-window.docked, .compose-window.detached { position: static; flex: 1 1 0; width: auto; height: auto; min-width: 0; min-height: 0; max-width: none; max-height: none;
+    border: 0; border-radius: 0; box-shadow: none; resize: none; z-index: auto; background: transparent; }
+.compose-window.docked { animation: compose-dock var(--t-slow, .22s) var(--ease-out, ease-out); }
+@keyframes compose-dock { from { opacity: 0; transform: translateX(12px); } }
+.compose-window.docked .compose-bar, .compose-window.detached .compose-bar { cursor: default; background: transparent; padding: 12px 12px 12px 22px; }
+.compose-window.docked .compose-bar strong, .compose-window.detached .compose-bar strong { font-size: 16px; font-weight: 500; }
+.compose-window.docked .compose-body, .compose-window.docked .compose-foot { padding-inline: 22px; }
+.page.compose-page { max-width: none; height: 100%; box-sizing: border-box; padding: 0; gap: 0; }
+.compose-page > .state { margin: auto; }
+
+/* Email: the borders between the three columns are dragged to resize them (ui.js). */
+.mail-splitter { position: absolute; top: 0; bottom: 0; z-index: 3; width: 9px; margin-left: -5px; cursor: col-resize; touch-action: none; outline: none; }
+.mail-splitter.s1 { left: var(--c1); }
+.mail-splitter.s2 { left: calc(var(--c1) + var(--c2)); }
+.mail-splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .15s, box-shadow .15s; }
+.mail-splitter:hover::after, .mail-splitter:focus-visible::after, .mail-splitter.dragging::after { background: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.mail-layout:has(.mail-splitter.dragging) { cursor: col-resize; user-select: none; }
+.mail-layout:has(.mail-splitter.dragging) iframe { pointer-events: none; }
+
+/* Email: each folder has its colour, its icon moves a little on hover; the folder open tints the list and the message chosen. */
+.mail-folder, .mail-layout { --tone: var(--accent); }
+.f-sent { --tone: var(--ok); }
+.f-drafts { --tone: var(--warn); }
+.f-archive, .f-dir { --tone: color-mix(in srgb, var(--accent) 55%, var(--muted)); }
+.f-junk { --tone: color-mix(in srgb, var(--warn) 55%, var(--danger)); }
+.f-trash { --tone: var(--danger); }
+.f-templates { --tone: color-mix(in srgb, var(--accent) 60%, var(--danger)); }
+.mail-folder .icon { color: var(--tone); opacity: .8; transition: transform .25s var(--ease-out, ease-out), opacity .15s; }
+.mail-folder:hover { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+.mail-folder:hover .icon, .mail-folder.on .icon { opacity: 1; color: var(--tone); }
+.mail-folder.on { background: color-mix(in srgb, var(--tone) 16%, transparent); }
+.mail-folder.on > span:not(.mail-count) { color: color-mix(in srgb, var(--tone) 40%, var(--text)); }
+.mail-folder .mail-count { color: var(--tone); }
+.f-inbox:hover .icon { transform: translateY(2px); }
+.f-sent:hover .icon { transform: translate(2px, -2px) rotate(-8deg); }
+.f-drafts:hover .icon { transform: rotate(-12deg); }
+.f-archive:hover .icon { transform: translateY(-2px); }
+.f-trash:hover .icon { animation: folder-shake .45s ease-in-out; }
+.f-junk:hover .icon { animation: folder-shake .45s ease-in-out; }
+@keyframes folder-shake { 20% { transform: rotate(-12deg); } 45% { transform: rotate(10deg); } 70% { transform: rotate(-6deg); } 100% { transform: none; } }
+.mail-layout .mail-list-tools strong { color: color-mix(in srgb, var(--tone) 45%, var(--text)); }
+.mail-layout:is(.f-trash, .f-junk) .mail-row.on, .mail-layout:is(.f-trash, .f-junk) .mail-row.picked { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+.mail-layout:is(.f-trash, .f-junk) .mail-bulk { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+/* Deleting is red wherever it is offered. */
+.discussions .ibtn:is([aria-label^="Supprimer"], [aria-label*="corbeille"]):hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+@media (prefers-reduced-motion: reduce) { .mail-folder .icon { transition: none; } .mail-folder:hover .icon { transform: none; animation: none; } }
 /* Placeholders readable on the dark surfaces (the browser grey is 3.6:1). */
 ::placeholder { color: var(--faint); opacity: 1; }
 /* Discussions › Modèles: the model edited beside its list, and the menu that inserts one. */
@@ -1453,7 +1503,7 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 
 /* Demandes on one screen (15 December 2026, lot 2): the counters, then the list and the open request side by side, each scrolling
    on its own; the page itself does not scroll. Under 900 px: the list, or the request alone with its « Toutes les demandes ». */
-.page.demandes { height: 100%; min-height: 560px; box-sizing: border-box; max-width: none; gap: 18px; padding-top: clamp(20px, 2.4vw, 36px); padding-bottom: 0; }
+.page.demandes { height: 100%; min-height: 560px; box-sizing: border-box; gap: 18px; padding-top: clamp(20px, 2.4vw, 36px); padding-bottom: 0; }
 .page.demandes > * { flex-shrink: 0; }
 .demandes-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px; }
 .demandes-counter { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised);

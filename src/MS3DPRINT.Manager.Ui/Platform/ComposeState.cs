@@ -52,6 +52,17 @@ public sealed class ComposeState
     /// <summary>The size it opens at: "max" or "", the last one chosen (UiPreferences.ComposeLarge, set by ComposeWindow).</summary>
     public string Opening { get; set; } = "max";
 
+    /// <summary>Written in the Email page's reading column rather than floating (UiPreferences.ComposeDocked).</summary>
+    public bool Docked { get; set; } = true;
+    /// <summary>True while the Email page is shown in this window, offering its reading column.</summary>
+    public bool DockHost { get; set; }
+    /// <summary>Written in a window of its own (fenetre/ecrire, a second screen); this window shows nothing meanwhile.</summary>
+    public bool Detached { get; set; }
+    /// <summary>The message being detached, taken up by the fenetre/ecrire page of the new window (one at a time).</summary>
+    public static ComposeState? Detaching { get; set; }
+    /// <summary>The automatic save waiting, shared by every view of this message so only one draft is written.</summary>
+    public CancellationTokenSource? Pending { get; set; }
+
     public void Show() { (Open, Size, Focus) = (true, Opening, true); Notify(); }
     public void Minimize() { if (Open) { Size = "min"; Notify(); } }
     /// <summary>Closing keeps what is written (Écrire brings it back); an empty message is simply forgotten.</summary>

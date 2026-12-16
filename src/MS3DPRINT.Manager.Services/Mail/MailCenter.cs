@@ -570,7 +570,7 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
                 [.. summary.Attachments.Select(a => new Attachment(a.FileName ?? "pièce jointe", a.Octets))],
                 [.. (summary.References ?? new MessageIdList()).Append(envelope.InReplyTo ?? "").Where(r => r.Length > 0)],
                 received && IsAutomated(from?.Address ?? "", summary.Headers),
-                html.Length is > 0 and <= HtmlLimit ? html : null, [.. envelope.Cc.Mailboxes.Select(c => c.Address)]);
+                html.Length is > 0 and <= HtmlLimit ? await InlineImages(folder, summary, html, token) : null, [.. envelope.Cc.Mailboxes.Select(c => c.Address)]);
             // A message sent from here was kept until the Sent folder has it.
             if (!received && message.MessageId.Length > 0) box.Messages.RemoveAll(m => m.Folder == name && m.Uid == 0 && m.MessageId == message.MessageId);
             box.Messages.Add(message);
@@ -579,7 +579,48 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
         return added;
     }
 
-    private static readonly string[] BulkHeaders = ["List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
+    // shortcut: at most 300 Ko of images joined per message (logos, signatures), raise it if real mails need more.
+    private const int InlineImageLimit = 300_000;
+
+    /// <summary>
+    /// The images the HTML takes from the message itself (cid:, logos and Outlook signatures) downloaded and put in as data:
+    /// addresses, which the reading frame shows; other attachments are never downloaded.
+    /// </summary>
+    private static async Task<string> InlineImages(IMailFolder folder, IMessageSummary summary, string html, CancellationToken token)
+    {
+        if (html.IndexOf("cid:", StringComparison.OrdinalIgnoreCase) < 0) return html;
+        var images = new List<(string Id, string Type, byte[] Bytes)>();
+        var budget = InlineImageLimit;
+        foreach (var part in summary.BodyParts.Where(p => p.ContentId is { Length: > 0 } && p.ContentType.MediaType.Equals("image", StringComparison.OrdinalIgnoreCase)))
+        {
+            var id = part.ContentId!.Trim('<', '>', ' ');
+            // Octets is the size as sent, base64 already: about what the data: address takes.
+            if (part.Octets > budget || html.IndexOf("cid:" + id, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (await folder.GetBodyPartAsync(summary.UniqueId, part, token) is not MimePart { Content: { } content }) continue;
+            using var bytes = new MemoryStream();
+            await content.DecodeToAsync(bytes, token);
+            images.Add((id, part.ContentType.MimeType, bytes.ToArray()));
+            budget -= (int)part.Octets;
+        }
+        return WithImages(html, images, InlineImageLimit);
+    }
+
+    /// <summary>Each « cid:id » of the HTML replaced by its image as a data: address, while the total stays within the budget.</summary>
+    public static string WithImages(string html, IEnumerable<(string Id, string Type, byte[] Bytes)> images, int budget)
+    {
+        foreach (var (id, type, bytes) in images)
+        {
+            var data = $"data:{type};base64,{Convert.ToBase64String(bytes)}";
+            if (data.Length > budget) continue;
+            var replaced = Regex.Replace(html, "cid:" + Regex.Escape(id) + "(?=[\"'\\s)>])", _ => data, RegexOptions.IgnoreCase);
+            if (replaced.Length == html.Length) continue;
+            budget -= replaced.Length - html.Length;
+            html = replaced;
+        }
+        return html;
+    }
+
+    private static readonly string[] BulkHeaders =["List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
     [GeneratedRegex(@"^(no-?reply|ne-?pas-?repondre|donotreply|do-not-reply|newsletter|news|notifications?|mailer-daemon|postmaster|marketing|bounce[s]?)([.+_-].*)?@", RegexOptions.IgnoreCase)]
     private static partial Regex RobotSender();
 

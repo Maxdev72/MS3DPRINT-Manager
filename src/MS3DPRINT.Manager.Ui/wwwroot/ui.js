@@ -590,6 +590,51 @@ document.addEventListener("pointerdown", e => {
     handle.addEventListener("pointercancel", up);
 });
 
+// Email: the two borders between the columns. Widths go on the root (they outlive a change of page or a new render) and are
+// kept on this PC; the reading column always keeps 360 px. Arrows move a focused border, a double-click goes back to the default.
+(() => {
+    const key = "ms3d.mailColumns", root = document.documentElement.style;
+    const apply = cols => ["1", "2"].forEach(n => cols?.[n] ? root.setProperty("--mail-col" + n, cols[n] + "px") : root.removeProperty("--mail-col" + n));
+    const saved = () => { try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch { return {}; } };
+    apply(saved());
+    const widths = layout => ({ "1": layout.querySelector(".mail-folders")?.getBoundingClientRect().width || 0, "2": layout.querySelector(".mail-list")?.getBoundingClientRect().width || 0 });
+    const set = (layout, n, width) => {
+        const cols = widths(layout), other = n === "1" ? cols["2"] : cols["1"];
+        const [min, max] = n === "1" ? [150, 380] : [240, 720];
+        cols[n] = Math.round(Math.max(min, Math.min(width, max, layout.clientWidth - other - 360)));
+        apply(cols);
+        try { localStorage.setItem(key, JSON.stringify(cols)); } catch { /* the width still applies to this session */ }
+    };
+    document.addEventListener("pointerdown", e => {
+        const bar = e.button === 0 && e.target instanceof Element ? e.target.closest(".mail-splitter") : null;
+        const layout = bar?.closest(".mail-layout");
+        if (!layout) return;
+        e.preventDefault();
+        const n = bar.dataset.col, start = widths(layout)[n], x0 = e.clientX;
+        bar.classList.add("dragging");
+        bar.setPointerCapture(e.pointerId);
+        const move = m => set(layout, n, start + m.clientX - x0);
+        const up = () => { bar.classList.remove("dragging"); ["pointermove", "pointerup", "pointercancel", "lostpointercapture"].forEach((t, i) => bar.removeEventListener(t, i ? up : move)); };
+        bar.addEventListener("pointermove", move);
+        ["pointerup", "pointercancel", "lostpointercapture"].forEach(t => bar.addEventListener(t, up));
+    });
+    document.addEventListener("keydown", e => {
+        const bar = e.target instanceof Element ? e.target.closest(".mail-splitter") : null;
+        if (!bar || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        e.preventDefault();
+        const layout = bar.closest(".mail-layout"), n = bar.dataset.col;
+        set(layout, n, widths(layout)[n] + (e.key === "ArrowRight" ? 16 : -16));
+    });
+    document.addEventListener("dblclick", e => {
+        const bar = e.target instanceof Element ? e.target.closest(".mail-splitter") : null;
+        if (!bar) return;
+        const cols = saved();
+        delete cols[bar.dataset.col];
+        apply(cols);
+        try { localStorage.setItem(key, JSON.stringify(cols)); } catch { }
+    });
+})();
+
 // Tâches: a task moved by its grip. HTML drag and drop never reaches the page here (WebView2 in composition mode), so the
 // pointer does it: the row follows, a line shows where it lands among the tasks of its project, the page moves it on release.
 window.ms3d.taskReorder = page => { window.ms3d.taskPage = page; };
