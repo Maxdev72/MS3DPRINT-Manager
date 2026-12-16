@@ -728,6 +728,14 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .tile > .block:has(> .stages) .stages { margin-block: auto; }
 /* A low « Maintenant »: tighter, its title smaller. */
 @container (max-height: 210px) { .tile .now { padding-block: 10px; row-gap: 2px; } .tile .now h2 { font-size: 18px; margin-bottom: 4px; } }
+/* A low wide « Maintenant »: the label over the left column only, « Ensuite » using the full height beside it, so nothing scrolls. */
+@container (min-width: 621px) and (max-height: 210px) {
+  .tile .now-label { grid-column: 1; }
+  .tile .now .then { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .tile .now .then .task-group { margin-bottom: 2px; }
+  .tile .now .then .li { padding-block: 3px; }
+}
+.tile > section.now { overflow: hidden; }
 /* « Maintenant » on one band (wide only): no label line, the button closer, the next two lines tighter. */
 @container (max-height: 150px) { .tile .now { padding-block: 8px; } .tile .now-label { display: none; } .tile .now .row-actions { margin-top: 6px; } .tile .now .then .li { padding-block: 2px; } }
 .home-head { flex-direction: row; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px; }
