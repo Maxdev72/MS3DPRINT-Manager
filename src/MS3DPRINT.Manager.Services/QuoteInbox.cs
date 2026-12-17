@@ -310,6 +310,55 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
     }
 
     /// <summary>The request has been looked at: the client's answers so far are no longer new.</summary>
+    /// <summary>Drops a stage change not yet sent to the site (« Annuler » right after it); the journal says so.</summary>
+    public async Task DropPendingAsync(string reference, string journal)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            if (!state.Items.TryGetValue(reference, out var item) || item.Pending is null) return;
+            item.Journal.Add(new(DateTimeOffset.Now, journal));
+            state.Items[reference] = item with { Pending = null, Conflict = null };
+            Save(state);
+            Current = state;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
+    /// <summary>
+    /// A mail sent to the client of a request waiting on them (information asked, quote sent) whose reminder is due: the reminder is
+    /// noted and the next one planned, as « Relance faite » would. The last step, closing, is never taken here.
+    /// </summary>
+    public async Task MailSentAsync(IReadOnlyCollection<string> to)
+    {
+        var changed = false;
+        await gate.WaitAsync();
+        try
+        {
+            var state = Load();
+            var today = DateTime.Today;
+            foreach (var (reference, item) in state.Items.ToArray())
+            {
+                var data = item.Data;
+                var update = item.Pending?.Update;
+                var status = update?.Status ?? data.Status;
+                var due = update?.NextActionAt ?? data.NextActionAt;
+                var addresses = state.Addresses.GetValueOrDefault(reference) ?? [];
+                if (!Core.Workshop.Requests.IsWaiting(status) || item.Conflict is not null
+                    || !to.Any(x => x.Equals(data.Email, StringComparison.OrdinalIgnoreCase) || addresses.Contains(x, StringComparer.OrdinalIgnoreCase))
+                    || due <= 0 || DateTimeOffset.FromUnixTimeSeconds(due).LocalDateTime.Date > today
+                    || Core.Workshop.Requests.NextReminder(status, update?.NextAction ?? data.NextAction, today) is not { } next) continue;
+                item.Journal.Add(new(DateTimeOffset.Now, "Relance faite · mail envoyé"));
+                state.Items[reference] = WithStage(item, new(status, next.Action, new DateTimeOffset(next.Due).ToUnixTimeSeconds(),
+                    update?.LostReason ?? data.LostReason, data.StageVersion));
+                changed = true;
+            }
+            if (changed) { Save(state); Current = state; }
+        }
+        finally { gate.Release(); if (changed) Changed?.Invoke(); }
+    }
+
     public async Task MarkSeenAsync(string reference)
     {
         await gate.WaitAsync(stop.Token);

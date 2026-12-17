@@ -12,7 +12,7 @@ public sealed record DashTile(string Id, int C, int R, int W, int H);
 /// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
 public sealed class UiPreferences
 {
-    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null, bool ComposeLarge = true, bool ComposeDocked = true);
+    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null, bool ComposeLarge = true, bool ComposeDocked = true, bool RequestLanes = true);
 
     private readonly string _path;
     private Saved _saved;
@@ -68,6 +68,13 @@ public sealed class UiPreferences
     {
         get => _saved.ComposeDocked;
         set { if (value == _saved.ComposeDocked) return; _saved = _saved with { ComposeDocked = value }; Save(); }
+    }
+
+    /// <summary>Demandes shows its columns (Colonnes), unless « Liste » was the last choice.</summary>
+    public bool RequestLanes
+    {
+        get => _saved.RequestLanes;
+        set { if (value == _saved.RequestLanes) return; _saved = _saved with { RequestLanes = value }; Save(); }
     }
 
     private void Save()

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Maquette · Demandes (refonte)</title>
+<style>
+:root[data-theme=dark]{--bg:#0B0B0D;--panel:#131316;--raised:#18181C;--hover:rgba(255,255,255,.05);--line:rgba(255,255,255,.07);--text:#F4F4F5;--muted:#A1A1AA;--faint:#8B8B94;--accent:#8CA0FF;--accent-soft:rgba(140,160,255,.12);--ok:#5EDB9C;--warn:#F2B94B;--danger:#F87171;--shadow:0 20px 60px rgba(0,0,0,.5);color-scheme:dark}
+:root[data-theme=light]{--bg:#EFEFED;--panel:#FFFFFF;--raised:#FFFFFF;--hover:rgba(0,0,0,.04);--line:rgba(0,0,0,.08);--text:#18181B;--muted:#52525B;--faint:#67676F;--accent:#3454E6;--accent-soft:rgba(52,84,230,.08);--ok:#13804F;--warn:#9A5B00;--danger:#B42318;--shadow:0 20px 60px rgba(0,0,0,.12);color-scheme:light}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-size:14px;background:var(--bg);color:var(--text);height:100vh;overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:grid;grid-template-columns:216px 1fr;height:100vh;padding:10px 10px 10px 0}
+nav{padding:14px 12px;display:flex;flex-direction:column;gap:2px}
+nav .brand{display:flex;gap:10px;align-items:center;font-weight:700;margin:4px 10px 22px}
+nav .brand i{width:26px;height:26px;border-radius:7px;background:var(--text);color:var(--bg);font:700 10px/26px sans-serif;text-align:center;font-style:normal}
+nav a{padding:7px 10px;border-radius:8px;color:var(--muted)}nav a.on{background:var(--hover);color:var(--text)}
+main{background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;align-items:center;gap:14px;padding:24px 28px 14px}
+h1{font-family:"Bricolage Grotesque","Segoe UI",sans-serif;font-size:30px;font-weight:650;letter-spacing:-.02em;margin-right:auto}
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:3px}
+.seg button{border:0;background:none;padding:6px 12px;border-radius:6px;color:var(--muted);font-size:13px}
+.seg button.on{background:var(--raised);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.search{width:220px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--faint);font-size:13px}
+.btn{border:1px solid var(--line);background:var(--raised);padding:7px 13px;border-radius:9px;font-size:13px;font-weight:550;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.btn:hover{border-color:var(--faint)}
+.btn.primary{background:var(--text);color:var(--bg);border-color:transparent}
+.btn.small{padding:4px 10px;font-size:12.5px}
+.btn.warn{border-color:color-mix(in srgb,var(--warn) 45%,transparent);color:var(--warn);background:none}
+
+/* « Aujourd'hui » : la réponse à « quoi traiter » */
+.today{margin:0 28px 14px;display:flex;align-items:center;gap:18px;padding:12px 14px 12px 18px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.today .t{font-family:"Bricolage Grotesque",sans-serif;font-weight:620;font-size:15px}
+.today .items{display:flex;gap:6px;margin-right:auto;min-width:0;overflow:hidden}
+.today .it{white-space:nowrap}
+.today .it{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:4px 11px;font-size:12.5px;color:var(--muted)}
+.today .it b{color:var(--text);font-variant-numeric:tabular-nums;margin-right:3px}
+.today .it.hot b{color:var(--warn)}
+.today .it:hover{border-color:var(--faint)}
+.srcs{display:flex;gap:4px;align-items:center;font-size:12.5px;color:var(--faint)}
+.chip{border:1px solid var(--line);background:none;padding:4px 10px;border-radius:99px;font-size:12.5px;color:var(--muted)}
+.chip.on{color:var(--text);border-color:var(--faint);background:var(--hover)}
+
+.body{flex:1;display:flex;min-height:0}
+.view{flex:1;min-width:0;overflow:auto;padding:0 28px 22px}
+
+/* Colonnes */
+.board{display:grid;grid-template-columns:1fr 1fr minmax(200px,.8fr);gap:12px;height:100%;transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}
+body.open .board{grid-template-columns:1fr 1fr 52px}
+.col{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg);border-radius:12px;border:1px solid var(--line)}
+.col h2{font-size:13px;font-weight:650;padding:12px 14px 6px;display:flex;gap:8px;align-items:baseline;white-space:nowrap}
+.col h2 .n{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.col h2 .alert{margin-left:auto;color:var(--warn);font-size:12px;font-weight:600}
+.col .cards{overflow:auto;padding:2px 10px 12px;display:flex;flex-direction:column;gap:7px}
+.sub{font-size:11.5px;color:var(--faint);padding:10px 4px 2px;display:flex;justify-content:space-between}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:10px 12px 10px 13px;cursor:pointer;transition:transform .12s,border-color .12s;position:relative}
+.card:hover{border-color:color-mix(in srgb,var(--accent) 35%,var(--line));transform:translateY(-1px)}
+.card.hot{box-shadow:inset 3px 0 0 var(--warn)}
+.card.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.card.sel.hot{box-shadow:0 0 0 1px var(--accent),inset 3px 0 0 var(--warn)}
+.card .name{font-weight:620;padding-right:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .wish{color:var(--muted);font-size:13px;margin:2px 0 7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
+.card .more{position:absolute;top:6px;right:6px;border:0;background:none;color:var(--faint);border-radius:6px;padding:1px 6px;opacity:0;transition:opacity .12s}
+.card:hover .more,.card:focus-within .more,.row:hover .more{opacity:1}
+.card .more:hover{background:var(--hover);color:var(--text)}
+.foot{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--faint)}
+.foot .when{margin-left:auto;font-variant-numeric:tabular-nums}
+.foot .due{color:var(--warn);font-weight:600}
+.src{display:inline-flex;align-items:center;gap:5px}
+.src::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--src,var(--faint))}
+.lostask{margin-top:9px;padding-top:9px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);gap:8px}
+.won .card{padding:9px 12px}
+.won .card .name{font-weight:560}
+/* colonne Gagnées repliée quand la fiche est ouverte */
+.col.won .rail{display:none;writing-mode:vertical-rl;transform:rotate(180deg);font-size:12.5px;color:var(--muted);padding:14px 0;margin:0 auto;white-space:nowrap}
+body.open .col.won h2,body.open .col.won .cards{display:none}
+body.open .col.won .rail{display:block}
+
+/* Liste */
+.list{display:none}
+.row{display:grid;grid-template-columns:minmax(150px,200px) 1fr 140px 110px 28px;gap:16px;align-items:center;padding:11px 10px;border-bottom:1px solid var(--line);cursor:pointer;position:relative}
+.row:hover{background:var(--hover)}.row.sel{background:var(--accent-soft)}
+.row.hot{box-shadow:inset 3px 0 0 var(--warn)}
+.row .name{font-weight:620}.row .ref{font-size:12px;color:var(--faint);margin-top:2px}
+.row .wish{color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
+.row .state{font-size:12.5px;color:var(--muted)}.row .state.due{color:var(--warn);font-weight:600}
+.row .more{border:0;background:none;color:var(--faint);opacity:0}
+.grp{font-size:13px;font-weight:650;padding:16px 10px 6px;display:flex;gap:8px;align-items:baseline;position:sticky;top:0;background:var(--panel);z-index:1}
+.grp .n{color:var(--muted);font-weight:500}.grp .alert{color:var(--warn);font-size:12px}
+body.open .row{grid-template-columns:1fr auto}
+body.open .row > .wish,body.open .row > .foot,body.open .row > .more{display:none}
+body.list-mode .board{display:none}body.list-mode .list{display:block}
+
+/* Panneau fiche */
+.sheet{width:0;overflow:hidden;transition:width .28s cubic-bezier(.2,.8,.2,1);border-left:1px solid transparent;flex-shrink:0}
+body.open .sheet{width:min(500px,40vw);border-left-color:var(--line)}
+.sheet-in{width:min(500px,40vw);height:100%;overflow:auto;padding:20px 24px 28px}
+.sh-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.sh-top h3{font-family:"Bricolage Grotesque",sans-serif;font-size:22px;font-weight:620;letter-spacing:-.01em}
+.sh-top .ref{color:var(--faint);font-size:12.5px;margin-top:3px}
+.sh-top .tools{display:flex;gap:2px}
+.x{border:0;background:none;color:var(--muted);font-size:15px;padding:4px 8px;border-radius:6px}.x:hover{background:var(--hover);color:var(--text)}
+.steps{display:flex;gap:4px;margin:18px 0 0}
+.steps button{flex:1;border:0;background:none;padding:9px 0 0;border-top:3px solid var(--line);text-align:left;font-size:12.5px;color:var(--muted)}
+.steps button:hover:not(.on){color:var(--text)}
+.steps button.done{border-top-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.steps button.on{border-top-color:var(--accent);color:var(--text);font-weight:650}
+.substate{display:flex;gap:6px;margin:10px 0 16px;align-items:center;font-size:12.5px;color:var(--muted);flex-wrap:wrap}
+.substate .chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+.next{border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:10px;padding:13px 15px;background:var(--bg);display:flex;flex-direction:column;gap:9px}
+.next .t{font-size:12px;color:var(--warn);font-weight:650}
+.next .w{font-weight:620;font-size:15px}
+.next .acts{display:flex;gap:8px;flex-wrap:wrap}
+.cadence{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:11.5px;color:var(--faint)}
+.cadence span{padding-top:6px;border-top:2px solid var(--line)}
+.cadence span.done{border-top-color:var(--ok);color:var(--muted)}.cadence span.now{border-top-color:var(--warn);color:var(--warn);font-weight:600}
+.tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin:20px 0 14px}
+.tabs button{border:0;background:none;padding:8px 0;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--text);border-bottom-color:var(--text);font-weight:600}
+dl{display:grid;grid-template-columns:120px 1fr;gap:9px 14px;font-size:13.5px}
+dt{color:var(--muted)}dd{line-height:1.45}
+.desc{line-height:1.55;margin-bottom:16px;font-size:14.5px}
+.contact{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+
+.menu{position:fixed;background:var(--raised);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:5px;min-width:210px;display:none;z-index:9}
+.menu.show{display:block}
+.menu .h{font-size:11.5px;color:var(--faint);padding:6px 10px 3px}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:6px;font-size:13px}
+.menu button:hover{background:var(--hover)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.menu .danger{color:var(--danger)}
+
+.note{position:fixed;left:14px;bottom:16px;width:190px;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body class="open">
+<div class="app">
+<nav>
+  <div class="brand"><i>MS</i>MS3DPRINT</div>
+  <a>Accueil</a><a>Email</a><a class="on">Demandes</a><a>Projets</a><a>Tâches</a><a>Calendrier</a><a>Clients</a>
+</nav>
+<main>
+  <div class="top">
+    <h1>Demandes</h1>
+    <div class="seg" role="tablist" aria-label="Vue">
+      <button class="on" data-v="board">Colonnes</button><button data-v="list">Liste</button>
+    </div>
+    <div class="search">Nom, référence, e-mail…</div>
+    <button class="btn primary">＋ Nouvelle demande</button>
+  </div>
+
+  <div class="today" role="region" aria-label="À faire aujourd’hui">
+    <span class="t">Aujourd’hui</span>
+    <div class="items">
+      <button class="it hot"><b>2</b>relances à faire</button>
+      <button class="it"><b>2</b>nouvelles à répondre</button>
+      <button class="it"><b>1</b>à chiffrer</button>
+      <button class="it hot"><b>1</b>devis à clôturer</button>
+    </div>
+    <button class="chip srcs-btn">Source : toutes ▾</button>
+    <button class="btn primary" id="go">Commencer →</button>
+  </div>
+
+  <div class="body">
+    <div class="view">
+      <div class="board">
+        <section class="col" aria-label="À traiter, 5 demandes">
+          <h2>À traiter <span class="n">5</span><span class="alert">1 à relancer</span></h2>
+          <div class="cards">
+            <div class="sub"><span>Nouvelles · à répondre</span><span>2</span></div>
+            <div class="card sel" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Élodie Garnier</div>
+              <div class="wish">Support mural pour enceinte, en PETG noir, deux exemplaires. Je peux envoyer des photos.</div>
+              <div class="foot"><span class="src" style="--src:var(--accent)">Site</span><span class="when">aujourd’hui</span></div>
+            </div>
+            <div class="card" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Lucie Martin</div>
+              <div class="wish">J’ai un modèle 3D de figurine, impression résine possible ?</div>
+              <div class="foot"><span class="src" style="--src:var(--accent)">Site</span><span class="when">il y a 2 j</span></div>
+            </div>
+            <div class="sub"><span>À chiffrer</span><span>1</span></div>
+            <div class="card" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Karim Benali</div>
+              <div class="wish">Boîtier pour module Raspberry Pi avec aérations, fichier STEP joint.</div>
+              <div class="foot"><span class="src" style="--src:var(--ok)">Téléphone</span><span>1 fichier</span><span class="when">il y a 1 j</span></div>
+            </div>
+            <div class="sub"><span>En attente du client</span><span>2</span></div>
+            <div class="card hot" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Atelier Brun</div>
+              <div class="wish">Pièce de remplacement pour poignée de four, dimensions à confirmer.</div>
+              <div class="foot"><span class="src" style="--src:#E58AE0">WhatsApp</span><span class="when due">relancer aujourd’hui</span></div>
+            </div>
+            <div class="card" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Paul Ferrand</div>
+              <div class="wish">Engrenage de tondeuse cassé, je cherche une copie.</div>
+              <div class="foot"><span class="src" style="--src:var(--warn)">Salon</span><span class="when">relance le 19/12</span></div>
+            </div>
+          </div>
+        </section>
+        <section class="col" aria-label="Devis envoyé, 4 demandes">
+          <h2>Devis envoyé <span class="n">4</span><span class="alert">2 à traiter</span></h2>
+          <div class="cards">
+            <div class="card hot" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Sarah Lemoine</div>
+              <div class="wish">Série de 40 porte-clés logo entreprise.</div>
+              <div class="foot"><span class="src" style="--src:var(--accent)">Site</span><span class="when due">2 relances sans réponse</span></div>
+              <div class="lostask">Aucune réponse depuis 15 j <button class="btn small warn">Classer perdue</button></div>
+            </div>
+            <div class="card hot" tabindex="0" data-open id="roux">
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Menuiserie Roux</div>
+              <div class="wish">Gabarits de perçage, 6 modèles différents.</div>
+              <div class="foot"><span class="src" style="--src:#5BC6E8">E-mail</span><span class="when due">relance 1 aujourd’hui</span></div>
+            </div>
+            <div class="card" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Théo Vasseur</div>
+              <div class="wish">Coque de télécommande, couleur au choix.</div>
+              <div class="foot"><span class="src" style="--src:var(--accent)">Site</span><span class="when">relance 1 le 20/12</span></div>
+            </div>
+            <div class="card" tabindex="0" data-open>
+              <button class="more" aria-label="Actions">⋯</button>
+              <div class="name">Nadia Perrin</div>
+              <div class="wish">Maquette d’architecture à l’échelle 1/200.</div>
+              <div class="foot"><span class="src" style="--src:var(--ok)">Téléphone</span><span class="when">relance 1 le 22/12</span></div>
+            </div>
+          </div>
+        </section>
+        <section class="col won" aria-label="Gagnées ce mois, 3 demandes">
+          <h2>Gagnées ce mois <span class="n">3</span><span class="alert" style="color:var(--ok)">38 % de réussite</span></h2>
+          <div class="cards">
+            <div class="card"><div class="name">Club Rando 59</div><div class="foot">Projet MS3-261201<span class="when">12/12</span></div></div>
+            <div class="card"><div class="name">Julien Caron</div><div class="foot">Projet MS3-261209<span class="when">09/12</span></div></div>
+            <div class="card"><div class="name">Amélie Faure</div><div class="foot">Projet MS3-261214<span class="when">03/12</span></div></div>
+          </div>
+          <div class="rail">Gagnées ce mois · 3</div>
+        </section>
+      </div>
+
+      <div class="list">
+        <div class="grp">À traiter <span class="n">5</span><span class="alert">· 1 à relancer</span></div>
+        <div class="row sel" data-open><div><div class="name">Élodie Garnier</div><div class="ref">MS3-261217-A1C2</div></div><div class="wish">Support mural pour enceinte, en PETG noir, deux exemplaires.</div><div class="state">Nouvelle · aujourd’hui</div><div class="foot"><span class="src" style="--src:var(--accent)">Site</span></div><button class="more" aria-label="Actions">⋯</button></div>
+        <div class="row" data-open><div><div class="name">Lucie Martin</div><div class="ref">MS3-261215-B2E8</div></div><div class="wish">J’ai un modèle 3D de figurine, impression résine possible ?</div><div class="state">Nouvelle · 2 j</div><div class="foot"><span class="src" style="--src:var(--accent)">Site</span></div><button class="more" aria-label="Actions">⋯</button></div>
+        <div class="row" data-open><div><div class="name">Karim Benali</div><div class="ref">MS3-261216-7B10</div></div><div class="wish">Boîtier pour module Raspberry Pi avec aérations, fichier STEP joint.</div><div class="state">À chiffrer · 1 j</div><div class="foot"><span class="src" style="--src:var(--ok)">Téléphone</span></div><button class="more" aria-label="Actions">⋯</button></div>
+        <div class="row hot" data-open><div><div class="name">Atelier Brun</div><div class="ref">MS3-261213-C3D4</div></div><div class="wish">Pièce de remplacement pour poignée de four, dimensions à confirmer.</div><div class="state due">Relancer aujourd’hui</div><div class="foot"><span class="src" style="--src:#E58AE0">WhatsApp</span></div><button class="more" aria-label="Actions">⋯</button></div>
+        <div class="grp">Devis envoyé <span class="n">4</span><span class="alert">· 2 à traiter</span></div>
+        <div class="row hot" data-open><div><div class="name">Sarah Lemoine</div><div class="ref">MS3-261202-9F11</div></div><div class="wish">Série de 40 porte-clés logo entreprise.</div><div class="state due">À clôturer</div><div class="foot"><span class="src" style="--src:var(--accent)">Site</span></div><button class="more" aria-label="Actions">⋯</button></div>
+        <div class="row hot" data-open><div><div class="name">Menuiserie Roux</div><div class="ref">MS3-261208-2E5A</div></div><div class="wish">Gabarits de perçage, 6 modèles différents.</div><div class="state due">Relance 1 aujourd’hui</div><div class="foot"><span class="src" style="--src:#5BC6E8">E-mail</span></div><button class="more" aria-label="Actions">⋯</button></div>
+        <div class="row" data-open><div><div class="name">Théo Vasseur</div><div class="ref">MS3-261210-D7C3</div></div><div class="wish">Coque de télécommande, couleur au choix.</div><div class="state">Relance 1 le 20/12</div><div class="foot"><span class="src" style="--src:var(--accent)">Site</span></div><button class="more" aria-label="Actions">⋯</button></div>
+      </div>
+    </div>
+
+    <aside class="sheet" aria-label="Fiche de la demande">
+      <div class="sheet-in">
+        <div class="sh-top">
+          <div><h3 id="sh-name">Élodie Garnier</h3><div class="ref" id="sh-ref">MS3-261217-A1C2 · Site · reçue aujourd’hui</div></div>
+          <div class="tools"><button class="x" id="sh-more" aria-label="Plus d’actions">⋯</button><button class="x" id="close" aria-label="Fermer (Échap)">✕</button></div>
+        </div>
+        <div class="steps" id="sh-steps"><button class="on">À traiter</button><button>Devis envoyé</button><button>Gagnée</button></div>
+        <div class="substate" id="sh-sub"><button class="chip on">Nouvelle</button><button class="chip">En attente du client</button><button class="chip">À chiffrer</button></div>
+        <div class="next" id="sh-next">
+          <div class="t">À faire aujourd’hui</div>
+          <div class="w">Répondre à la demande</div>
+          <div class="acts"><button class="btn primary">✉ Répondre</button><button class="btn">Demander des infos</button><button class="btn">Devis envoyé…</button></div>
+        </div>
+        <div class="tabs"><button class="on">Demande</button><button>Suivi et historique</button></div>
+        <p class="desc">Bonjour, je cherche un support mural pour une enceinte (environ 2,5 kg), en PETG noir, deux exemplaires. Je peux envoyer des photos de l’enceinte.</p>
+        <dl><dt>Matière</dt><dd>PETG</dd><dt>Quantité</dt><dd>2</dd><dt>Délai souhaité</dt><dd>Avant le 10 janvier</dd><dt>Image</dt><dd>enceinte.jpg · 1,2 Mo</dd></dl>
+        <dl class="contact"><dt>E-mail</dt><dd>elodie.garnier@exemple.fr</dd><dt>Téléphone</dt><dd>06 12 34 56 78</dd></dl>
+      </div>
+    </aside>
+  </div>
+</main>
+</div>
+
+<div class="menu" id="menu" role="menu">
+  <div class="h">Passer à</div>
+  <button>À traiter · Nouvelle</button><button>À traiter · En attente du client</button><button>À traiter · À chiffrer</button><button>Devis envoyé…</button><button>Gagnée…</button>
+  <hr><button>Relance faite</button><button>Demande perdue…</button><button>Marquer comme spam</button>
+  <hr><button class="danger">Supprimer</button>
+</div>
+
+<div class="note"><b style="color:var(--text)">Maquette</b>Cliquer une carte ouvre la fiche · Échap la ferme · « ⋯ » ou clic droit pour le menu.
+  <button class="btn small" id="theme">Thème clair / sombre</button></div>
+<script>
+const b=document.body,menu=document.getElementById('menu');
+document.querySelectorAll('.seg button').forEach(x=>x.onclick=()=>{document.querySelectorAll('.seg button').forEach(y=>y.classList.toggle('on',y===x));b.classList.toggle('list-mode',x.dataset.v==='list')});
+const roux=()=>{
+ document.getElementById('sh-name').textContent='Menuiserie Roux';
+ document.getElementById('sh-ref').textContent='MS3-261208-2E5A · E-mail · devis envoyé le 08/12, valable jusqu’au 08/01';
+ const s=document.querySelectorAll('#sh-steps button');s[0].className='done';s[1].className='on';s[2].className='';
+ document.getElementById('sh-sub').innerHTML='Le client n’a pas encore répondu au devis.';
+ document.getElementById('sh-next').innerHTML='<div class="t">À faire aujourd’hui</div><div class="w">Première relance du devis</div><div class="cadence"><span class="done">Envoyé · 08/12</span><span class="now">Relance 1 · auj.</span><span>Relance 2 · 24/12</span><span>Clôturer · 31/12</span></div><div class="acts"><button class="btn primary">✉ Relancer</button><button class="btn">Relance faite</button><button class="btn">Gagnée…</button></div>';
+};
+const open=x=>{document.querySelectorAll('.sel').forEach(y=>y.classList.remove('sel'));x.classList.add('sel');b.classList.add('open');if(x.textContent.includes('Roux'))roux()};
+document.querySelectorAll('[data-open]').forEach(x=>{x.onclick=e=>{if(e.target.closest('button'))return;open(x)};x.onkeydown=e=>{if(e.key==='Enter')open(x)};x.oncontextmenu=e=>{e.preventDefault();showMenu(e.clientX,e.clientY)}});
+const showMenu=(x,y)=>{menu.style.left=Math.min(x,innerWidth-230)+'px';menu.style.top=Math.min(y,innerHeight-330)+'px';menu.classList.add('show')};
+document.querySelectorAll('.more,#sh-more').forEach(m=>m.onclick=e=>{e.stopPropagation();const r=m.getBoundingClientRect();showMenu(r.left,r.bottom+4)});
+addEventListener('click',e=>{if(!e.target.closest('.menu'))menu.classList.remove('show')});
+document.getElementById('close').onclick=()=>b.classList.remove('open');
+document.getElementById('go').onclick=()=>open(document.getElementById('roux'));
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(menu.classList.contains('show'))menu.classList.remove('show');else b.classList.remove('open')}});
+document.getElementById('theme').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+</script>
+</body>
+</html>

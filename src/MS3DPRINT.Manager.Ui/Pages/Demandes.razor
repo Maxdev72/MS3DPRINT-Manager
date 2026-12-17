@@ -29,19 +29,24 @@
     else
     {
         var board = Sort();
-        @if (selected is null)
-        {
+        @* The pipeline stays in view (17 December 2026, specs/demandes-refonte.spec.md): a request opens in a panel beside it. *@
+        <div class="demandes-main">
             @Head(board)
-            <div class="demandes-list">@List(board)</div>
-        }
-        else if (inbox.Current.Items.TryGetValue(selected, out var item))
-        {
-            <div class="demandes-sheet">@Sheet(item, board)</div>
-        }
-        else
-        {
-            <div class="state"><strong>Cette demande n’est plus dans le suivi</strong><p class="muted">Elle a été effacée du site ou supprimée.</p><button type="button" class="btn" @onclick="Back">Retour aux demandes</button></div>
-        }
+            <div class="demandes-body">
+                <div class="demandes-list @(ShowLanes ? "lanes" : "")">@(ShowLanes ? Lanes(board) : List(board))</div>
+                @if (selected is not null)
+                {
+                    <aside class="demandes-sheet" aria-label="Fiche de la demande">
+                        @if (inbox.Current.Items.TryGetValue(selected, out var item)) { @Sheet(item, board) }
+                        else
+                        {
+                            <div class="state"><strong>Cette demande n’est plus dans le suivi</strong><p class="muted">Elle a été effacée du site ou supprimée.</p><button type="button" class="btn" @onclick="Back">Fermer</button></div>
+                        }
+                    </aside>
+                }
+            </div>
+        </div>
+        @RowMenu()
     }
 </div>
 
@@ -87,7 +92,7 @@
 
     private const int GroupSize = 50;
     private readonly HashSet<string> expanded = [];
-    private bool waitingOpen, closedOpen;
+    private bool closedOpen;
     private string search = "";
     /// <summary>The counter pressed (repondre, chiffrer, relancer, attente, closed): the list shows that group alone; null shows them all.</summary>
     private string? filter;
@@ -95,24 +100,31 @@
 
     /// <summary>What to do today, by gesture (answer, price, remind); then what waits on the client and what is closed.</summary>
     private sealed record Board(List<QuoteInbox.LocalQuote> Answer, List<QuoteInbox.LocalQuote> Price, List<QuoteInbox.LocalQuote> Remind,
-        List<QuoteInbox.LocalQuote> Waiting, List<QuoteInbox.LocalQuote> Closed)
+        List<QuoteInbox.LocalQuote> Waiting, List<QuoteInbox.LocalQuote> Closed, List<QuoteInbox.LocalQuote> Close)
     {
-        public int ToDo => Answer.Count + Price.Count + Remind.Count;
+        public int ToDo => Answer.Count + Price.Count + Remind.Count + Close.Count;
     }
+
+    /// <summary>Where the requests come from (« site » or a source of a request entered by hand); empty for all.</summary>
+    private string source = "";
+    private bool FromSource(QuoteInbox.LocalQuote x) => source.Length == 0 || (source == "site" ? !x.Data.Manual : x.Data.Source == source);
+    private static bool Closing(QuoteInbox.LocalQuote x) => (x.Pending?.Update.NextAction ?? x.Data.NextAction) == Core.Workshop.Requests.CloseAction;
 
     private Board Sort()
     {
-        var all = inbox!.Current.Items.Values.ToList();
+        var all = inbox!.Current.Items.Values.Where(FromSource).ToList();
         bool due(QuoteInbox.LocalQuote x) => EffectiveDue(x) > 0 && LocalDate(EffectiveDue(x)) <= DateTime.Today;
         // The client wrote and nobody has looked: to answer, whatever its stage.
         var answered = all.Where(x => IsOpen(EffectiveStatus(x)) && inbox.HasNewAnswer(x.Data.Ref)).ToHashSet();
-        var remind = all.Where(x => !answered.Contains(x) && (IsWaiting(EffectiveStatus(x)) || Postponed(x)) && due(x)).OrderBy(EffectiveDue).ToList();
+        var reminders = all.Where(x => !answered.Contains(x) && (IsWaiting(EffectiveStatus(x)) || Postponed(x)) && due(x)).OrderBy(EffectiveDue).ToList();
+        var remind = reminders.Where(x => !Closing(x)).ToList();
         return new(
             all.Where(x => EffectiveStatus(x) == "nouveau" || answered.Contains(x)).OrderBy(x => x.Data.CreatedAt).ToList(),
             all.Where(x => !answered.Contains(x) && EffectiveStatus(x) == "a_chiffrer").OrderBy(x => EffectiveDue(x) == 0 ? x.Data.CreatedAt : EffectiveDue(x)).ToList(),
             remind,
             all.Where(x => !answered.Contains(x) && IsWaiting(EffectiveStatus(x)) && !due(x)).OrderBy(x => EffectiveDue(x) == 0 ? long.MaxValue : EffectiveDue(x)).ToList(),
-            all.Where(x => !IsOpen(EffectiveStatus(x)) && !remind.Contains(x)).OrderBy(x => EffectiveStatus(x) == "spam").ThenByDescending(x => x.Data.CreatedAt).ToList());
+            all.Where(x => !IsOpen(EffectiveStatus(x)) && !reminders.Contains(x)).OrderBy(x => EffectiveStatus(x) == "spam").ThenByDescending(x => x.Data.CreatedAt).ToList(),
+            reminders.Where(Closing).ToList());
     }
 
     private static bool Late(QuoteInbox.LocalQuote x) => EffectiveDue(x) > 0 && LocalDate(EffectiveDue(x)) < DateTime.Today;
@@ -125,6 +137,10 @@
                 <h1 id="requests-title" tabindex="-1">Demandes</h1>
             </div>
             <div class="proj-tools">
+                <div class="segmented demandes-view" role="group" aria-label="Affichage des demandes">
+                    <button type="button" class="@(lanes ? "on" : "")" aria-pressed="@lanes.ToString().ToLowerInvariant()" @onclick="() => SetView(true)">Colonnes</button>
+                    <button type="button" class="@(lanes ? "" : "on")" aria-pressed="@((!lanes).ToString().ToLowerInvariant())" @onclick="() => SetView(false)">Liste</button>
+                </div>
                 <label class="search-box"><Icon Name="search" Size="15" /><input type="search" placeholder="Nom, référence, e-mail…" data-key="ctrl+f" aria-label="Rechercher une demande" @bind="search" @bind:event="oninput" /></label>
                 <button type="button" class="btn primary" data-key="n" disabled="@busy" @onclick="StartRequest"><Icon Name="plus" Size="15" />Nouvelle demande</button>
             </div>
@@ -143,23 +159,34 @@
         }
         @if (inbox.Current.Items.Count > 0)
         {
-            var month = BuildReport(new(DateTime.Today.Year, DateTime.Today.Month, 1));
-            <div class="demandes-filters" role="group" aria-label="Filtrer la liste">
-                @Chip(null, "Tout ce qui attend", board.ToDo, "")
-                @Chip("repondre", "À répondre", board.Answer.Count, Summary("repondre", board).Tone)
-                @Chip("chiffrer", "À chiffrer", board.Price.Count, Summary("chiffrer", board).Tone)
-                @Chip("relancer", "À relancer", board.Remind.Count, Summary("relancer", board).Tone)
-                @Chip("attente", "En attente du client", board.Waiting.Count, "")
-                @Chip("closed", "Gagnées ce mois", month.Won, month.Won > 0 ? "ok" : "")
+            var first = First(board);
+            <div class="demandes-today" role="group" aria-label="À faire aujourd’hui">
+                <span class="demandes-today-title">Aujourd’hui</span>
+                <span class="demandes-today-items">
+                    @Chip("relancer", "relance à faire", "relances à faire", board.Remind.Count, "warn")
+                    @Chip("repondre", "nouvelle à répondre", "à répondre", board.Answer.Count, Summary("repondre", board).Tone)
+                    @Chip("chiffrer", "à chiffrer", "à chiffrer", board.Price.Count, Summary("chiffrer", board).Tone)
+                    @Chip("cloturer", "devis à clôturer", "devis à clôturer", board.Close.Count, "warn")
+                    @if (board.ToDo == 0 && filter is null) { <span class="faint">Rien d’urgent aujourd’hui.</span> }
+                </span>
+                <button type="button" class="lnk-btn demandes-report-link" aria-pressed="@((filter == "closed").ToString().ToLowerInvariant())" @onclick='() => Filter("closed")'>Bilan du mois</button>
+                <select class="demandes-source" aria-label="Source des demandes" value="@source" @onchange="SetSource">
+                    <option value="">Source : toutes</option>
+                    <option value="site">Site</option>
+                    @foreach (var (key, label) in QuoteInbox.Sources) { <option value="@key">@label</option> }
+                </select>
+                <button type="button" class="btn primary" disabled="@(busy || first is null)" title="@(first is null ? null : "Ouvrir " + first.Data.FullName)" @onclick="() => Open(first!)">Commencer<Icon Name="arrow" Size="14" /></button>
             </div>
         }
     };
 
-    private RenderFragment Chip(string? key, string label, int count, string tone) => __builder =>
+    private RenderFragment Chip(string key, string one, string many, int count, string tone) => __builder =>
     {
         var on = filter == key;
+        // An empty count only adds noise; it comes back once it holds something.
+        if (count == 0 && !on) return;
         <button type="button" class="demandes-chip @tone @(on ? "on" : "")" aria-pressed="@on.ToString().ToLowerInvariant()" @onclick="() => Filter(key)">
-            @label<b class="num">@count</b>
+            <b class="num">@count</b>@(count > 1 ? many : one)
         </button>
     };
 
@@ -171,8 +198,11 @@
             case "repondre":
                 var answers = board.Answer.Count(x => inbox!.HasNewAnswer(x.Data.Ref));
                 var fresh = board.Answer.Count - answers;
-                return (string.Join(" · ", new[] { fresh > 0 ? Plural(fresh, "nouvelle demande", "nouvelles demandes") : null, answers > 0 ? Plural(answers, "réponse du client", "réponses du client") : null }.OfType<string>()),
-                    answers > 0 ? "info" : "");
+                // The rows no longer colour each wait: how long the oldest has waited is said once, here.
+                var oldest = board.Answer.Where(x => !inbox!.HasNewAnswer(x.Data.Ref)).Select(Age).DefaultIfEmpty(0).Max();
+                return (string.Join(" · ", new[] { fresh > 0 ? Plural(fresh, "nouvelle demande", "nouvelles demandes") : null, answers > 0 ? Plural(answers, "réponse du client", "réponses du client") : null,
+                        oldest >= 2 ? $"la plus ancienne attend depuis {oldest} j" : null }.OfType<string>()),
+                    oldest >= 2 ? "warn" : answers > 0 ? "info" : "");
             case "chiffrer":
                 var latePrice = board.Price.Count(Late);
                 return (latePrice > 0 ? $"{latePrice} en retard" : board.Price.Count > 0 ? "devis à préparer" : "", latePrice > 0 ? "warn" : "");
@@ -213,7 +243,7 @@
         else if (filter is not null)
         {
             <div class="demandes-filtered">
-                <span class="faint">Filtré : @(filter switch { "repondre" => "à répondre", "chiffrer" => "à chiffrer", "relancer" => "à relancer", "attente" => "en attente du client", _ => "clôturées" })</span>
+                <span class="faint">Filtré : @(filter switch { "repondre" => "à répondre", "chiffrer" => "à chiffrer", "relancer" => "à relancer", "cloturer" => "devis à clôturer", "attente" => "en attente du client", _ => "clôturées" })</span>
                 <button type="button" class="lnk-btn" @onclick="() => filter = null">Tout afficher</button>
             </div>
             @switch (filter)
@@ -221,26 +251,32 @@
                 case "repondre": @Block("repondre", "Répondre", board.Answer, "Aucune nouvelle demande.") break;
                 case "chiffrer": @Block("chiffrer", "Chiffrer", board.Price, "Rien à chiffrer.") break;
                 case "relancer": @Block("relancer", "Relancer", board.Remind, "Personne à relancer aujourd’hui.") break;
+                case "cloturer": @Block("cloturer", "Devis à clôturer", board.Close, "Aucun devis à clôturer.") break;
                 case "attente": @Block("attente", "En attente du client", board.Waiting, "Aucune demande en attente du client.") break;
                 default: @Report() @Block("closed", "Clôturées", board.Closed, "Aucune demande clôturée.") break;
             }
         }
         else
         {
-            @Block("repondre", "Répondre", board.Answer, "Aucune nouvelle demande.")
-            @Block("chiffrer", "Chiffrer", board.Price, "Rien à chiffrer.")
-            @Block("relancer", "Relancer", board.Remind, "Personne à relancer aujourd’hui.")
+            @* By stage, as the columns (17 December 2026): what to deal with, then the quotes waiting on the client, then what is closed. *@
+            var set = LaneGroups(board);
+            var toDo = set.Answer.Count + set.Price.Count + set.Waiting.Count + set.Recontact.Count;
+            var late = set.Waiting.Concat(set.Recontact).Count(board.Remind.Contains);
+            var quotesDue = set.Quotes.Count(x => board.Remind.Contains(x) || board.Close.Contains(x));
+            <section class="demandes-stage-group" aria-labelledby="stage-traiter">
+                <div class="demandes-stage-head"><h2 id="stage-traiter">À traiter</h2><span class="faint num">@toDo</span>@if (late > 0) { <span class="demandes-lane-alert">@late à relancer</span> }</div>
+                @if (toDo == 0) { <p class="faint demandes-empty-note">Rien à traiter.</p> }
+                @if (set.Answer.Count > 0) { @Block("repondre", "Nouvelles · à répondre", set.Answer, "") }
+                @if (set.Price.Count > 0) { @Block("chiffrer", "À chiffrer", set.Price, "") }
+                @if (set.Waiting.Count > 0) { @Block("attente", "En attente du client", set.Waiting, "") }
+                @if (set.Recontact.Count > 0) { @Block("recontact", "À recontacter", set.Recontact, "") }
+            </section>
+            <section class="demandes-stage-group" aria-labelledby="stage-devis">
+                <div class="demandes-stage-head"><h2 id="stage-devis">Devis envoyé</h2><span class="faint num">@set.Quotes.Count</span>@if (quotesDue > 0) { <span class="demandes-lane-alert">@quotesDue à traiter</span> }</div>
+                @if (set.Quotes.Count == 0) { <p class="faint demandes-empty-note">Aucun devis en attente de réponse.</p> }
+                else { <section class="demandes-group demandes-block devis">@Rows("devis", set.Quotes)</section> }
+            </section>
             <div class="demandes-folds">
-                @if (board.Waiting.Count > 0)
-                {
-                    <section class="demandes-group">
-                        <button type="button" class="demandes-fold" aria-expanded="@waitingOpen.ToString().ToLowerInvariant()" @onclick="() => waitingOpen = !waitingOpen">
-                            <Icon Name="@(waitingOpen ? "chevron" : "chevron-right")" Size="14" />En attente du client<span class="faint num">@board.Waiting.Count</span>
-                            <span class="faint">@string.Join(" · ", new[] { (board.Waiting.Count(x => EffectiveStatus(x) == "devis_envoye"), "devis envoyé", "devis envoyés"), (board.Waiting.Count(x => EffectiveStatus(x) == "infos_demandees"), "demande d’infos", "demandes d’infos") }.Where(x => x.Item1 > 0).Select(x => Plural(x.Item1, x.Item2, x.Item3)))</span>
-                        </button>
-                        @if (waitingOpen) { @Rows("attente", board.Waiting) }
-                    </section>
-                }
                 @if (board.Closed.Count > 0)
                 {
                     <section class="demandes-group">
@@ -276,35 +312,221 @@
             var due = EffectiveDue(entry);
             var late = due > 0 && LocalDate(due) < DateTime.Today && (IsOpen(stage) || Postponed(entry));
             var answered = inbox!.HasNewAnswer(data.Ref);
-            var toCheck = inbox.Current.Mail.Count(m => m.Ref is null && m.SuggestedRef == data.Ref);
             var next = (IsOpen(stage) || Postponed(entry)) ? entry.Pending?.Update.NextAction ?? data.NextAction : "";
-            <button type="button" @key="data.Ref" id="@("request-" + data.Ref)" class="demandes-row" disabled="@busy" @onclick="() => Open(entry)" @onkeydown="e => RowKey(e, entry)">
+            @* The « ⋯ » beside the row is also what a right click on the row opens (ui.js). *@
+            <div class="demandes-row-wrap" @key="data.Ref">
+            <button type="button" id="@("request-" + data.Ref)" class="demandes-row" disabled="@busy" @onclick="() => Open(entry)" @onkeydown="e => RowKey(e, entry)">
                 <span class="demandes-who">
-                    <span class="demandes-row-name">@if (answered) { <i class="demandes-dot" aria-hidden="true"></i> }@data.FullName</span>
-                    <span class="faint"><span class="num">@data.Ref</span> · @QuoteInbox.SourceLabel(data)</span>
+                    <span class="demandes-row-name">@data.FullName</span>
+                    @* The site brings almost everything: only another source is worth a word. *@
+                    <span class="faint"><span class="num">@data.Ref</span>@(data.Manual ? " · " + QuoteInbox.SourceLabel(data) : "")</span>
                 </span>
-                <span class="demandes-what">@(string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType)@(data.Files.Length > 0 ? " · " + Plural(data.Files.Length, "fichier", "fichiers") : "")</span>
+                <span class="demandes-what" title="@data.ProjectType">@Wish(data)@(data.Files.Length > 0 ? " · " + Plural(data.Files.Length, "fichier", "fichiers") : "")</span>
                 <span class="demandes-todo">
                     @if (entry.Conflict is not null) { <span class="badge warn">À vérifier</span> }
                     else if (entry.Pending is not null) { <span class="badge">En attente d’envoi</span> }
                     @if (answered) { <span class="badge info">Le client a répondu</span> }
-                    @if (toCheck > 0) { <span class="badge warn">@Plural(toCheck, "mail à vérifier", "mails à vérifier")</span> }
                     @if (late) { <span class="badge warn">En retard</span> }
                     @if (group is "search" or "closed") { <span class="badge @StageClass(stage)">@Stages.GetValueOrDefault(stage, stage)</span> }
-                    @if (stage == "nouveau") { <span class="muted">Nouvelle demande</span> }
-                    else if (next.Length > 0) { <span class="muted demandes-todo-text">@next</span> }
+                    @* A new request says nothing more here: its group already says « Répondre ». *@
+                    @if (stage != "nouveau" && next.Length > 0) { <span class="muted demandes-todo-text">@next</span> }
                     else if (stage == "perdu") { <span class="faint">@Losses.GetValueOrDefault(entry.Pending?.Update.LostReason ?? data.LostReason, "Perdue")</span> }
                 </span>
                 <span class="demandes-when num">
-                    @if (stage == "nouveau") { <span class="@(Age(entry) >= 2 ? "warn" : "faint")">@Received(entry)</span> }
+                    @* Orange is kept for a missed date; how long a new request has waited is read, not shouted. *@
+                    @if (stage == "nouveau") { <span class="faint">@Received(entry)</span> }
                     else if (next.Length > 0 && due > 0) { <span class="@(late ? "warn" : "faint")">@Day(due)</span> }
                 </span>
             </button>
+            <button type="button" id="@("more-" + data.Ref)" class="ibtn small demandes-row-more" aria-label="@($"Actions pour {data.FullName}")" aria-haspopup="menu" disabled="@busy" @onclick="() => OpenRowMenu(entry)"><Icon Name="more" Size="15" /></button>
+            </div>
         }
         @if (shown.Count < entries.Count)
         {
             <button type="button" class="lnk-btn demandes-more" @onclick="() => expanded.Add(group)">Afficher les @(entries.Count - shown.Count) suivantes</button>
         }
+    };
+
+    // ───── Colonnes ─────
+
+    /// <summary>The cards of each column, in the order they are drawn (also the order of the sheet's previous / next).</summary>
+    private sealed record LaneSet(List<QuoteInbox.LocalQuote> Answer, List<QuoteInbox.LocalQuote> Price, List<QuoteInbox.LocalQuote> Waiting,
+        List<QuoteInbox.LocalQuote> Recontact, List<QuoteInbox.LocalQuote> Quotes, List<QuoteInbox.LocalQuote> Won)
+    {
+        public IEnumerable<QuoteInbox.LocalQuote> All => Answer.Concat(Price).Concat(Waiting).Concat(Recontact).Concat(Quotes).Concat(Won);
+    }
+
+    private LaneSet LaneGroups(Board board)
+    {
+        var answer = board.Answer.ToHashSet();
+        var due = board.Remind.Concat(board.Close).ToHashSet();
+        var rest = inbox!.Current.Items.Values.Where(FromSource).Where(x => !answer.Contains(x)).ToList();
+        var month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        // Within each group the newest first (workshop, 17 December 2026); what is due today leads where it waits on the client.
+        return new([.. board.Answer.OrderByDescending(x => x.Data.CreatedAt)],
+            [.. board.Price.OrderByDescending(x => x.Data.CreatedAt)],
+            [.. rest.Where(x => EffectiveStatus(x) == "infos_demandees").OrderByDescending(due.Contains).ThenByDescending(x => x.Data.CreatedAt)],
+            [.. board.Remind.Where(Postponed)],
+            [.. rest.Where(x => EffectiveStatus(x) == "devis_envoye").OrderByDescending(Closing).ThenByDescending(due.Contains).ThenBy(EffectiveDue)],
+            [.. rest.Where(x => EffectiveStatus(x) == "gagne" && WonAt(x) >= month).OrderByDescending(WonAt)]);
+    }
+
+    /// <summary>When a request was won: its last move to Gagnée in the journal, else when it arrived.</summary>
+    private static DateTime WonAt(QuoteInbox.LocalQuote x) =>
+        (x.Journal.LastOrDefault(e => e.Text.EndsWith("Gagnée", StringComparison.Ordinal) || e.Text.EndsWith(": gagne", StringComparison.Ordinal))?.At ?? DateTimeOffset.FromUnixTimeSeconds(x.Data.CreatedAt)).LocalDateTime;
+
+    private RenderFragment Lanes(Board board) => __builder =>
+    {
+        if (inbox!.Current.Items.Count == 0)
+        {
+            <div class="state"><strong>Aucune demande pour l’instant</strong><p class="muted">@(configured ? "Les demandes déposées sur le site apparaîtront ici dès leur arrivée." : "Celles du site apparaîtront ici une fois le site relié.") Un appel ou un message ? Notez-le avec « Nouvelle demande ».</p></div>
+            return;
+        }
+        var set = LaneGroups(board);
+        var toDo = set.Answer.Count + set.Price.Count + set.Waiting.Count + set.Recontact.Count;
+        var late = set.Waiting.Concat(set.Recontact).Count(board.Remind.Contains);
+        var quotesDue = set.Quotes.Count(x => board.Remind.Contains(x) || board.Close.Contains(x));
+        <div class="demandes-lanes">
+            <section class="demandes-lane @(dragged is null ? "" : "drop")" aria-labelledby="lane-traiter" @ondragover:preventDefault @ondrop='() => DropOn("traiter")'>
+                <h2 id="lane-traiter">À traiter <span class="faint num">@toDo</span>@if (late > 0) { <span class="demandes-lane-alert">@Plural(late, "à relancer", "à relancer")</span> }</h2>
+                <div class="demandes-lane-cards">
+                    @LaneGroup("Nouvelles · à répondre", set.Answer, board)
+                    @LaneGroup("À chiffrer", set.Price, board)
+                    @LaneGroup("En attente du client", set.Waiting, board)
+                    @LaneGroup("À recontacter", set.Recontact, board)
+                    @if (toDo == 0) { <p class="faint demandes-lane-empty">Rien à traiter.</p> }
+                </div>
+            </section>
+            <section class="demandes-lane @(dragged is null ? "" : "drop")" aria-labelledby="lane-devis" @ondragover:preventDefault @ondrop='() => DropOn("devis")'>
+                <h2 id="lane-devis">Devis envoyé <span class="faint num">@set.Quotes.Count</span>@if (quotesDue > 0) { <span class="demandes-lane-alert">@quotesDue à traiter</span> }</h2>
+                <div class="demandes-lane-cards">
+                    @foreach (var entry in set.Quotes) { @Card(entry, board) }
+                    @if (set.Quotes.Count == 0) { <p class="faint demandes-lane-empty">Aucun devis en attente de réponse.</p> }
+                </div>
+            </section>
+            <section class="demandes-lane won @(dragged is null ? "" : "drop")" aria-labelledby="lane-gagne" @ondragover:preventDefault @ondrop='() => DropOn("gagne")'>
+                <h2 id="lane-gagne">Gagnées ce mois <span class="faint num">@set.Won.Count</span><button type="button" class="lnk-btn demandes-lane-alert" @onclick='() => Filter("closed")'>Bilan</button></h2>
+                <div class="demandes-lane-cards">
+                    @foreach (var entry in set.Won) { @Card(entry, board) }
+                    @if (set.Won.Count == 0) { <p class="faint demandes-lane-empty">Aucune demande gagnée ce mois-ci.</p> }
+                </div>
+                @* Folded into a band while a request is open, so the two columns at work keep their room. *@
+                <span class="demandes-lane-rail" aria-hidden="true">Gagnées ce mois · @set.Won.Count</span>
+            </section>
+        </div>
+    };
+
+    private RenderFragment LaneGroup(string title, List<QuoteInbox.LocalQuote> entries, Board board) => __builder =>
+    {
+        if (entries.Count == 0) return;
+        <div class="demandes-lane-sub"><span>@title</span><span class="num">@entries.Count</span></div>
+        @foreach (var entry in entries) { @Card(entry, board) }
+    };
+
+    private RenderFragment Card(QuoteInbox.LocalQuote entry, Board board) => __builder =>
+    {
+        var data = entry.Data;
+        var stage = EffectiveStatus(entry);
+        var due = EffectiveDue(entry);
+        var closing = board.Close.Contains(entry);
+        var hot = closing || board.Remind.Contains(entry);
+        var when = stage switch
+        {
+            "gagne" => "gagnée " + When(new DateTimeOffset(WonAt(entry)).ToUnixTimeSeconds()),
+            "nouveau" or "a_chiffrer" => Received(entry).Replace("reçue ", ""),
+            _ when closing => "à clôturer",
+            _ when hot => "relancer " + Day(due),
+            _ when due > 0 => "relance " + When(due),
+            _ => Received(entry).Replace("reçue ", "")
+        };
+        <div class="demandes-card-wrap" @key="data.Ref">
+            <button type="button" id="@("request-" + data.Ref)" class="demandes-card @(hot ? "hot" : "") @(selected == data.Ref ? "on" : "")" draggable="true"
+                    aria-current="@(selected == data.Ref ? "true" : null)" disabled="@busy" @onclick="() => Open(entry)" @ondragstart="() => dragged = entry" @ondragend="() => dragged = null">
+                <span class="demandes-card-name">@data.FullName</span>
+                @if (stage != "gagne") { <span class="demandes-card-wish">@Wish(data)@(data.Files.Length > 0 ? " · " + Plural(data.Files.Length, "fichier", "fichiers") : "")</span> }
+                <span class="demandes-card-foot">
+                    <span class="demandes-src" data-src="@(data.Manual ? data.Source : "site")">@QuoteInbox.SourceLabel(data)</span>
+                    @if (entry.Conflict is not null) { <span class="badge warn">À vérifier</span> }
+                    else if (entry.Pending is not null) { <span class="badge" title="Changement enregistré sur ce PC, transmis au site à la prochaine connexion.">Non envoyé</span> }
+                    @if (inbox!.HasNewAnswer(data.Ref)) { <span class="badge info">A répondu</span> }
+                    <span class="demandes-card-when num @(hot ? "warn" : "")">@when</span>
+                </span>
+            </button>
+            <button type="button" id="@("more-" + data.Ref)" class="ibtn small demandes-card-more" aria-label="@($"Actions pour {data.FullName}")" aria-haspopup="menu" disabled="@busy" @onclick="() => OpenRowMenu(entry)"><Icon Name="more" Size="15" /></button>
+            @if (closing)
+            {
+                <div class="demandes-card-close"><span>Sans réponse après deux relances</span><button type="button" class="btn small" disabled="@busy" @onclick="() => InSheet(entry, Reminded)">Classer perdue</button></div>
+            }
+        </div>
+    };
+
+    private QuoteInbox.LocalQuote? dragged;
+
+    /// <summary>A card dropped on another column takes its stage as « Passer à » would (back to À traiter: « À chiffrer »), with the same questions.</summary>
+    private Task DropOn(string lane)
+    {
+        if (dragged is not { } entry) return Task.CompletedTask;
+        dragged = null;
+        if (Core.Workshop.Requests.Lane(EffectiveStatus(entry)) == lane) return Task.CompletedTask;
+        var target = lane switch { "devis" => "devis_envoye", "gagne" => "gagne", _ => "a_chiffrer" };
+        return InSheet(entry, () => ChooseStage(target));
+    }
+
+    /// <summary>What « Commencer » opens: the reminders due (oldest date first), the quotes to close, then the oldest new requests and those to price.</summary>
+    private static QuoteInbox.LocalQuote? First(Board board) => board.Remind.Concat(board.Close).OrderBy(EffectiveDue).Concat(board.Answer).Concat(board.Price).FirstOrDefault();
+
+    private Platform.UiPreferences? preferences;
+    /// <summary>Colonnes (true) or Liste; a filter or a search always shows the list.</summary>
+    private bool lanes;
+    private bool ShowLanes => lanes && filter is null && search.Trim().Length == 0;
+
+    private void SetView(bool value)
+    {
+        lanes = value;
+        filter = null;
+        if (preferences is not null) preferences.RequestLanes = value;
+    }
+
+    private void SetSource(ChangeEventArgs args) => source = (string?)args.Value ?? "";
+
+    /// <summary>The menu of a row (its « ⋯ » or a right click): what the sheet offers, without opening it first for a copy or a deletion.</summary>
+    private RenderFragment RowMenu() => __builder =>
+    {
+        <div class="pop" popover="auto" @ref="rowMenu">
+            <div class="pop-list" role="menu">
+                @if (menuFor is { } entry)
+                {
+                    var data = entry.Data;
+                    var stage = EffectiveStatus(entry);
+                    var open = IsOpen(stage) || Postponed(entry);
+                    <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => Open(x))"><Icon Name="arrow" Size="14" />Ouvrir</button>
+                    @if (mailAddress.Length > 0 && data.Email.Length > 0 && data.Status != "spam")
+                    {
+                        <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => { Compose(x.Data); return Task.CompletedTask; })"><Icon Name="mail" Size="14" />Répondre par mail</button>
+                    }
+                    @if (data.Email.Length > 0) { <button class="pop-item" role="menuitem" @onclick='() => FromRow(x => Copy(x.Data.Email, "Adresse e-mail copiée."))'><Icon Name="copy" Size="14" />Copier l’e-mail</button> }
+                    <button class="pop-item" role="menuitem" @onclick='() => FromRow(x => Copy(x.Data.Ref, "Référence copiée."))'><Icon Name="copy" Size="14" />Copier la référence</button>
+                    @if (open)
+                    {
+                        <hr />
+                        <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => Postpone(x, 1))"><Icon Name="calendar" Size="14" />Reporter à demain</button>
+                        <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => Postpone(x, 3))"><Icon Name="calendar" Size="14" />Reporter de 3 jours</button>
+                        <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => Postpone(x, 7))"><Icon Name="calendar" Size="14" />Reporter d’une semaine</button>
+                    }
+                    <hr />
+                    @if (stage is "infos_demandees" or "devis_envoye") { <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => InSheet(x, Reminded))"><Icon Name="check" Size="14" />Relance faite</button> }
+                    <span class="pop-head">Passer à</span>
+                    @foreach (var (value, label) in Journey.Where(x => x.Status != stage))
+                    {
+                        <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => InSheet(x, () => ChooseStage(value)))">@label@(NeedsDetail(entry, value) ? "…" : "")</button>
+                    }
+                    @if (stage != "perdu") { <button class="pop-item" role="menuitem" @onclick='() => FromRow(x => InSheet(x, () => ChooseStage("perdu")))'><Icon Name="close" Size="14" />Demande perdue…</button> }
+                    @if (!data.Manual && stage != "spam") { <button class="pop-item" role="menuitem" @onclick="() => FromRow(x => InSheet(x, MarkSpam))"><Icon Name="alert" Size="14" />Marquer comme spam</button> }
+                    <hr />
+                    <button class="pop-item danger" role="menuitem" @onclick="() => FromRow(Delete)"><Icon Name="trash" Size="14" />Supprimer la demande…</button>
+                }
+            </div>
+        </div>
     };
 
     private RenderFragment Report() => __builder =>
@@ -336,21 +558,39 @@
         var (at, count, previous, following) = Neighbours(board);
         <nav class="demandes-bar" aria-label="Demandes">
             @* Échap comes back to the list, on the row of this request. *@
-            <button type="button" class="btn small" aria-label="Retour aux demandes" data-key="escape" disabled="@busy" @onclick="Back"><Icon Name="back" Size="14" />Demandes</button>
+            <button type="button" class="ibtn" aria-label="Fermer la fiche" title="Fermer (Échap)" data-key="escape" disabled="@busy" @onclick="Back"><Icon Name="close" Size="15" /></button>
+            @* Shown once the title has scrolled away (app.css), so the sheet never loses whose it is. *@
+            <span class="demandes-bar-name" aria-hidden="true">@data.FullName</span>
             <span class="demandes-bar-gap"></span>
             @if (at >= 0) { <span class="faint num">@(at + 1) sur @count</span> }
             <button type="button" class="ibtn" aria-label="Demande précédente" disabled="@(busy || previous is null)" @onclick="() => Open(previous!)"><Icon Name="chevron-up" /></button>
             <button type="button" class="ibtn" aria-label="Demande suivante" disabled="@(busy || following is null)" @onclick="() => Open(following!)"><Icon Name="chevron" /></button>
             <button id="demande-more" type="button" class="ibtn" aria-label="Autres actions de la demande" aria-haspopup="menu" disabled="@busy" @onclick="OpenMore"><Icon Name="more" /></button>
         </nav>
-        <header class="page-head demandes-title">
-            <h1 id="demande-heading" class="demandes-name" tabindex="-1">@data.FullName</h1>
-            <div class="sheet-meta">
-                <span class="muted"><span class="num">@data.Ref</span> · @(string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType) · @Received(item) · @QuoteInbox.SourceLabel(data)</span>
-                @if (item.Pending is not null) { <span class="badge">En attente d’envoi</span> }
+        @* The head (17 December 2026): who, then where the request stands; a step of the bar moves it there, back or forward. *@
+        <header class="demandes-head">
+            <div class="demandes-head-title">
+                <h1 id="demande-heading" class="demandes-name" tabindex="-1">@data.FullName</h1>
+                @if (item.Pending is not null) { <span class="badge" title="Changement enregistré sur ce PC, transmis au site à la prochaine connexion.">En attente d’envoi</span> }
             </div>
-            @Steps(item, stage)
+            <span class="muted"><span class="num">@data.Ref</span> · @(string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType) · @Received(item)@(data.Manual ? " · " + QuoteInbox.SourceLabel(data) : "")</span>
         </header>
+        <div class="demandes-stagebar">
+            @Steps(item, stage)
+            <button id="demande-stage" type="button" class="btn small" aria-haspopup="menu" aria-label="@($"Étape : {StageText(item, stage)}. Changer d’étape")"
+                    disabled="@Locked(item)" @onclick="OpenStageMenu">Changer d’étape<Icon Name="chevron" Size="13" /></button>
+        </div>
+        @if (Core.Workshop.Requests.Lane(stage) == "traiter")
+        {
+            @* Within « À traiter », where the request stands; each is a stage for the site. *@
+            <div class="demandes-substage" role="group" aria-label="Où en est la demande">
+                @foreach (var (value, label) in Within)
+                {
+                    <button type="button" class="demandes-chip @(value == stage ? "on" : "")" aria-pressed="@((value == stage).ToString().ToLowerInvariant())"
+                            disabled="@(value == stage || Locked(item))" @onclick="() => ChooseStage(value)">@label@(value != stage && NeedsDetail(item, value) ? "…" : "")</button>
+                }
+            </div>
+        }
         @if (data.Suspect.Length > 0) { <p class="demandes-notice" role="status"><Icon Name="alert" Size="15" /><span>Demande à vérifier · @data.Suspect</span></p> }
         @if (data.StageVersion != version)
         {
@@ -358,7 +598,6 @@
         }
         @if (item.Conflict is { } conflict) { <p class="demandes-notice danger" role="alert"><Icon Name="alert" Size="15" /><span>@conflict</span></p> }
         @if (conflictNotice is not null) { <p class="demandes-feedback danger" role="alert">@conflictNotice</p> }
-        @if (item.Pending is not null) { <p class="demandes-feedback warn" role="status">Changement enregistré sur ce PC, transmis au site à la prochaine connexion.</p> }
         @Banner(item, stage, canWrite)
         @if (step is null && !Locked(item) && stage is "infos_demandees" or "devis_envoye" && inbox!.HasNewAnswer(data.Ref))
         {
@@ -373,90 +612,83 @@
         @if (step is not null) { @Step(item) }
         <div class="demandes-columns">
             <div class="col-main">
-                <section class="demandes-request" aria-label="La demande">
-                    <p class="demandes-message">@(data.Details.Length > 0 ? data.Details : "Pas de texte noté.")</p>
-                    @{ var received = Talks(data.Ref, suggested: false).SelectMany(t => t.Messages).Where(m => MailCenter.IsReceived(m)).SelectMany(m => m.Attachments.Select(a => (File: a, Mail: m))).ToList(); }
-                    @if (data.Files.Length > 0 || received.Count > 0)
+                @* Two tabs (17 December 2026): what the client asked, and the follow-up of the client with its history. *@
+                @{ var journal = Timeline(item).ToList(); }
+                <div class="segmented demandes-tabs" role="tablist" aria-label="Demande et suivi">
+                    <button id="tab-demande" type="button" role="tab" aria-selected="@((sheetTab == "demande").ToString().ToLowerInvariant())" aria-controls="demande-panel"
+                            class="@(sheetTab == "demande" ? "on" : "")" @onclick='() => sheetTab = "demande"'>Demande</button>
+                    <button id="tab-suivi" type="button" role="tab" aria-selected="@((sheetTab == "suivi").ToString().ToLowerInvariant())" aria-controls="demande-panel"
+                            class="@(sheetTab == "suivi" ? "on" : "")" @onclick='() => sheetTab = "suivi"'>Suivi et historique <span class="tab-count num">@journal.Count</span></button>
+                </div>
+                <div id="demande-panel" class="demandes-thread" role="tabpanel" aria-labelledby="@("tab-" + sheetTab)">
+                    @if (sheetTab == "demande")
                     {
-                        <ul class="demandes-files">
-                            @foreach (var file in data.Files) { <li><Icon Name="file" Size="15" /><span>@file.Name</span><span class="faint num">@FileSize(file.Size)</span></li> }
-                            @foreach (var (file, mail) in received)
+                        <article class="demandes-mail demandes-first">
+                            @if (FormFields(data.Details) is { } fields)
                             {
-                                <li><Icon Name="mail" Size="15" /><a class="lnk" href="@("discussions?message=" + Uri.EscapeDataString(QuoteInbox.MailId(mail)))">@file.Name</a><span class="faint">reçu par mail</span><span class="faint num">@FileSize(file.Size)</span></li>
+                                <dl class="demandes-form">
+                                    @foreach (var (label, value) in fields) { <div><dt>@label</dt><dd>@value</dd></div> }
+                                </dl>
                             }
-                        </ul>
-                    }
-                    @if (data.Files.Length > 0)
-                    {
-                        <div><button type="button" class="btn small" disabled="@busy" @onclick="() => Run(async () => Desktop.OpenFolder(await inbox!.DownloadAsync(data.Ref)))"><Icon Name="download" Size="15" />Télécharger @(data.Files.Length > 1 ? $"les {data.Files.Length} pièces jointes" : "la pièce jointe")</button></div>
-                    }
-                </section>
-                <section class="demandes-talks" aria-labelledby="talks-title">
-                    <div class="section-head"><h2 id="talks-title">Conversations</h2></div>
-                    @{ var talks = Talks(data.Ref, suggested: false); var hints = Talks(data.Ref, suggested: true); }
-                    @if (talks.Count == 0 && hints.Count == 0)
-                    {
-                        <p class="empty">@(mailAddress.Length == 0 && data.Email.Length > 0 ? "Reliez votre boîte dans Paramètres › Connexions › Boîtes mail : les mails du client viendront ici." : "Aucune conversation rattachée. Dans Email, « Rattacher à » relie un fil à cette demande.")</p>
-                    }
-                    <ul class="demandes-talk-list">
-                        @foreach (var talk in talks)
-                        {
-                            <li><a class="li demandes-talk" href="@talk.Open">
-                                <span class="li-text"><span class="li-title">@(talk.Subject.Length > 0 ? talk.Subject : "(sans objet)")</span>
-                                    <span class="li-sub">@Plural(talk.Count, "message", "messages") · dernier @When(talk.Last)@(talk.Answered ? " · réponse du client" : "")</span></span>
-                                <span class="go"><Icon Name="chevron-right" Size="16" /></span>
-                            </a></li>
-                        }
-                        @foreach (var hint in hints)
-                        {
-                            <li class="demandes-hint">
-                                <span class="li-text"><span class="li-title"><span class="badge warn">À vérifier</span> @(hint.Subject.Length > 0 ? hint.Subject : "(sans objet)")</span>
-                                    <span class="li-sub">@When(hint.Last) · @hint.Why · <a class="lnk-btn" href="@hint.Open">Lire dans Email</a></span></span>
-                                @if (hint.Messages.Count > 0)
-                                {
-                                    <span class="row-actions">
-                                        <button type="button" class="btn small primary" disabled="@busy" @onclick="() => Accept(data.Ref, hint)">Rattacher</button>
-                                        <button type="button" class="btn small" disabled="@busy" @onclick="() => Ignore(hint)">Ignorer</button>
-                                    </span>
-                                }
-                            </li>
-                        }
-                    </ul>
-                </section>
-                <section class="demandes-history" aria-label="Historique">
-                    <details class="section-fold" open="@(item.Journal.Count <= 3)">
-                        <summary>Historique <span class="faint num">@item.Journal.Count</span></summary>
-                        <ol class="demandes-feed">
-                            @foreach (var entry in item.Journal.OrderByDescending(x => x.At))
+                            else { <p class="demandes-message">@(data.Details.Length > 0 ? data.Details : "Pas de texte noté.")</p> }
+                            @if (data.Files.Length > 0)
                             {
-                                <li class="demandes-event"><span class="faint num">@When(entry.At)</span><span>@entry.Text</span></li>
+                                <ul class="demandes-files">
+                                    @foreach (var file in data.Files) { <li><Icon Name="file" Size="15" /><span>@file.Name</span><span class="faint num">@FileSize(file.Size)</span></li> }
+                                </ul>
+                                <div class="row-actions"><button type="button" class="btn small" disabled="@busy" @onclick="() => Run(async () => Desktop.OpenFolder(await inbox!.DownloadAsync(data.Ref)))"><Icon Name="download" Size="15" />Télécharger @(data.Files.Length > 1 ? $"les {data.Files.Length} pièces jointes" : "la pièce jointe")</button></div>
+                            }
+                        </article>
+                    }
+                    else
+                    {
+                        @* The note first, the history under it, newest on top. *@
+                        <div class="demandes-composer">
+                            <textarea aria-label="Note au journal" placeholder="Ajouter une note : appel, précision du client…" rows="2" disabled="@busy" @bind="note" @bind:event="oninput"></textarea>
+                            <div class="row-actions">
+                                @if (canWrite) { <button type="button" class="btn" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Écrire au client</button> }
+                                <span class="demandes-bar-gap"></span>
+                                <button type="button" class="btn primary" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick="SaveNote">Ajouter au journal</button>
+                            </div>
+                        </div>
+                        @if (journal.Count == 0) { <p class="faint">Rien encore : les notes, les étapes et les mails passés s’inscrivent ici.</p> }
+                        <ol class="demandes-journal">
+                            @foreach (var entry in Enumerable.Reverse(journal))
+                            {
+                                <li><span class="faint num">@When(entry.At)</span><span>@entry.Text</span></li>
                             }
                         </ol>
-                    </details>
-                    <div class="demandes-note">
-                        <textarea aria-label="Note au journal" placeholder="Ajouter une note : appel, précision du client…" rows="2" disabled="@busy" @bind="note" @bind:event="oninput"></textarea>
-                        <div class="row-actions"><button type="button" class="btn" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick="SaveNote">Ajouter au journal</button></div>
-                    </div>
-                </section>
+                    }
+                </div>
             </div>
             <aside class="col-side">
-                <section>
-                    <div class="section-head"><h2>Coordonnées</h2></div>
-                    <dl class="facts demandes-contact">
-                        <div><dt>E-mail</dt><dd class="@(data.Email.Length > 0 ? "" : "faint")">@(data.Email.Length > 0 ? data.Email : "Non renseigné")</dd></div>
-                        @if (inbox!.Current.Addresses.GetValueOrDefault(data.Ref) is { Count: > 0 } learned)
-                        {
-                            <div><dt>Autres adresses</dt><dd>@string.Join(", ", learned)</dd></div>
-                        }
-                        <div><dt>Téléphone</dt><dd class="@(string.IsNullOrWhiteSpace(data.Phone) ? "faint" : "num")">
-                            @if (string.IsNullOrWhiteSpace(data.Phone)) { <text>Non renseigné</text> }
-                            else { <a class="lnk" href="@("tel:" + new string(data.Phone.Where(ch => char.IsDigit(ch) || ch == '+').ToArray()))" title="Appeler">@Clients.PhoneText(data.Phone)</a> }
-                        </dd></div>
-                    </dl>
+                <section class="demandes-side" aria-labelledby="contact-title">
+                    <h2 id="contact-title">Contact</h2>
+                    @if (data.Email.Length > 0)
+                    {
+                        <div class="demandes-contact-line">
+                            <Icon Name="mail" Size="15" /><span class="demandes-contact-value">@data.Email</span>
+                            @if (canWrite) { <button type="button" class="ibtn small" aria-label="Écrire au client" title="Écrire" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="send" Size="14" /></button> }
+                            <button type="button" class="ibtn small" aria-label="Copier l’e-mail" title="Copier l’e-mail" @onclick='() => Copy(data.Email, "Adresse e-mail copiée.")'><Icon Name="copy" Size="14" /></button>
+                        </div>
+                    }
+                    else { <p class="faint">Pas d’e-mail noté.</p> }
+                    @if (inbox!.Current.Addresses.GetValueOrDefault(data.Ref) is { Count: > 0 } learned)
+                    {
+                        <p class="faint demandes-contact-more">Aussi : @string.Join(", ", learned)</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(data.Phone))
+                    {
+                        <div class="demandes-contact-line">
+                            <Icon Name="phone" Size="15" /><a class="demandes-contact-value lnk num" href="@("tel:" + new string(data.Phone.Where(ch => char.IsDigit(ch) || ch == '+').ToArray()))" title="Appeler">@Clients.PhoneText(data.Phone)</a>
+                            <button type="button" class="ibtn small" aria-label="Copier le téléphone" title="Copier le téléphone" @onclick='() => Copy(data.Phone, "Numéro copié.")'><Icon Name="copy" Size="14" /></button>
+                        </div>
+                    }
                 </section>
-                <section>
-                    <div class="section-head"><h2>Client</h2></div>
-                    @if (known.Count == 0) { <p class="faint">@(data.Email.Length > 0 ? "Aucun client de l’atelier n’a cette adresse : il sera créé avec le projet." : "Sans e-mail, le client n’est pas reconnu.")</p> }
+                @if (known.Count > 0)
+                {
+                <section class="demandes-side" aria-labelledby="client-title">
+                    <h2 id="client-title">Client</h2>
                     @foreach (var client in known)
                     {
                         <a class="li" href="@("clients?fiche=" + (client.Profile is { } profile ? profile.Id.ToString() : Uri.EscapeDataString(client.ClientPath)))">
@@ -465,9 +697,27 @@
                         </a>
                     }
                 </section>
+                }
                 @ProjectBox(item, stage)
                 @Offer(item)
             </aside>
+        </div>
+        <div class="pop" popover="auto" @ref="stageMenu">
+            <div class="pop-list" role="menu" aria-label="Changer d’étape">
+                @foreach (var (value, label) in Journey)
+                {
+                    <button class="pop-item @(value == stage ? "on" : "")" role="menuitemradio" aria-checked="@((value == stage).ToString().ToLowerInvariant())"
+                            @onclick="() => FromStageMenu(() => ChooseStage(value))"><span>@label@(NeedsDetail(item, value) ? "…" : "")</span>@if (value == stage) { <Icon Name="check" Size="14" /> }</button>
+                }
+                <hr />
+                <button class="pop-item @(stage == "perdu" ? "on" : "")" role="menuitemradio" aria-checked="@((stage == "perdu").ToString().ToLowerInvariant())"
+                        @onclick='() => FromStageMenu(() => ChooseStage("perdu"))'><span>Perdue…</span>@if (stage == "perdu") { <Icon Name="check" Size="14" /> }</button>
+                @if (!data.Manual)
+                {
+                    <button class="pop-item @(stage == "spam" ? "on" : "")" role="menuitemradio" aria-checked="@((stage == "spam").ToString().ToLowerInvariant())"
+                            @onclick='() => FromStageMenu(() => ChooseStage("spam"))'><span>Spam</span>@if (stage == "spam") { <Icon Name="check" Size="14" /> }</button>
+                }
+            </div>
         </div>
         <div class="pop" popover="auto" @ref="menu">
             <div class="pop-list" role="menu">
@@ -486,20 +736,27 @@
     };
 
     private static readonly (string Status, string Label)[] Journey =
-        [("nouveau", "Nouvelle"), ("infos_demandees", "Infos"), ("a_chiffrer", "Chiffrage"), ("devis_envoye", "Devis"), ("gagne", "Gagnée")];
+        [("nouveau", "Nouvelle"), ("infos_demandees", "Infos demandées"), ("a_chiffrer", "À chiffrer"), ("devis_envoye", "Devis envoyé"), ("gagne", "Gagnée")];
+
+    private static readonly (string Status, string Label)[] Within = [("nouveau", "Nouvelle"), ("infos_demandees", "En attente du client"), ("a_chiffrer", "À chiffrer")];
+    /// <summary>The three steps shown (17 December 2026), and the stage each one gives when chosen.</summary>
+    private static readonly (string Lane, string Label, string Status)[] LaneSteps = [("traiter", "À traiter", "a_chiffrer"), ("devis", "Devis envoyé", "devis_envoye"), ("gagne", "Gagnée", "gagne")];
 
     /// <summary>Where the request stands on its way; a lost one or a spam is greyed out, its reason at the end.</summary>
     private RenderFragment Steps(QuoteInbox.LocalQuote item, string stage) => __builder =>
     {
-        var at = Array.FindIndex(Journey, x => x.Status == stage);
+        var at = Array.FindIndex(LaneSteps, x => x.Lane == Core.Workshop.Requests.Lane(stage));
         <ol class="demandes-steps @(at < 0 ? "closed" : "")" aria-label="Étapes de la demande">
-            @for (var i = 0; i < Journey.Length; i++)
+            @for (var i = 0; i < LaneSteps.Length; i++)
             {
-                <li class="@(i < at ? "done" : i == at ? "on" : "")" aria-current="@(i == at ? "step" : null)">@Journey[i].Label</li>
+                var (_, label, value) = LaneSteps[i];
+                <li class="@(i < at ? "done" : i == at ? "on" : "")" aria-current="@(i == at ? "step" : null)">
+                    <button type="button" class="demandes-step-pick" disabled="@(i == at || Locked(item))" title="@(i == at ? null : "Passer à « " + label + " »")" @onclick="() => ChooseStage(value)">@label</button>
+                </li>
             }
             @if (at < 0)
             {
-                <li class="end" aria-current="step">@(stage == "spam" ? "Spam" : "Perdue · " + Losses.GetValueOrDefault(item.Pending?.Update.LostReason ?? item.Data.LostReason, "raison non notée"))</li>
+                <li class="end" aria-current="step">@(stage == "spam" ? "Spam" : "Perdue · " + LossText(item, item.Pending?.Update.LostReason ?? item.Data.LostReason))</li>
             }
         </ol>
     };
@@ -517,7 +774,7 @@
             <div class="demandes-nextaction-text">
                 @if (open)
                 {
-                    <span class="faint">@(Postponed(item) ? "Projet reporté" : Stages.GetValueOrDefault(stage, stage)) · prochaine action</span>
+                    <span class="faint">Prochaine action</span>
                     <strong>@(next.Length > 0 ? next : Core.Workshop.Requests.Followup(stage).Action)</strong>
                     <label class="demandes-due">
                         @if (late) { <span class="warn">En retard ·</span> }
@@ -533,7 +790,7 @@
                 else
                 {
                     <span class="faint">Demande clôturée</span>
-                    <strong>@(stage == "spam" ? "Marquée comme spam" : Losses.GetValueOrDefault(item.Pending?.Update.LostReason ?? data.LostReason, "Perdue"))</strong>
+                    <strong>@(stage == "spam" ? "Marquée comme spam" : LossText(item, item.Pending?.Update.LostReason ?? data.LostReason))</strong>
                 }
             </div>
             <div class="row-actions">
@@ -542,23 +799,21 @@
                     case "nouveau":
                         @if (canWrite) { <button type="button" class="btn primary" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Répondre</button> }
                         <button type="button" class="btn @(canWrite ? "" : "primary")" disabled="@locked" @onclick='() => OpenStep("a_chiffrer")'>À chiffrer…</button>
-                        <button type="button" class="btn" disabled="@locked" @onclick='() => Move("infos_demandees")'>Infos demandées</button>
+                        @if (!canWrite) { <button type="button" class="btn" disabled="@locked" @onclick='() => Move("infos_demandees")'>Infos demandées</button> }
                         break;
                     case "infos_demandees":
                         <button type="button" class="btn primary" disabled="@locked" @onclick='() => OpenStep("a_chiffrer")'>Infos reçues · à chiffrer…</button>
                         <button type="button" class="btn" disabled="@locked" @onclick="Reminded">Relance faite</button>
-                        @if (canWrite) { <button type="button" class="btn" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Écrire</button> }
                         break;
                     case "a_chiffrer":
                         @if (linked is { } project) { <a class="btn primary" href="@($"estimations?projet={Uri.EscapeDataString(project.Reference)}")"><Icon Name="calc" Size="15" />Chiffrer</a> }
                         else if (item.ToConvert is null) { <button type="button" class="btn primary" disabled="@locked" @onclick='() => OpenStep("projet")'>Créer le projet…</button> }
                         <button type="button" class="btn" disabled="@locked" @onclick='() => OpenStep("devis_envoye")'>Devis envoyé…</button>
-                        @if (canWrite) { <button type="button" class="btn" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Écrire</button> }
                         break;
                     case "devis_envoye":
                         @if (canWrite) { <button type="button" class="btn primary" disabled="@busy" @onclick="() => Compose(data)"><Icon Name="mail" Size="15" />Relancer</button> }
                         <button type="button" class="btn @(canWrite ? "" : "primary")" disabled="@locked" @onclick="Reminded">Relance faite</button>
-                        <button type="button" class="btn" disabled="@locked" @onclick='() => OpenStep("gagne")'>Gagnée…</button>
+                        @if (!canWrite) { <button type="button" class="btn" disabled="@locked" @onclick='() => OpenStep("gagne")'>Gagnée…</button> }
                         break;
                     case "gagne":
                         @if (linked is { } won) { <a class="btn primary" href="@ProjectVisuals.SheetUrl(won)"><Icon Name="folder" Size="15" />Ouvrir le projet</a> }
@@ -581,7 +836,11 @@
             <fieldset class="demandes-fields" disabled="@busy">
                 @if (step == "perdu")
                 {
-                    <label class="field">Raison <select id="demande-reason" aria-invalid='@Invalid("demande-reason")' aria-describedby='@ErrorDescription("demande-reason")' required value="@reason" @onchange="SetReason"><option value="">Choisir une raison</option>@foreach (var loss in Losses) { <option value="@loss.Key">@loss.Value</option> }</select></label>
+                    <label class="field">Motif <select id="demande-reason" aria-invalid='@Invalid("demande-reason")' aria-describedby='@ErrorDescription("demande-reason")' required value="@reason" @onchange="SetReason"><option value="">Choisir un motif</option>@foreach (var loss in Losses) { <option value="@loss.Key">@loss.Value</option> }</select></label>
+                    @if (reason == "autre")
+                    {
+                        <label class="field">Précisez le motif <input id="demande-loss-detail" maxlength="200" placeholder="Ex. : le client a réalisé la pièce lui-même" aria-invalid="@Invalid("demande-loss-detail")" aria-describedby="@ErrorDescription("demande-loss-detail")" required @bind="lossDetail" @bind:event="oninput" /></label>
+                    }
                     @if (reason == "budget_reporte")
                     {
                         <label class="field">Recontacter le <input type="date" id="demande-action-date" aria-invalid="@Invalid("demande-action-date")" aria-describedby="@ErrorDescription("demande-action-date")" required @bind="actionDate" /></label>
@@ -620,8 +879,9 @@
     /// <summary>The project of the request: made from À chiffrer on (or at Gagnée for an older request), then the way to Estimations.</summary>
     private RenderFragment ProjectBox(QuoteInbox.LocalQuote item, string stage) => __builder =>
     {
-        <section>
-            <div class="section-head"><h2>Projet et devis</h2></div>
+        if (item.Amount is null && item.ProjectPath is null && item.ToConvert is null) return;
+        <section class="demandes-side" aria-labelledby="project-title">
+            <h2 id="project-title">Projet et devis</h2>
             @if (item.Amount is { } sum)
             {
                 <p class="demandes-amount"><span class="faint">Devis</span> <strong class="num">@sum.ToString("C", French)</strong>@if (item.Expires is { } until) { <span class="faint"> · valable jusqu’au @until.ToString("d MMM", French)</span> }</p>
@@ -636,8 +896,6 @@
             }
             else if (item.ProjectPath is not null) { <p class="faint">Le projet n’est plus dans l’atelier (renommé, déplacé ou mis à la corbeille).</p> }
             else if (item.ToConvert is { } pending) { <p class="faint">« @pending.ProjectName » sera créé dès que le site aura pris en compte l’étape.</p> }
-            else if (QuoteInbox.HasProjectStage(stage)) { <p class="faint">Pas encore de projet pour cette demande.</p> }
-            else { <p class="faint">Le projet est créé au passage « À chiffrer ».</p> }
         </section>
     };
 
@@ -664,42 +922,6 @@
             </details>
         }
     };
-
-    /// <summary>One conversation of Email about the request (or suggested for it), drawn as one line; its messages are those of Email.</summary>
-    private sealed record Talk(string Subject, int Count, DateTimeOffset Last, bool Answered, string Open, IReadOnlyList<MailCenter.Message> Messages, string? Why);
-    private readonly Dictionary<(string, bool), (string Key, List<Talk> Talks)> talkCache = [];
-
-    /// <summary>The mails linked to (or suggested for) a request, grouped by their conversation in Email; read again only when they change.</summary>
-    private List<Talk> Talks(string reference, bool suggested)
-    {
-        var mails = inbox!.Current.Mail.Where(m => suggested ? m.Ref is null && m.SuggestedRef == reference : m.Ref == reference).ToList();
-        var key = string.Join('|', mails.Select(m => m.Id + m.State));
-        if (talkCache.TryGetValue((reference, suggested), out var cached) && cached.Key == key) return cached.Talks;
-        var talks = mails.Select(m => (Mail: m, Conversation: inbox.Mailbox?.Find(m.Id)?.Conversation))
-            .GroupBy(x => x.Conversation?.Id ?? x.Mail.Id)
-            .Select(g =>
-            {
-                var last = g.MaxBy(x => x.Mail.At).Mail;
-                var conversation = g.First().Conversation;
-                return new Talk(conversation?.Subject ?? last.Subject, g.Count(), last.At, last.State == "received",
-                    "discussions?message=" + Uri.EscapeDataString(last.Id), conversation?.Messages ?? [], g.Select(x => x.Mail.SuggestedWhy).FirstOrDefault(w => w is not null));
-            })
-            .OrderByDescending(t => t.Last).ToList();
-        talkCache[(reference, suggested)] = (key, talks);
-        return talks;
-    }
-
-    private Task Accept(string reference, Talk talk) => Run(async () =>
-    {
-        await inbox!.LinkAsync(reference, talk.Messages);
-        Notifications.Notify("Conversation rattachée à la demande.");
-    });
-
-    private Task Ignore(Talk talk) => Run(async () =>
-    {
-        await inbox!.IgnoreSuggestionAsync(talk.Messages);
-        Notifications.Notify("Suggestion ignorée : elle ne sera plus proposée.");
-    });
 
     // ───── New request ─────
 
@@ -775,6 +997,77 @@
     private static bool IsWaiting(string value) => Core.Workshop.Requests.IsWaiting(value);
     /// <summary>Lost for now but to recontact: it comes back in Relancer on its date.</summary>
     private static bool Postponed(QuoteInbox.LocalQuote item) => EffectiveStatus(item) == "perdu" && (item.Pending?.Update.LostReason ?? item.Data.LostReason) == "budget_reporte";
+    /// <summary>The stage in a word for the head of the sheet; a lost request says why.</summary>
+    private static string StageText(QuoteInbox.LocalQuote item, string stage) => stage switch
+    {
+        "spam" => "Spam",
+        "perdu" => "Perdue · " + Losses.GetValueOrDefault(item.Pending?.Update.LostReason ?? item.Data.LostReason, "motif non renseigné"),
+        _ => Postponed(item) ? "Projet reporté" : Core.Workshop.Requests.MoveLabel(stage)
+    };
+
+    /// <summary>What happened after the request, oldest first: notes and steps of the journal (the mails stay in Email).</summary>
+    private static IEnumerable<QuoteInbox.Entry> Timeline(QuoteInbox.LocalQuote item) =>
+        item.Journal.Where(e => e.Text != "Demande reçue").Select(e => Readable(e, item.Data)).OrderBy(e => e.At);
+
+    /// <summary>A stage written by its code in the journal (« Étape demandée : infos_demandees ») read by its name.</summary>
+    private static QuoteInbox.Entry Readable(QuoteInbox.Entry entry, QuoteInbox.Quote data)
+    {
+        var text = entry.Text;
+        if (text.LastIndexOf(": ", StringComparison.Ordinal) is var at and > 0 && Stages.ContainsKey(text[(at + 2)..].Trim()))
+            text = text[..(at + 2)] + Core.Workshop.Requests.MoveLabel(text[(at + 2)..].Trim());
+        // « E-mail envoyé : Re: [Devis] Martine Vallade · Modélisation [MS3-…] »: the sheet already says whose and which.
+        text = text.Replace($" [{data.Ref}]", "", StringComparison.OrdinalIgnoreCase);
+        if (data.FullName.Length > 0) text = text.Replace(data.FullName + " · ", "", StringComparison.OrdinalIgnoreCase);
+        return entry with { Text = text.Trim() };
+    }
+
+    /// <summary>What the client wants, in their words (the description of the form), else the kind of request.</summary>
+    private static string Wish(QuoteInbox.Quote data) =>
+        FormFields(data.Details)?.FirstOrDefault(x => x.Label.Equals("Description", StringComparison.OrdinalIgnoreCase)).Value is { Length: > 0 } wish ? System.Text.RegularExpressions.Regex.Replace(wish.Replace('\n', ' '), @"^(bonjour|bonsoir|salut|hello)\b[\s,!.]*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+        : string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande" : data.ProjectType;
+
+    /// <summary>Lines of the site's form that the sheet already shows elsewhere (title, Coordonnées).</summary>
+    private static readonly HashSet<string> ShownElsewhere = new(StringComparer.OrdinalIgnoreCase) { "Type de projet", "Nom complet", "Email", "E-mail", "Téléphone", "Page d'origine", "Page d’origine" };
+
+    /// <summary>
+    /// The site's form (« Label : valeur » lines, « ---- Section ---- » rules) as its fields, without what the sheet shows elsewhere;
+    /// a line without a label continues the field above. Null for free text (a manual request, a mail): it is shown as written.
+    /// </summary>
+    internal static List<(string Label, string Value)>? FormFields(string text)
+    {
+        if (!text.Contains("\n----", StringComparison.Ordinal)) return null;
+        var fields = new List<(string Label, string Value)>();
+        foreach (var raw in text.Replace("\r", "").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith("----", StringComparison.Ordinal)) continue;
+            var colon = line.IndexOf(" :", StringComparison.Ordinal);
+            if (colon is > 0 and <= 40) fields.Add(Field(line[..colon].Trim().TrimStart('-', ' '), line[(colon + 2)..].Trim()));
+            else if (fields.Count > 0) fields[^1] = (fields[^1].Label, (fields[^1].Value + "\n" + line).Trim());
+        }
+        fields.RemoveAll(x => x.Value.Length == 0 || ShownElsewhere.Contains(x.Label));
+        // What the client wants comes first, the details after.
+        var wish = fields.FindIndex(x => x.Label.Equals("Description", StringComparison.OrdinalIgnoreCase));
+        if (wish > 0) { var first = fields[wish]; fields.RemoveAt(wish); fields.Insert(0, first); }
+        return fields.Count > 0 ? fields : null;
+    }
+
+    /// <summary>
+    /// A file field of the site comes as « - Champ : reference_image | Nom : photo.png | Taille : 143890 octets »:
+    /// it reads « Image de référence : photo.png · 140,5 Ko ».
+    /// </summary>
+    private static (string Label, string Value) Field(string label, string value)
+    {
+        var parts = value.Split(" | ", StringSplitOptions.TrimEntries);
+        if (parts.Length < 2 || !parts[1].StartsWith("Nom :", StringComparison.Ordinal)) return (label, value);
+        var name = parts[1]["Nom :".Length..].Trim();
+        var size = parts.FirstOrDefault(p => p.StartsWith("Taille :", StringComparison.Ordinal)) is { } s
+            && long.TryParse(new string(s.Where(char.IsDigit).ToArray()), out var bytes) ? " · " + FileSize(bytes) : "";
+        var key = parts[0];
+        var title = key == "reference_image" ? "Image de référence" : Capitalized(key.Replace('_', ' '));
+        return (title, name + size);
+    }
+
     private static string Received(QuoteInbox.LocalQuote item) => Age(item) switch { 0 => "reçue aujourd’hui", 1 => "reçue hier", var days => $"reçue il y a {days} j" };
     private static string FileSize(long size) => size < 1024 ? $"{size} o" : size < 1048576 ? $"{size / 1024d:0.#} Ko" : $"{size / 1048576d:0.#} Mo";
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
@@ -812,11 +1105,8 @@
         {
             // The row must be on screen to take the focus back: open its group whatever its size.
             var board = Sort();
-            if (board.Answer.Contains(item)) expanded.Add("repondre");
-            else if (board.Price.Contains(item)) expanded.Add("chiffrer");
-            else if (board.Remind.Contains(item)) expanded.Add("relancer");
-            else if (board.Waiting.Contains(item)) { waitingOpen = true; expanded.Add("attente"); }
-            else { closedOpen = true; expanded.Add("closed"); }
+            expanded.UnionWith(["repondre", "chiffrer", "relancer", "cloturer", "attente", "recontact", "devis"]);
+            if (board.Closed.Contains(item)) { closedOpen = true; expanded.Add("closed"); }
             focusAfterRender = "#request-" + reference;
         }
         else focusAfterRender = "#requests-title";
@@ -886,6 +1176,8 @@
     {
         inbox = Services.GetService<QuoteInbox>();
         if (inbox is null) return;
+        preferences = Services.GetService<Platform.UiPreferences>();
+        lanes = preferences?.RequestLanes ?? false;
         inbox.Changed += Changed;
         try
         {
@@ -978,15 +1270,17 @@
     {
         IEnumerable<QuoteInbox.LocalQuote> Part(string group, IReadOnlyList<QuoteInbox.LocalQuote> entries) => expanded.Contains(group) ? entries : entries.Take(GroupSize);
         if (search.Trim().Length > 0) return Part("search", Searched.ToList());
+        if (ShowLanes) return LaneGroups(board).All;
         return filter switch
         {
             "repondre" => Part("repondre", board.Answer),
             "chiffrer" => Part("chiffrer", board.Price),
             "relancer" => Part("relancer", board.Remind),
+            "cloturer" => Part("cloturer", board.Close),
             "attente" => Part("attente", board.Waiting),
             "closed" => Part("closed", board.Closed),
-            _ => Part("repondre", board.Answer).Concat(Part("chiffrer", board.Price)).Concat(Part("relancer", board.Remind))
-                .Concat(waitingOpen ? Part("attente", board.Waiting) : []).Concat(closedOpen ? Part("closed", board.Closed) : [])
+            _ => LaneGroups(board) is var set ? Part("repondre", set.Answer).Concat(Part("chiffrer", set.Price)).Concat(Part("attente", set.Waiting))
+                .Concat(Part("recontact", set.Recontact)).Concat(Part("devis", set.Quotes)).Concat(closedOpen ? Part("closed", board.Closed) : []) : []
         };
     }
 
@@ -1033,6 +1327,7 @@
         }
         project = item.ToConvert?.ProjectName ?? (string.IsNullOrWhiteSpace(data.ProjectType) ? "Demande de devis" : data.ProjectType);
         clientPath = item.ToConvert?.ClientPath ?? "";
+        lossDetail = "";
         if (item.ProjectPath != linkedPath)
         {
             linkedPath = item.ProjectPath;
@@ -1063,7 +1358,7 @@
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return []; }
     }
 
-    private bool Locked(QuoteInbox.LocalQuote item) => busy || item.Pending is not null || item.Data.StageVersion != version;
+    private bool Locked(QuoteInbox.LocalQuote item) => busy || item.Data.StageVersion != version;
 
     /// <summary>The project is asked for at the gestures that lead to one, while the request has none and none is on its way.</summary>
     private bool NeedsProject(QuoteInbox.LocalQuote item) => step is "a_chiffrer" or "gagne" or "projet" && item.ProjectPath is null && item.ToConvert is null;
@@ -1092,7 +1387,68 @@
 
     private void CancelStep(QuoteInbox.LocalQuote item) { Load(item); focusAfterRender = "#demande-heading"; }
 
-    private Task ConfirmStep() => Save();
+    private Task ConfirmStep() => Save(status == "perdu" && reason == "autre" ? LossNote + lossDetail.Trim() : "");
+
+    private const string LossNote = "Motif de la perte : ";
+
+    /// <summary>The reason typed for « Autre » (17 December 2026).</summary>
+    private string lossDetail = "";
+
+    /// <summary>The reason as said: the label, or for « Autre » what was typed, read back from the history.</summary>
+    private static string LossText(QuoteInbox.LocalQuote item, string code) =>
+        code == "autre" && item.Journal.LastOrDefault(e => e.Text.StartsWith(LossNote, StringComparison.Ordinal)) is { } typed
+            ? typed.Text[LossNote.Length..] : Losses.GetValueOrDefault(code, code.Length > 0 ? code : "motif non renseigné");
+
+    /// <summary>A stage that asks for a detail first (expiry, deposit, reason, project): it opens its fields under the banner.</summary>
+    private static bool NeedsDetail(QuoteInbox.LocalQuote item, string value) =>
+        value is "devis_envoye" or "gagne" or "perdu" || value == "a_chiffrer" && item.ProjectPath is null && item.ToConvert is null;
+
+    /// <summary>Any stage, back or forward, from the picker, the journey or the row menu; the project and the quote noted stay.</summary>
+    private Task ChooseStage(string value)
+    {
+        var item = inbox!.Current.Items[selected!];
+        if (value == EffectiveStatus(item) || Locked(item)) return Task.CompletedTask;
+        if (value == "spam") return MarkSpam();
+        if (NeedsDetail(item, value)) { OpenStep(value); return Task.CompletedTask; }
+        Load(item);
+        SetStage(value);
+        return Save();
+    }
+
+    private ElementReference stageMenu;
+
+    private async Task OpenStageMenu()
+    {
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", stageMenu, "demande-stage");
+    }
+
+    private async Task FromStageMenu(Func<Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", stageMenu);
+        await action();
+    }
+
+    /// <summary>
+    /// « Annuler » in the toast of a stage change: a change still waiting on this PC is dropped, one already made
+    /// is made again the other way. The journal keeps both lines.
+    /// </summary>
+    private void OfferUndo(string reference, string label, string message, (string Status, string Action, long Due, string Reason) before) =>
+        Notifications.Notify(message, action: ("Annuler", () => _ = InvokeAsync(async () =>
+        {
+            if (!inbox!.Current.Items.TryGetValue(reference, out var item)) return;
+            if (selected != reference) Select(item);
+            var data = item.Data;
+            if (item.Pending is not null && !data.Manual && (data.Status, data.NextAction, data.NextActionAt, data.LostReason) == before)
+                await Run(() => inbox.DropPendingAsync(reference, $"Passage à « {label} » annulé"));
+            else
+            {
+                Load(item);
+                (status, action, actionDate, reason) = (before.Status, before.Action, before.Due > 0 ? LocalDate(before.Due) : (DateTime?)null, before.Reason);
+                await Save($"Retour à « {Core.Workshop.Requests.MoveLabel(before.Status)} »", undoable: false);
+            }
+            StateHasChanged();
+        })));
 
     /// <summary>One-click move, for a stage that needs no detail.</summary>
     private Task Move(string value) { SetStage(value); return Save(); }
@@ -1155,16 +1511,15 @@
 
     private Task Reminded()
     {
-        if (status == "infos_demandees") actionDate = DateTime.Today.AddDays(2);
-        else NextReminder();
+        NextReminder();
         return Save("Relance faite");
     }
 
     private void NextReminder()
     {
-        var previous = actionDate is { } scheduled && scheduled > DateTime.Today ? scheduled : DateTime.Today;
-        if (action == "Première relance du devis") { action = "Deuxième relance du devis"; actionDate = previous.AddDays(4); }
-        else if (action == "Deuxième relance du devis") { action = "Clôturer si le client n’a pas répondu"; actionDate = previous.AddDays(7); }
+        // A reminder made ahead of its date counts from that date; information asked again counts from today.
+        var previous = status != "infos_demandees" && actionDate is { } scheduled && scheduled > DateTime.Today ? scheduled : DateTime.Today;
+        if (Core.Workshop.Requests.NextReminder(status, action, previous) is { } next) (action, actionDate) = (next.Action, next.Due);
         else { status = "perdu"; reason = "sans_reponse"; action = ""; actionDate = null; }
         if (expires is { } deadline && actionDate > deadline) actionDate = deadline < DateTime.Today ? DateTime.Today : deadline;
     }
@@ -1172,6 +1527,7 @@
     private void SetReason(ChangeEventArgs args)
     {
         reason = (string?)args.Value ?? "";
+        lossDetail = "";
         action = reason == "budget_reporte" ? "Recontacter au sujet du projet reporté" : "";
         actionDate = reason == "budget_reporte" ? DateTime.Today.AddMonths(3) : null;
     }
@@ -1184,7 +1540,8 @@
             if (string.IsNullOrWhiteSpace(action)) return InvalidFollowup("demande-action-date", "Indiquez la prochaine action.");
             if (actionDate is null) return InvalidFollowup("demande-action-date", "Indiquez la date de la prochaine action.");
         }
-        if (status == "perdu" && reason.Length == 0) return InvalidFollowup("demande-reason", "Choisissez une raison de perte.");
+        if (status == "perdu" && reason.Length == 0) return InvalidFollowup("demande-reason", "Choisissez le motif de la perte.");
+        if (status == "perdu" && reason == "autre" && string.IsNullOrWhiteSpace(lossDetail)) return InvalidFollowup("demande-loss-detail", "Précisez le motif de la perte.");
         if (status == "devis_envoye" && expires is null) return InvalidFollowup("demande-expires", "Indiquez la date d’expiration du devis.");
         if (amount < 0) return InvalidFollowup("demande-amount", "Le montant ne peut pas être négatif.");
         if (status == "gagne" && deposit is null) return InvalidFollowup("demande-deposit", "Indiquez la date de réception de l’acompte ou du bon de commande.");
@@ -1193,7 +1550,7 @@
     }
 
     /// <summary>Saves the stage as prepared (a gesture, a date); the note typed in the thread is not part of it.</summary>
-    private Task Save(string journal = "") => Run(async () =>
+    private Task Save(string journal = "", bool undoable = true) => Run(async () =>
     {
         var item = inbox!.Current.Items[selected!];
         conflictNotice = null;
@@ -1210,6 +1567,11 @@
         var update = data.Status == status && data.NextAction == action.Trim() && data.NextActionAt == due && data.LostReason == reason
             ? null : new QuoteInbox.StageUpdate(status, action.Trim(), due, reason, version);
         var conversion = NeedsProject(item) ? new QuoteInbox.Conversion(project, clientPath) : item.ToConvert;
+        var before = (EffectiveStatus(item), item.Pending?.Update.NextAction ?? data.NextAction, EffectiveDue(item), item.Pending?.Update.LostReason ?? data.LostReason);
+        // Back to the stage the site knows, after a stage change still waiting: that change is dropped, the site's values stay.
+        if (item.Pending is { } waiting && !data.Manual && waiting.Update.Status != data.Status && status == data.Status) update = null;
+        if (update is null && item.Pending is not null && !data.Manual)
+            await inbox.DropPendingAsync(data.Ref, $"Étape remise à « {Core.Workshop.Requests.MoveLabel(status)} »");
         await inbox.EditAsync(data.Ref, journal, update, DateOnlyOf(expires), DateOnlyOf(deposit), item.ProjectPath, conversion, amount);
         await inbox.SyncAsync();
         if (!inbox.Current.Items.TryGetValue(data.Ref, out var saved)) return;
@@ -1219,9 +1581,17 @@
             return;
         }
         Load(saved);
-        Notifications.Notify(saved.Pending is not null ? "Enregistré sur ce PC. Transmis au site à la prochaine connexion."
-            : saved.ProjectPath is not null && item.ProjectPath is null ? $"Projet « {conversion?.ProjectName} » créé dans l’atelier."
-            : "Demande mise à jour.");
+        var created = saved.ProjectPath is not null && item.ProjectPath is null;
+        var message = saved.Pending is not null ? "Enregistré sur ce PC. Transmis au site à la prochaine connexion."
+            : created ? $"Projet « {conversion?.ProjectName} » créé dans l’atelier."
+            : "Demande mise à jour.";
+        // A stage changed by mistake comes back in one click; a project just created stays (it is removed from Projets).
+        if (undoable && !created && update is not null && update.Status != before.Item1)
+        {
+            var label = Core.Workshop.Requests.MoveLabel(update.Status);
+            OfferUndo(data.Ref, label, $"Étape : {label}. " + message, before);
+        }
+        else Notifications.Notify(message);
     });
 
     /// <summary>A note goes to the journal at any stage, even while a change waits for the site.</summary>
@@ -1247,6 +1617,43 @@
     }
 
     private Task FromMenu(Action action) => FromMenu(() => { action(); return Task.CompletedTask; });
+
+    /// <summary>The tab of the sheet: « demande » (what was asked) or « suivi » (notes and history); kept from one request to the next.</summary>
+    private string sheetTab = "demande";
+
+    private QuoteInbox.LocalQuote? menuFor;
+    private ElementReference rowMenu;
+
+    private async Task OpenRowMenu(QuoteInbox.LocalQuote entry)
+    {
+        menuFor = entry;
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("ms3d.popover", rowMenu, "more-" + entry.Data.Ref);
+    }
+
+    private async Task FromRow(Func<QuoteInbox.LocalQuote, Task> action)
+    {
+        await JS.InvokeVoidAsync("ms3d.hidePopover", rowMenu);
+        if (menuFor is { } entry) await action(entry);
+    }
+
+    /// <summary>A change of stage from the list opens the request first: its checks, its fields (a date, a reason) and its lock are those of the sheet.</summary>
+    private async Task InSheet(QuoteInbox.LocalQuote entry, Func<Task> gesture)
+    {
+        await Open(entry);
+        if (selected == entry.Data.Ref && !Locked(inbox!.Current.Items[entry.Data.Ref])) await gesture();
+    }
+
+    private Task InSheet(QuoteInbox.LocalQuote entry, Action gesture) => InSheet(entry, () => { gesture(); return Task.CompletedTask; });
+
+    /// <summary>The next action moved by a few days, from the list or the sheet; the stage stays.</summary>
+    private Task Postpone(QuoteInbox.LocalQuote entry, int days) => InSheet(entry, () =>
+    {
+        Load(inbox!.Current.Items[entry.Data.Ref]);
+        actionDate = DateTime.Today.AddDays(days);
+        return Save(days == 1 ? "Reportée à demain" : $"Reportée de {days} jours");
+    });
 
     private (int Total, int Won, string Success, string Delay, string[] Losses) BuildReport(DateTime from)
     {

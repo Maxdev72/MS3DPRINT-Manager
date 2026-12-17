@@ -279,7 +279,7 @@ internal sealed class MainWindow : Window
                 MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect, root);
         });
         // Mailboxes stay on this PC (never in the synced workshop): copy and passwords encrypted for the Windows user.
-        services.AddSingleton(_ =>
+        services.AddSingleton(provider =>
         {
             var mail = new MS3DPRINT.Manager.Services.MailCenter(Path.Combine(MS3DPRINT.Manager.Core.Storage.ApplicationPaths.DataDirectory, "messagerie"),
                 MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Protect, MS3DPRINT.Manager.Windows.Remote.WindowsDataProtection.Unprotect);
@@ -289,6 +289,9 @@ internal sealed class MainWindow : Window
                 try { new MS3DPRINT.Manager.Desktop.Dashboard.WorkspaceProfileEditor().MarkReviewAsked(new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve(), to, body, mail.ReadWriting().ReviewLink, DateTimeOffset.Now); }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException) { }
             };
+            // A mail to the client of a request waiting on them is its reminder (docs: specs/demandes-refonte.spec.md, R4).
+            var requests = provider.GetRequiredService<MS3DPRINT.Manager.Services.QuoteInbox>();
+            mail.Sent += (to, body) => _ = requests.MailSentAsync(to);
             return mail;
         });
         services.AddSingleton<MailAlerts>();

@@ -45,8 +45,8 @@ public static class Requests
     public static bool IsWaiting(string status) => status is "infos_demandees" or "devis_envoye";
     public static readonly IReadOnlyDictionary<string, string> Losses = new Dictionary<string, string>
     {
-        ["prix"] = "Trop cher", ["delai"] = "Délai trop long", ["concurrent"] = "Parti ailleurs", ["sans_reponse"] = "Plus de réponse",
-        ["budget_reporte"] = "Projet reporté", ["infaisable"] = "Pièce infaisable", ["refus_atelier"] = "Refusé par l’atelier", ["autre"] = "Autre"
+        ["prix"] = "Tarif jugé trop élevé", ["delai"] = "Délai de réalisation incompatible", ["concurrent"] = "Choix d’un autre prestataire", ["sans_reponse"] = "Sans réponse du client",
+        ["budget_reporte"] = "Projet reporté par le client", ["infaisable"] = "Réalisation techniquement impossible", ["refus_atelier"] = "Demande déclinée par l’atelier", ["autre"] = "Autre motif"
     };
     public static readonly string[] OpenStages = ["nouveau", "infos_demandees", "a_chiffrer", "devis_envoye"];
     public static string SourceLabel(RequestData data) => data.Source.Length > 0 ? Sources.GetValueOrDefault(data.Source, "Autre") : "Site";
@@ -55,8 +55,35 @@ public static class Requests
     /// <summary>The usual follow-up of a stage, as on the PC: what to do next and in how many days.</summary>
     public static (string Action, int Days) Followup(string status) => status switch
     {
-        "nouveau" => ("Répondre à la demande", 0), "infos_demandees" => ("Relancer pour les informations", 2),
+        "nouveau" => ("Répondre à la demande", 0), "infos_demandees" => ("Relancer pour les informations", 3),
         "a_chiffrer" => ("Préparer le devis", 0), "devis_envoye" => ("Première relance du devis", 3), _ => ("", 0)
+    };
+
+    public const string CloseAction = "Clôturer si le client n’a pas répondu";
+
+    /// <summary>
+    /// The three columns of the PC's Demandes (17 December 2026): « traiter » (new, information asked, to price), « devis », then
+    /// « gagne », « perdu » or « spam ». Display only: the site and the files keep the seven stages.
+    /// </summary>
+    public static string Lane(string status) => status switch
+    {
+        "nouveau" or "infos_demandees" or "a_chiffrer" => "traiter", "devis_envoye" => "devis", _ => status
+    };
+
+    /// <summary>
+    /// The reminder after one made, counted from <paramref name="from"/>: information asked again in 3 days; a quote reminded a second
+    /// time 4 days after the first (D+7), then « clôturer » 7 days later. Null after that: closing a request stays the user's gesture.
+    /// </summary>
+    public static (string Action, DateTime Due)? NextReminder(string status, string action, DateTime from) => status switch
+    {
+        "infos_demandees" => (Followup(status).Action, from.AddDays(3)),
+        "devis_envoye" => action switch
+        {
+            "Deuxième relance du devis" => (CloseAction, from.AddDays(7)),
+            CloseAction => null,
+            _ => ("Deuxième relance du devis", from.AddDays(4))
+        },
+        _ => null
     };
 
     public static bool ValidReference(string reference) =>
