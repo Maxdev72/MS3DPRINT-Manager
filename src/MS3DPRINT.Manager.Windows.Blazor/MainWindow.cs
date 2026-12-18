@@ -317,12 +317,16 @@ internal sealed class MainWindow : Window
         mail.KnownAddresses = () => new MS3DPRINT.Manager.Desktop.Dashboard.WorkspaceClientReader().Load(new MS3DPRINT.Manager.Core.Storage.WorkspaceLocation().Resolve())
             .Select(c => c.Profile?.PrimaryContact?.Email ?? "").Concat(quotes.Current.Items.Values.Select(q => q.Data.Email ?? ""));
         mail.Arrived += arrived => _ = quotes.SyncMailAsync();
-        _ = quotes.RunAsync();
-        // The IONOS box already set up for the requests becomes the first one of Discussions.
-        try { if (quotes.ReadMailSettings() is { } ionos) mail.Adopt("ionos", ionos.Address, ionos.Password); }
-        catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException) { ErrorLog.Write(exception); }
+        // Off the start-up thread: reading a year of mail and matching it to the requests took seconds before the window showed.
+        _ = Task.Run(quotes.RunAsync);
         provider.GetRequiredService<MailAlerts>();
-        _ = Task.Run(mail.RunAsync);
+        _ = Task.Run(async () =>
+        {
+            // The IONOS box already set up for the requests becomes the first one of Discussions.
+            try { if (quotes.ReadMailSettings() is { } ionos) mail.Adopt("ionos", ionos.Address, ionos.Password); }
+            catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException) { ErrorLog.Write(exception); }
+            await mail.RunAsync();
+        });
         return provider;
     }
 

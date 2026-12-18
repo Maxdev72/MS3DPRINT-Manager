@@ -30,6 +30,9 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
     private volatile List<Account> accounts = [];
     private readonly Dictionary<string, Box> boxes = [];
     private bool loaded;
+    // The copy is read once, on a background thread at start-up: a page asking meanwhile waits for it instead of reading half of it.
+    private volatile bool ready;
+    private readonly Lock loading = new();
     // What the pages read: replaced whole after each change, never modified while a sync runs on another thread.
     private volatile Snapshot view = new([], [], []);
     private sealed record Snapshot(Message[] Messages, Dictionary<string, DateTimeOffset> Closed, (string Account, string Id, string Label)[] Folders)
@@ -174,8 +177,17 @@ public sealed partial class MailCenter(string directory, Func<byte[], byte[]> pr
 
     private void EnsureLoaded()
     {
-        if (loaded) return;
-        loaded = true;
+        if (ready) return;
+        lock (loading)
+        {
+            if (loaded) return;
+            loaded = true;
+            try { Load(); } finally { ready = true; }
+        }
+    }
+
+    private void Load()
+    {
         try
         {
             if (File.Exists(AccountsPath)) accounts = JsonSerializer.Deserialize<List<Account>>(unprotect(File.ReadAllBytes(AccountsPath)), Json) ?? [];

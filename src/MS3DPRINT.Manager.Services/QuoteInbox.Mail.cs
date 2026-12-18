@@ -55,6 +55,9 @@ public sealed partial class QuoteInbox
             IReadOnlyList<MailCenter.Message> ThreadOf(MailCenter.Message m) => threads.TryGetValue(MailId(m), out var t) ? t.Messages : [m];
             bool Refused(MailCenter.Message m) => ThreadOf(m).Any(x => state.Refused.Contains(MailId(x)));
             var known = state.Mail.Where(x => x.Ref is not null).Select(x => x.Id).ToHashSet();
+            // Mail id → its request, kept up to date by Join: looked up for every message of every conversation below.
+            var linkedTo = new Dictionary<string, string>();
+            foreach (var x in state.Mail) if (x.Ref is not null) linkedTo.TryAdd(x.Id, x.Ref);
             var hints = new Dictionary<string, (string Ref, string Why)>();
             void Join(MailCenter.Message message, string reference, string? stateOverride)
             {
@@ -62,6 +65,7 @@ public sealed partial class QuoteInbox
                 state.Items[reference].Journal.Add(new(DateTimeOffset.Now, stateOverride == "undelivered" ? $"Avis de non-remise : {message.Subject}"
                     : MailCenter.IsReceived(message) ? $"Réponse reçue : {message.Subject}" : $"E-mail envoyé : {message.Subject}"));
                 known.Add(MailId(message));
+                linkedTo.TryAdd(MailId(message), reference);
                 changed = true;
             }
             foreach (var message in messages.OrderBy(m => m.At))
@@ -83,7 +87,7 @@ public sealed partial class QuoteInbox
             foreach (var message in messages.OrderBy(m => m.At))
             {
                 if (known.Contains(MailId(message)) || Refused(message) || hints.ContainsKey(MailId(message))) continue;
-                var reference = ThreadOf(message).Select(m => state.Mail.FirstOrDefault(x => x.Id == MailId(m) && x.Ref is not null)?.Ref)
+                var reference = ThreadOf(message).Select(m => linkedTo.GetValueOrDefault(MailId(m)))
                     .FirstOrDefault(r => r is not null && state.Items.ContainsKey(r));
                 if (reference is not null && !ClosedLongAgo(state.Items[reference])) Join(message, reference, null);
             }
