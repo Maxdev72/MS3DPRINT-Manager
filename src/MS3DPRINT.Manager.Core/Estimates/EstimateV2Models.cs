@@ -30,10 +30,12 @@ public sealed record EstimateV2Options(EstimateProduction? Production = null, Es
     CostFrequency PackagingFrequency = CostFrequency.PerOrder, CostFrequency MiscFrequency = CostFrequency.PerOrder,
     IReadOnlyList<EstimateCostItem>? ExtraCosts = null, string? ChargePresetId = null,
     bool ComplementaryCostsAreTotals = false, EstimateSubcontracting? Subcontracting = null,
-    IReadOnlyList<QuantityPriceTier>? QuantityTiers = null);
+    IReadOnlyList<QuantityPriceTier>? QuantityTiers = null,
+    // The carrier’s price, billed back to the client: added to the total without margin or discount (see EstimateCalculatorV2).
+    decimal ShippingBilled = 0);
 
 public sealed record EstimateProfitability(decimal MaterialCost, decimal MachineCost, decimal ElectricityCost, decimal LaborCost, decimal OtherCost,
     decimal AttemptCost, decimal NonRepeatedCost, decimal FailureProvision, decimal FloorPrice, decimal RecommendedPrice,
     decimal ChargeRatePercent, decimal ProportionalCharges, decimal EstimatedResult, decimal ActualMarginPercent,
     decimal UnitPrice, decimal UnitResult, bool BelowBreakEven, int Runs, decimal TotalWeightGrams, decimal TotalMachineHours,
-    decimal ExpectedMachineHours, decimal SubcontractingCost = 0);
+    decimal ExpectedMachineHours, decimal SubcontractingCost = 0, decimal ShippingPrice = 0);

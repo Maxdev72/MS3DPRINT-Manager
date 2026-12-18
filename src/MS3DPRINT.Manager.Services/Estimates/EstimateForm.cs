@@ -56,6 +56,8 @@ public sealed class EstimateForm
     public string Margin { get; set; } = "30";
     public string Failure { get; set; } = "5";
     public string Discount { get; set; } = "0";
+    /// <summary>Frais de port billed to the client at the carrier’s price (engine 2 only).</summary>
+    public string Shipping { get; set; } = "0";
     public string Fee { get; set; } = "5";
     public string Capacity { get; set; } = "0";
     public string ExtraGrams { get; set; } = "0";
@@ -262,6 +264,7 @@ public sealed class EstimateForm
         GeneralFixedCost = options.GeneralFixedCost;
         ChargePresetId = options.ChargePresetId;
         Commercial = options.CommercialPrice is { } price ? Exact(price) : "";
+        Shipping = Exact(options.ShippingBilled);
         Frequencies = [options.DesignFrequency, options.LaborFrequency, options.PostProcessingFrequency, options.ConsumablesFrequency, options.PackagingFrequency, options.MiscFrequency];
         var runs = EstimateCalculatorV2.ProductionRuns(inputs.Quantity, inputs.PrintDataForWholeOrder, p?.PiecesPerPlate ?? 0);
         decimal Total(decimal amount, CostFrequency frequency) => inputs.EngineVersion != 2 || options.ComplementaryCostsAreTotals ? amount
@@ -296,7 +299,7 @@ public sealed class EstimateForm
         Name = DefaultName; Scope = 0; Project = null;
         Filament ??= firstFilament;
         Weight = "100"; Hours = "2"; Rate = "2"; Kwh = "0,25"; Quantity = "1"; Fee = "5"; DataMode = 0;
-        Electricity = Design = Labor = PostProcessing = Consumables = Packaging = Misc = Discount = "0";
+        Electricity = Design = Labor = PostProcessing = Consumables = Packaging = Misc = Discount = Shipping = "0";
         Margin = "30"; Failure = "5";
         Loaded = null; IsDuplicate = false; PrintDataEntered = false;
         ApplyWorkshop(settings);
@@ -387,7 +390,7 @@ public sealed class EstimateForm
             Costs.Select(c => new EstimateCostItem(c.Name ?? "Poste", Number(c.Amount), c.RepeatOnFailure ? CostFrequency.PerAttempt : CostFrequency.PerOrder, c.Enabled)).ToArray(), ChargePresetId,
             ComplementaryCostsAreTotals: true,
             Subcontracting: IsOutsourced ? new EstimateSubcontracting(Number(Purchase), Number(Transport), Supplier?.Trim()) : null,
-            QuantityTiers: QuantityTiers);
+            QuantityTiers: QuantityTiers, ShippingBilled: Number(Shipping));
     }
 
     // ───── Saving ─────
@@ -424,7 +427,7 @@ public sealed class EstimateForm
         ["Rate"] = Rate, ["Kwh"] = Kwh, ["Electricity"] = Electricity, ["Design"] = Design, ["Labor"] = Labor, ["Post"] = PostProcessing,
         ["Consumables"] = Consumables, ["Packaging"] = Packaging, ["Misc"] = Misc, ["Margin"] = Margin, ["Failure"] = Failure, ["Discount"] = Discount,
         ["Fee"] = Fee, ["Capacity"] = Capacity, ["ExtraGrams"] = ExtraGrams, ["MaterialPrice"] = MaterialPrice, ["Maintenance"] = Maintenance, ["Power"] = Power,
-        ["SalesShare"] = SalesShare, ["BicShare"] = BicShare, ["Commercial"] = Commercial, ["Supplier"] = Supplier, ["Purchase"] = Purchase, ["Transport"] = Transport
+        ["SalesShare"] = SalesShare, ["BicShare"] = BicShare, ["Commercial"] = Commercial, ["Shipping"] = Shipping, ["Supplier"] = Supplier, ["Purchase"] = Purchase, ["Transport"] = Transport
     };
 
     private void SetField(string key, string? value)
@@ -438,7 +441,7 @@ public sealed class EstimateForm
             case "Consumables": Consumables = value; break; case "Packaging": Packaging = value; break; case "Misc": Misc = value; break; case "Margin": Margin = value; break;
             case "Failure": Failure = value; break; case "Discount": Discount = value; break; case "Fee": Fee = value; break; case "Capacity": Capacity = value; break;
             case "ExtraGrams": ExtraGrams = value; break; case "MaterialPrice": MaterialPrice = value; break; case "Maintenance": Maintenance = value; break; case "Power": Power = value; break;
-            case "SalesShare": SalesShare = value; break; case "BicShare": BicShare = value; break; case "Commercial": Commercial = value; break;
+            case "SalesShare": SalesShare = value; break; case "BicShare": BicShare = value; break; case "Commercial": Commercial = value; break; case "Shipping": Shipping = value; break;
             case "Supplier": Supplier = value; break; case "Purchase": Purchase = value; break; case "Transport": Transport = value; break;
         }
     }

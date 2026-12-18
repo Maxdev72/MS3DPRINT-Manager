@@ -32,7 +32,7 @@ public static class EstimateCalculatorV2
         if (input.Quantity < 1 || input.FailureRatePercent is < 0 or >= 100 || input.MarginPercent < 0 || input.DiscountPercent is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(input), "Quantité ≥ 1, échec entre 0 et 100 % exclu, marge positive et remise entre 0 et 100 % requis.");
         foreach (var cost in new[] { input.MaterialCost, input.MachineCost, input.ElectricityCost, input.DesignCost, input.LaborCost,
-            input.PostProcessingCost, input.ConsumablesCost, input.PackagingShippingCost, input.MiscCost, input.MinimumPerPiece, options.GeneralFixedCost }) NonNegative(cost);
+            input.PostProcessingCost, input.ConsumablesCost, input.PackagingShippingCost, input.MiscCost, input.MinimumPerPiece, options.GeneralFixedCost, options.ShippingBilled }) NonNegative(cost);
         if (options.CommercialPrice is { } commercial) NonNegative(commercial);
         if (!Enum.IsDefined(options.PricingMode) || !Enum.IsDefined(options.FeeKind)) throw new ArgumentException("Mode de tarification inconnu.");
         var charges = ChargeRatePercent(options.Charges ?? new()) / 100m;
@@ -108,13 +108,17 @@ public static class EstimateCalculatorV2
         var floor = CeilingCent(expected / (1 - charges));
         var recommendedBase = options.PricingMode == EstimatePricingMode.TargetMargin ? expected / (1 - charges - margin) : expected * (1 + margin);
         var recommended = CeilingCent(recommendedBase + (options.FeeKind == PieceFeeKind.CommercialSupplement ? fee : 0));
-        var final = Money((options.CommercialPrice ?? recommended) * (1 - input.DiscountPercent / 100m));
+        // Shipping is billed back, not produced: no margin and no discount on it, only enough on top to pay the charges due on
+        // the turnover it adds, so the result is the same with or without it (15 € were turned into 35 € by the margin before).
+        var shipping = options.ShippingBilled == 0 ? 0 : CeilingCent(options.ShippingBilled / (1 - charges));
+        var final = Money((options.CommercialPrice ?? recommended) * (1 - input.DiscountPercent / 100m)) + shipping;
         var proportional = final * charges;
-        var profit = final - expected - proportional;
+        var profit = final - expected - options.ShippingBilled - proportional;
+        var sales = final - shipping;
         return new(raw, expected, recommended, final, fee,
             new(material, machine, electricity, labor, other, attempt, nonRepeated, expected - raw, floor, recommended,
-                charges * 100m, proportional, profit, final == 0 ? 0 : profit / final * 100m, final / input.Quantity, profit / input.Quantity,
-                profit < 0, subcontracting is null ? runs : 0, grams, hours, hours / (1 - input.FailureRatePercent / 100m), subcontractingCost));
+                charges * 100m, proportional, profit, sales == 0 ? 0 : profit / sales * 100m, sales / input.Quantity, profit / input.Quantity,
+                profit < 0, subcontracting is null ? runs : 0, grams, hours, hours / (1 - input.FailureRatePercent / 100m), subcontractingCost, shipping));
     }
 
     private static void NonNegative(decimal value)

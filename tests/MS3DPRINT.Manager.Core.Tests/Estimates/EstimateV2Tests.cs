@@ -6,6 +6,29 @@ namespace MS3DPRINT.Manager.Core.Tests.Estimates;
 
 public sealed class EstimateV2Tests
 {
+    [Fact]
+    public void Billed_shipping_takes_no_margin_nor_discount_and_leaves_the_result_unchanged()
+    {
+        // 18 December 2026: 15 € of shipping turned an 87,56 € quote into 122,69 € (the margin applied to the carrier).
+        var options = new EstimateV2Options(Charges: new(SalesSocialPercent: 12.3m));
+        var input = new EstimateInputs(MaterialCost: 14.99m, MachineCost: 16.20m, ElectricityCost: 2.30m, MarginPercent: 47.4m, FailureRatePercent: 5,
+            EngineVersion: 2, V2: options);
+        var without = EstimateCalculator.Calculate(input);
+        var with = EstimateCalculator.Calculate(input with { V2 = options with { ShippingBilled = 15 } });
+        Assert.Equal(17.11m, with.V2!.ShippingPrice); // 15 / 0,877, rounded up to the cent
+        Assert.Equal(without.FinalPrice + 17.11m, with.FinalPrice);
+        Assert.Equal(without.SalePrice, with.SalePrice);
+        Assert.InRange(with.V2.EstimatedResult - without.V2!.EstimatedResult, 0, 0.01m);
+        Assert.InRange(with.V2.ActualMarginPercent - without.V2.ActualMarginPercent, -0.02m, 0.02m);
+        // A discount is on the work, never on the carrier.
+        var discounted = EstimateCalculator.Calculate(input with { DiscountPercent = 10, V2 = options with { ShippingBilled = 15 } });
+        Assert.Equal(EstimateCalculatorV2.Money(without.SalePrice * 0.9m) + 17.11m, discounted.FinalPrice);
+        // Quantity prices bill it once per order, not once per piece.
+        var tiers = QuantityPricing.Calculate(input with { V2 = options with { ShippingBilled = 15 } }, [new(1, 0), new(10, 10)]);
+        Assert.Equal(tiers[1].UnitPrice * 10 + 17.11m, tiers[1].TotalPrice);
+        Assert.Throws<ArgumentOutOfRangeException>(() => EstimateCalculator.Calculate(input with { V2 = options with { ShippingBilled = -1 } }));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(40)]

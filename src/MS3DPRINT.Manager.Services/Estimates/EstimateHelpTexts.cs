@@ -54,7 +54,7 @@ public static class EstimateHelpTexts
         new("Résultats", "CorrectedCost", "Coût de revient corrigé", "Vos coûts de matière, machine, énergie, travail et autres frais, plus la provision pour reprendre les tentatives ratées."),
         new("Résultats", "FloorPrice", "Prix plancher", "Prix couvrant les coûts et les charges retenus, avec un résultat nul. Descendre en dessous déclenche un avertissement."),
         new("Résultats", "RecommendedPrice", "Prix conseillé", "Prix issu du coût corrigé et de la méthode de marge de l’atelier, plus le supplément commercial éventuel."),
-        new("Résultats", "FinalPrice", "Prix commercial final", "Le prix proposé pour la commande après votre éventuel ajustement et votre remise."),
+        new("Résultats", "FinalPrice", "Prix commercial final", "Le prix proposé pour la commande après votre éventuel ajustement et votre remise, plus les frais de port facturés."),
         new("Résultats", "Profit", "Résultat estimé et marge réelle", "Prix final moins coûts corrigés et charges retenues. La marge réelle exprime ce résultat en pourcentage du CA final. L’impôt personnel et les postes non renseignés n’y sont pas déduits."),
         new("Résultats", "UnitResults", "Prix et résultat par pièce", "Le prix final de la commande, ou son résultat estimé, divisé par la quantité conforme. Ce n’est pas le prix d’un plateau.")
     ];

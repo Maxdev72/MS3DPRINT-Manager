@@ -52,6 +52,8 @@
                 </div>
             }
 
+            <div class="estimate-cols">
+            <div class="estimate-col">
             @* ───── 1. The order: what, for whom, how many ───── *@
             <section class="step">
                 <h2 class="step-head"><span class="step-n">1</span>La commande</h2>
@@ -72,7 +74,7 @@
                 </div>
                 <div class="form-row">
                     <div class="field scope"><span>Type de prestation</span>
-                        <div class="segmented">
+                        <div class="segmented" role="group" aria-label="Type de prestation">
                             @foreach (var (label, value) in new[] { ("Impression", 0), ("Modélisation seule", 1), ("Impression + modélisation", 2) })
                             {
                                 <button class="@(form.Scope == value ? "on" : "")" @onclick="() => { form.Scope = value; Changed(); }">@label</button>
@@ -112,8 +114,8 @@
                     @if (form.InternalPrinting)
                     {
                         <div class="slicer-drop">
-                            <button class="btn primary" @onclick="PickSlicer"><Icon Name="file" Size="15" />Lire le fichier du slicer</button>
-                            <span class="faint">ou déposez ici un G-code ou un 3MF tranché : le poids et la durée sont remplis.</span>
+                            <button class="btn primary" @onclick="PickSlicer" title="Le poids et la durée sont remplis depuis le fichier"><Icon Name="file" Size="15" />Lire le fichier du slicer</button>
+                            <span class="faint">ou glissez ici un G-code ou un 3MF tranché</span>
                         </div>
                         <div class="form-row">
                             <label class="field basis"><span>Le poids et la durée décrivent</span>
@@ -227,6 +229,8 @@
                 </section>
             }
 
+            </div>
+            <div class="estimate-col">
             @* ───── 3. Work and costs: only the lines in use ───── *@
             <section class="step">
                 <h2 class="step-head"><span class="step-n">@(Fabrication ? 3 : 2)</span>Travail et frais<span class="step-note faint">@WorkSummary</span></h2>
@@ -237,7 +241,7 @@
                     <div class="form-row">
                         @foreach (var line in pair)
                         {
-                            @Num(CostLabel(line.Label), "€", line.Get, line.Set)
+                            @Num(CostLabel(line.Label), "€", line.Get, line.Set, icon: line.Icon)
                         }
                     </div>
                 }
@@ -258,16 +262,20 @@
                         </div>
                     }
                 }
-                <div class="add-lines" role="group" aria-label="Ajouter un poste">
-                    @foreach (var line in WorkLines.Where(l => !l.Shown))
-                    {
-                        <button class="chip" @onclick="() => addedLines.Add(line.Key)"><Icon Name="plus" Size="13" />@line.Label</button>
-                    }
-                    @if (form.IsV2)
-                    {
-                        <button class="chip" @onclick="AddCost"><Icon Name="plus" Size="13" />Autre poste</button>
-                    }
-                </div>
+                @if (form.IsV2 || WorkLines.Any(l => !l.Shown))
+                {
+                    <div class="add-lines" role="group" aria-label="Ajouter un poste">
+                        <span class="add-lines-lead faint">Ajouter</span>
+                        @foreach (var line in WorkLines.Where(l => !l.Shown))
+                        {
+                            <button class="chip" title="Ajouter ce poste" @onclick="() => addedLines.Add(line.Key)"><Icon Name="@line.Icon" Size="14" />@line.Label</button>
+                        }
+                        @if (form.IsV2)
+                        {
+                            <button class="chip" @onclick="AddCost"><Icon Name="plus" Size="14" />Autre poste</button>
+                        }
+                    </div>
+                }
             </section>
 
             @* ───── 4. Price ───── *@
@@ -276,18 +284,23 @@
                 <div class="form-row">
                     @if (form.IsV2)
                     {
-                        @Num("Votre prix avant remise", "€", () => form.Commercial, v => form.Commercial = v, result?.V2 is { } rec ? "Conseillé : " + EstimatePrice.Money(rec.RecommendedPrice) : "Prix conseillé")
+                        @Num("Votre prix avant remise", "€", () => form.Commercial, v => form.Commercial = v, result?.V2 is { } rec ? "Conseillé : " + EstimatePrice.Money(rec.RecommendedPrice) : "Prix conseillé", icon: "tag")
                     }
-                    @Num("Remise commerciale", "%", () => form.Discount, v => form.Discount = v)
+                    @Num("Remise commerciale", "%", () => form.Discount, v => form.Discount = v, icon: "percent")
                 </div>
                 <div class="form-row">
+                    @if (form.IsV2)
+                    {
+                        @Num("Frais de port facturés", "€", () => form.Shipping, v => form.Shipping = v, "Prix du transporteur", icon: "truck",
+                            hint: "Sans marge ni remise, charges couvertes.")
+                    }
                     @if (form.InternalPrinting)
                     {
-                        @Num("Forfait minimum par pièce", "€", () => form.Fee, v => form.Fee = v)
+                        @Num("Forfait minimum par pièce", "€", () => form.Fee, v => form.Fee = v, icon: "cube")
                     }
-                    <div class="field"><span>Tarifs dégressifs</span>
-                        <button class="btn" @onclick="OpenQuantities">@(form.QuantityTiers is null ? "Tarifs par quantité" : "Tarifs par quantité · enregistrés")</button>
-                    </div>
+                </div>
+                <div class="row-actions">
+                    <button class="btn" @onclick="OpenQuantities"><Icon Name="layers" Size="15" />@(form.QuantityTiers is null ? "Tarifs par quantité" : "Tarifs par quantité · enregistrés")</button>
                 </div>
                 @if (form.IsV2)
                 {
@@ -316,6 +329,8 @@
                     }
                 }
             </section>
+            </div>
+            </div>
         </section>
         <aside class="estimate-side">
             <EstimatePrice Inputs="inputs" Result="result" Notes="@(form.IsV2 ? form.ChargeSummary + "\n" + form.WorkshopSummary : null)" />
@@ -323,7 +338,7 @@
             {
                 <p class="field-error" role="alert">@error</p>
             }
-            <button class="btn primary save-btn" disabled="@(saving || awaitingNewInput)" @onclick="Save">@(form.Loaded is null || form.IsDuplicate ? "Enregistrer le devis" : "Enregistrer la mise à jour")</button>
+            <button class="btn primary save-btn" disabled="@(saving || awaitingNewInput)" @onclick="Save"><Icon Name="save" Size="16" />@(form.Loaded is null || form.IsDuplicate ? "Enregistrer le devis" : "Enregistrer la mise à jour")</button>
         </aside>
     </div>
 </div>
@@ -568,20 +583,20 @@
     private string DurationLabel => form.DataMode != 1 ? "Durée pour une pièce" : form.Capacity.Trim() == "0" ? "Durée de la commande" : "Durée du plateau";
     private bool Fabrication => !form.IsModellingOnly;
 
-    private sealed record WorkLine(string Key, string Label, Func<string> Get, Action<string> Set, bool Shown);
+    private sealed record WorkLine(string Key, string Label, string Icon, Func<string> Get, Action<string> Set, bool Shown);
 
     private IEnumerable<WorkLine> WorkLines
     {
         get
         {
-            WorkLine Line(string key, string label, Func<string> get, Action<string> set)
-                => new(key, label, get, set, addedLines.Contains(key) || EstimateForm.TryValue(get(), out var a) && a != 0);
-            yield return Line("design", "Conception", () => form.Design, v => form.Design = v);
-            yield return Line("labor", "Main-d’œuvre", () => form.Labor, v => form.Labor = v);
-            yield return Line("finish", "Finitions", () => form.PostProcessing, v => form.PostProcessing = v);
-            yield return Line("supplies", "Consommables", () => form.Consumables, v => form.Consumables = v);
-            yield return Line("packaging", "Emballage / livraison", () => form.Packaging, v => form.Packaging = v);
-            yield return Line("misc", "Autres frais", () => form.Misc, v => form.Misc = v);
+            WorkLine Line(string key, string label, string icon, Func<string> get, Action<string> set)
+                => new(key, label, icon, get, set, addedLines.Contains(key) || EstimateForm.TryValue(get(), out var a) && a != 0);
+            yield return Line("design", "Conception", "edit", () => form.Design, v => form.Design = v);
+            yield return Line("labor", "Main-d’œuvre", "user", () => form.Labor, v => form.Labor = v);
+            yield return Line("finish", "Finitions", "sparkle", () => form.PostProcessing, v => form.PostProcessing = v);
+            yield return Line("supplies", "Consommables", "droplet", () => form.Consumables, v => form.Consumables = v);
+            yield return Line("packaging", "Emballage", "package", () => form.Packaging, v => form.Packaging = v);
+            yield return Line("misc", "Autres frais", "receipt", () => form.Misc, v => form.Misc = v);
         }
     }
 
@@ -615,14 +630,15 @@
     private void ClearChoices() { addedLines.Clear(); choosingCharges = false; }
     private int OptionalCount => new[] { form.Design, form.Labor, form.PostProcessing, form.Consumables, form.Packaging, form.Misc }.Count(v => EstimateForm.TryValue(v, out var a) && a != 0);
 
-    private RenderFragment Num(string label, string? unit, Func<string> get, Action<string> set, string? placeholder = null, bool disabled = false) => __builder =>
+    private RenderFragment Num(string label, string? unit, Func<string> get, Action<string> set, string? placeholder = null, bool disabled = false, string? icon = null, string? hint = null) => __builder =>
     {
         <label class="field">
-            <span>@label</span>
+            @if (icon is null) { <span>@label</span> } else { <span class="field-head"><Icon Name="@icon" Size="14" />@label</span> }
             <span class="unit-input">
                 <input inputmode="decimal" value="@get()" placeholder="@placeholder" disabled="@disabled" @onchange="e => Set(set, e)" />
                 @if (unit is not null) { <span class="faint">@unit</span> }
             </span>
+            @if (hint is not null) { <span class="field-hint faint">@hint</span> }
         </label>
     };
 

@@ -11,11 +11,15 @@
         <strong class="price-final">@(Result is null ? "—" : Money(Result.FinalPrice))</strong>
         @if (Result is not null && Inputs is { Quantity: > 0 })
         {
-            <span class="muted">@Money(Result.FinalPrice / Inputs.Quantity) / pièce · @Inputs.Quantity @(Inputs.Quantity == 1 ? "pièce" : "pièces")</span>
+            <span class="muted">@Money((Result.FinalPrice - (P?.ShippingPrice ?? 0)) / Inputs.Quantity) / pièce · @Inputs.Quantity @(Inputs.Quantity == 1 ? "pièce" : "pièces")</span>
+        }
+        @if (P is { ShippingPrice: > 0 } shipped)
+        {
+            <span class="muted price-shipping"><Icon Name="truck" Size="14" />dont frais de port @Money(shipped.ShippingPrice)</span>
         }
         @if (P is { } p && Inputs?.V2?.Production is not null)
         {
-            <span class="faint">@Inputs.Quantity pièce@(Inputs.Quantity > 1 ? "s" : "") · @p.Runs @(Inputs.PrintDataForWholeOrder ? (p.Runs > 1 ? "plateaux" : "plateau") : (p.Runs > 1 ? "impressions" : "impression")) · @p.TotalWeightGrams.ToString("0.##", French) g · @p.TotalMachineHours.ToString("0.##", French) h au total, hors échecs</span>
+            <span class="faint">@p.Runs @(Inputs.PrintDataForWholeOrder ? (p.Runs > 1 ? "plateaux" : "plateau") : (p.Runs > 1 ? "impressions" : "impression")) · @p.TotalWeightGrams.ToString("0.##", French) g · @p.TotalMachineHours.ToString("0.##", French) h au total, hors échecs</span>
         }
         @if (Pending)
         {
@@ -32,7 +36,7 @@
         </div>
         @if (v2.BelowBreakEven)
         {
-            <p class="price-status warn">Sous le prix plancher (@Money(v2.FloorPrice)) : commande potentiellement déficitaire.</p>
+            <p class="price-status warn">Sous le prix plancher (@Money(v2.FloorPrice)@(v2.ShippingPrice > 0 ? " hors frais de port" : "")) : commande potentiellement déficitaire.</p>
         }
 
         var (amounts, labels, colors) = Breakdown(v2);
@@ -91,13 +95,17 @@
                 }
                 <h4>Prix et rentabilité</h4>
                 <p class="faint">@(Inputs.V2?.PricingMode == EstimatePricingMode.CostMarkup ? "V2 · Majoration sur coût" : "V2 · Marge cible sur le chiffre d’affaires")</p>
-                @Line("Prix plancher", Money(v2.FloorPrice), true)
-                @Line("Prix conseillé", Money(v2.RecommendedPrice), true)
+                @Line(v2.ShippingPrice > 0 ? "Prix plancher, hors frais de port" : "Prix plancher", Money(v2.FloorPrice), true)
+                @Line(v2.ShippingPrice > 0 ? "Prix conseillé, hors frais de port" : "Prix conseillé", Money(v2.RecommendedPrice), true)
+                @if (v2.ShippingPrice > 0)
+                {
+                    @Line($"Frais de port facturés ({Money(Inputs.V2!.ShippingBilled)} + charges)", Money(v2.ShippingPrice))
+                }
                 @Line("Prix commercial final", Money(Result.FinalPrice), true)
                 @Line($"Charges proportionnelles ({v2.ChargeRatePercent:0.##} %)", Money(v2.ProportionalCharges))
                 @Line("Résultat estimé après charges retenues", Money(v2.EstimatedResult), true)
-                @Line("Marge réelle sur chiffre d’affaires", v2.ActualMarginPercent.ToString("0.00", French) + " %")
-                @Line("Prix de vente unitaire", Money(v2.UnitPrice))
+                @Line(v2.ShippingPrice > 0 ? "Marge réelle sur la fabrication" : "Marge réelle sur chiffre d’affaires", v2.ActualMarginPercent.ToString("0.00", French) + " %")
+                @Line(v2.ShippingPrice > 0 ? "Prix de vente unitaire, hors frais de port" : "Prix de vente unitaire", Money(v2.UnitPrice))
                 @Line("Résultat estimé par pièce", Money(v2.UnitResult))
                 @if (v2.BelowBreakEven)
                 {
@@ -107,7 +115,7 @@
                 {
                     var before = Inputs.V2?.CommercialPrice ?? v2.RecommendedPrice;
                     @Line("Prix avant remise", Money(before))
-                    @Line($"Remise ({Inputs.DiscountPercent:0.##} %)", "− " + Money(before - Result.FinalPrice))
+                    @Line($"Remise ({Inputs.DiscountPercent:0.##} %)", "− " + Money(before - (Result.FinalPrice - v2.ShippingPrice)))
                 }
                 @if (Notes is not null)
                 {

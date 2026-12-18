@@ -74,3 +74,51 @@ div.step-head { justify-content: space-between; flex-wrap: wrap; }
 .estimate-form .section-fold[open] { padding-bottom: 8px; }
 .estimate-form > .state { margin-bottom: 28px; }
 .sub-block > .btn { align-self: flex-start; }
+
+/* Icons beside the field labels and the « Ajouter » chips: one glance tells the posts apart. */
+.field-head { display: inline-flex; align-items: center; gap: 6px; }
+.field-head .icon { color: var(--faint); }
+.field-hint { font-size: 12px; }
+.add-lines { align-items: center; }
+.add-lines-lead { font-size: 12.5px; margin-right: 2px; }
+.add-lines .chip .icon { color: var(--faint); }
+.add-lines .chip:hover .icon { color: var(--text); }
+.price-shipping { display: inline-flex; align-items: center; gap: 6px; }
+.save-btn { gap: 8px; }
+
+/* Fits one screen (18 Dec 2026): on a wide window the four steps sit in two columns beside the price,
+   each column scrolls on its own only if the window is too short, the page itself never does. */
+@media (min-width: 1600px) and (min-height: 820px) {
+    .estimate-layout.grow { overflow: hidden; align-items: stretch; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, 400px); gap: clamp(28px, 2.6vw, 56px); }
+    .estimate-form { min-height: 0; }
+    .estimate-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 3vw, 48px); flex: 1 1 0; min-height: 0; }
+    .estimate-col { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; scrollbar-gutter: stable; }
+    .estimate-col .step { padding: 0 0 22px; gap: 12px; border-top: 0; }
+    .estimate-col .step + .step { padding-top: 22px; border-top: 1px solid var(--line); }
+    .estimate-side { overflow-y: auto; max-height: 100%; }
+    .estimates .estimate-head { margin-bottom: 0; }
+    /* Narrow columns: keep the pairs side by side, the quantity beside the service type, the slicer hint short. */
+    .estimate-col .form-row { gap: 12px; }
+    .estimate-col .form-row > .field { flex: 1 1 120px; }
+    .estimate-col .field.scope { flex: 1 1 auto; }
+    .estimate-col .field.scope + .field { flex: 0 1 130px; }
+    .estimate-col .slicer-drop { padding: 10px 12px; gap: 10px; }
+    .estimate-col .slicer-drop .faint { min-width: 160px; font-size: 12.5px; }
+    .estimate-col .step { padding-bottom: 14px; gap: 10px; }
+    .estimate-col .step + .step { padding-top: 14px; }
+    .estimates:has(.estimate-cols) .estimate-title h1 { font-size: 28px; }
+    .estimate-col .field { gap: 4px; }
+    .estimate-col .section-fold { padding-top: 4px; }
+    .estimate-col .section-fold > summary { padding: 4px 0; }
+    .estimate-col .step-head { white-space: nowrap; }
+    .estimate-col .step-note { white-space: normal; text-align: right; }
+    .estimate-col .segmented { flex-wrap: wrap; }
+    .estimate-col .segmented button { padding: 0 10px; font-size: 12.5px; }
+    .estimate-col .segmented { max-width: 100%; }
+    .estimate-col .field.scope > span:first-child { display: none; }
+    .estimate-col .slicer-drop { flex-wrap: nowrap; }
+    .estimate-col .slicer-drop .faint { min-width: 0; flex: 1; }
+    .estimate-col .section-fold > summary { flex-wrap: nowrap; min-width: 0; white-space: nowrap; }
+    .estimate-col .section-fold > summary .faint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .estimates:has(.estimate-cols) { gap: clamp(14px, 2.2vh, 24px); }
+}
