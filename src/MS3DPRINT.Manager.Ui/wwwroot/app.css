@@ -1513,6 +1513,9 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 .demandes-stagebar { display: flex; align-items: flex-start; gap: 20px; }
 .demandes-stagebar .demandes-steps { flex: 1; min-width: 0; gap: 6px; margin: 0; }
 .demandes-stagebar .demandes-steps li { padding-top: 0; border-top: 0; font-size: 13.5px; }
+/* Each step as wide as its name (« Devis envoyé » whole in the panel); a very narrow sheet puts « Changer d’étape » under them. */
+.demandes-stagebar .demandes-steps li:not(.end) { flex: 1 1 auto; overflow: visible; }
+@container (max-width: 400px) { .demandes-stagebar { flex-wrap: wrap; } .demandes-stagebar .demandes-steps { flex-basis: 100%; } }
 .demandes-stagebar .demandes-step-pick { display: block; width: 100%; padding: 12px 2px 0; border-top: 4px solid var(--line); border-radius: 2px 2px 0 0;
                                         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: border-color var(--t, .15s), color var(--t, .15s); }
 .demandes-stagebar li.done .demandes-step-pick { border-top-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--muted); }

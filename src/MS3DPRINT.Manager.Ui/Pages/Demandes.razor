@@ -1082,7 +1082,7 @@
         .Any(text => System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(text, search.Trim(),
             System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0));
     private void ClearFilters() => search = "";
-    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new { status, action, actionDate, expires, deposit, reason, project, clientPath, amount });
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new { status, action, actionDate, expires, deposit, reason, lossDetail, project, clientPath, amount });
     private static int Age(QuoteInbox.LocalQuote item) => (int)(DateTime.Today - LocalDate(item.Data.CreatedAt)).TotalDays;
     private string OfferSnapshot() => System.Text.Json.JsonSerializer.Serialize(new { offerLabel, paymentUrl, offerUntil });
     private bool HasNote => selected is not null && !string.IsNullOrWhiteSpace(note);
