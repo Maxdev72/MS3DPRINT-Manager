@@ -2,6 +2,14 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.17.3 — 18 décembre 2026
+
+- **Estimations : frais de port sans marge** : nouveau champ « Frais de port facturés », ajouté au total sans marge ni remise, avec juste de quoi couvrir les charges ; le prix unitaire, la marge, le plancher et le conseillé sont hors frais de port, et les tarifs par quantité le comptent une seule fois.
+- Estimations : icônes sur les postes de frais et les champs du prix ; à partir de 1600 px de large, les quatre étapes tiennent sur un écran, en deux colonnes à côté du total.
+- Demandes : une demande saisie à la main ou venue du site se rattache à un client existant, depuis sa fiche.
+- **Démarrage plus rapide** : la boîte mail se charge après l’ouverture de la fenêtre (8 s → 2 s avec une grosse boîte).
+- Caméras : les cartes reçoivent une image à leur taille (moins de processeur sur Surveillance) ; les lecteurs vidéo arrêtés ne restent plus en mémoire.
+
 ## Version 1.17.2 — 18 décembre 2026
 
 - **Demandes plus simples** : la fiche se lit de haut en bas sans onglets (étape, prochaine action, demande du client, contact et projet, puis « Suivi et historique » en bas).
