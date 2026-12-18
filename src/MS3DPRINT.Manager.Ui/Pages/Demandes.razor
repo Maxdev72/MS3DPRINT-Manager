@@ -1069,7 +1069,7 @@
     }
 
     private static string Received(QuoteInbox.LocalQuote item) => Age(item) switch { 0 => "reçue aujourd’hui", 1 => "reçue hier", var days => $"reçue il y a {days} j" };
-    private static string FileSize(long size) => size < 1024 ? $"{size} o" : size < 1048576 ? $"{size / 1024d:0.#} Ko" : $"{size / 1048576d:0.#} Mo";
+    private static string FileSize(long size) => size < 1024 ? $"{size} o" : size < 1048576 ? (size / 1024d).ToString("0.# Ko", French) : (size / 1048576d).ToString("0.# Mo", French);
     private static string Plural(int count, string one, string many) => $"{count} {(count > 1 ? many : one)}";
     private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpper(text[0], French) + text[1..];
     private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0], French)));
