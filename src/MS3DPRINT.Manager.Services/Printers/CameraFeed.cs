@@ -201,6 +201,7 @@ public sealed class CameraFeed : IDisposable
         private readonly MediaPlayer.LibVLCVideoLockCb _lock;
         private readonly MediaPlayer.LibVLCVideoDisplayCb _display;
         private readonly Action _frame;
+        private readonly EventHandler<EventArgs> _ended;
         private readonly Timer _watchdog;
         private IntPtr _buffer;
         private int _width, _height, _length;
@@ -221,8 +222,9 @@ public sealed class CameraFeed : IDisposable
             _player.SetVideoCallbacks(_lock, null, _display);
             var once = 0;
             void Stop() { if (!_disposed && Interlocked.Exchange(ref once, 1) == 0) stopped(); }
-            _player.EncounteredError += (_, _) => Task.Run(Stop);
-            _player.EndReached += (_, _) => Task.Run(Stop);
+            _ended = (_, _) => Task.Run(Stop);
+            _player.EncounteredError += _ended;
+            _player.EndReached += _ended;
             // A stalled stream keeps its connection open and raises no error: restart it after 15 s without images.
             _lastFrame = Environment.TickCount64;
             _watchdog = new Timer(_ => { if (Environment.TickCount64 - Interlocked.Read(ref _lastFrame) >= StallMs) Stop(); }, null, 5000, 5000);
@@ -282,7 +284,7 @@ public sealed class CameraFeed : IDisposable
             Interlocked.Exchange(ref _lastFrame, Environment.TickCount64);
             lock (_gate)
             {
-                if (_buffer == IntPtr.Zero) return;
+                if (_buffer == IntPtr.Zero || _disposed) return;
                 if (_back.Length != _length) _back = new byte[_length];
                 Marshal.Copy(_buffer, _back, 0, _length);
                 _dirty = true;
@@ -295,6 +297,11 @@ public sealed class CameraFeed : IDisposable
         {
             _disposed = true;
             _watchdog.Dispose();
+            // LibVLC holds its event handlers by a strong handle until they are removed: left in place, every stopped
+            // player stayed in memory with its two images (≈ 535 Mo after a few visits, measured 18 December 2026).
+            _player.EncounteredError -= _ended;
+            _player.EndReached -= _ended;
+            lock (_gate) { _back = []; _front = []; _dirty = false; }
             var player = _player;
             // Stop waits for VLC's threads: never on the interface thread.
             _ = Task.Run(() => { player.Stop(); player.Dispose(); });
