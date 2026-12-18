@@ -228,7 +228,7 @@
                     <div class="stages">
                         @foreach (var s in stages)
                         {
-                            <a class="stage @(s.Attention ? "attn" : "")" href="demandes"><span class="name">@s.Label</span><span class="count num">@s.Count</span>
+                            <a class="stage @(s.Attention ? "attn" : "")" href="demandes"><span class="name" title="@s.Label">@s.Label</span><span class="count num">@s.Count</span>
                                 <span class="machine-bar" aria-hidden="true"><span style="width:@(stagesMax == 0 ? 0 : s.Count * 100 / stagesMax)%"></span></span></a>
                         }
                     </div>

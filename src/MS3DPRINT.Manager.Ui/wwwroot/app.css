@@ -877,12 +877,12 @@ tr:hover .btn.quiet-btn, .btn.quiet-btn:focus-visible { border-color: var(--line
 .week .dayname b { font-weight: 500; color: var(--text); }
 .week .evs { display: flex; gap: 4px 14px; flex-wrap: wrap; min-width: 0; font-size: 13.5px; }
 
-/* Demandes du site: the four open stages two by two, their count and the thin bar of the machines. */
+/* Demandes du site: the three open stages side by side (a name on one line, so the counts stay level), their count and the thin bar of the machines. */
 .stages { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; padding-top: 10px; }
 /* A wide box: the four stages on one row. */
-@container (min-width: 380px) { .stages { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 14px; } }
+@container (min-width: 380px) { .stages { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 20px; } }
 .stage { display: flex; flex-direction: column; gap: 3px; color: inherit; text-decoration: none; }
-.stage .name { font-size: 13px; color: var(--muted); }
+.stage .name { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stage .count { font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
 .stage.attn .count { color: var(--warn); }
 .stage.attn .machine-bar > span { background: var(--warn); }

@@ -521,13 +521,14 @@ window.ms3d.highlight = (container, query) => {
             sidebar.prepend(marker);
             last = null;
         }
-        if (!active) { marker.style.opacity = "0"; sidebar.classList.remove("marked"); return; }
+        // toggle only on change: classList.add of a present class still notifies the observer below, which looped every frame.
+        if (!active) { marker.style.opacity = "0"; if (sidebar.classList.contains("marked")) sidebar.classList.remove("marked"); return; }
         const y = active.offsetTop;
         if (last === null) { marker.style.transition = "none"; requestAnimationFrame(() => marker.style.transition = ""); }
         marker.style.transform = `translateY(${y}px)`;
         marker.style.height = active.offsetHeight + "px";
         marker.style.opacity = "1";
-        sidebar.classList.add("marked");
+        if (!sidebar.classList.contains("marked")) sidebar.classList.add("marked");
         last = y;
     };
     let queued = false;
