@@ -681,8 +681,6 @@
                         </div>
                     }
                 </section>
-                @if (known.Count > 0)
-                {
                 <section class="demandes-side" aria-labelledby="client-title">
                     <h2 id="client-title">Client</h2>
                     @foreach (var client in known)
@@ -692,8 +690,18 @@
                             <span class="go"><Icon Name="chevron-right" Size="16" /></span>
                         </a>
                     }
+                    @{ var likely = Likely(AllClients, data.FullName, data.Email); }
+                    <label class="field">@(item.ClientPath is null ? "Rattacher à un client" : "Changer de client")
+                        <select id="demande-client" value="@(item.ClientPath ?? "")" disabled="@busy" @onchange="e => AttachClient(item, (string?)e.Value)">
+                            <option value="">@(item.ClientPath is null ? "Choisir un client…" : "Aucun (détacher)")</option>
+                            @if (likely.Count > 0)
+                            {
+                                <optgroup label="Reconnu">@foreach (var client in likely) { <option value="@client.ClientPath">@client.DisplayName · @client.ClientCode</option> }</optgroup>
+                            }
+                            <optgroup label="Tous les clients">@foreach (var client in AllClients.Except(likely)) { <option value="@client.ClientPath">@client.DisplayName · @client.ClientCode</option> }</optgroup>
+                        </select>
+                    </label>
                 </section>
-                }
                 @ProjectBox(item, stage)
                 @Offer(item)
     };

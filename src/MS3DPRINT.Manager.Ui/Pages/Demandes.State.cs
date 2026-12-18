@@ -342,6 +342,7 @@ public partial class Demandes
             paymentUrl = "";
             offerUntil = item.Expires?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(30);
             offerBaseline = OfferSnapshot();
+            allClients = null;
             known = Recognized(item);
         }
         selected = data.Ref;

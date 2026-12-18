@@ -44,6 +44,18 @@ public sealed class ClientAttachTests : IDisposable
     }
 
     [Fact]
+    public async Task AnyRequestIsAttachedFromItsSheetAndTheJournalSaysSo()
+    {
+        using var inbox = new QuoteInbox(Path.Combine(workshop, "data"), b => b, b => b, workshop);
+        var reference = await inbox.CreateAsync("telephone", "Jérôme", "", "", "", "");
+        await inbox.SetClientAsync(reference, Mpo.ClientPath, "Rattachée au client MPO");
+        Assert.Equal(Mpo.ClientPath, inbox.Current.Items[reference].ClientPath);
+        await inbox.SetClientAsync(reference, null, "Détachée de son client");
+        Assert.Null(inbox.Current.Items[reference].ClientPath);
+        Assert.Equal(["Rattachée au client MPO", "Détachée de son client"], inbox.Current.Items[reference].Journal.Skip(1).Select(e => e.Text));
+    }
+
+    [Fact]
     public void TheClientSheetShowsTheRequestsAttachedToIt()
     {
         var request = new QuoteInbox.LocalQuote(new("D-2612-001", At.ToUnixTimeSeconds(), "", "MPO", "j.meziere@mpo.fr", "", "", "", "nouveau", "", 0, "", 1, [], Source: "mail"),

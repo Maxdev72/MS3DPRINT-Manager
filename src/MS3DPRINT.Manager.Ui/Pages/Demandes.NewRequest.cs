@@ -64,6 +64,15 @@ public partial class Demandes
         return clients.Select(client => (Client: client, Rank: Rank(client))).Where(x => x.Rank < 3).OrderBy(x => x.Rank).Select(x => x.Client).ToList();
     }
 
+    /// <summary>Attaches the open request, of the site or entered by hand, to a client of the workshop (or detaches it).</summary>
+    private Task AttachClient(QuoteInbox.LocalQuote item, string? path) => Run(async () =>
+    {
+        var client = AllClients.FirstOrDefault(c => string.Equals(c.ClientPath, path, StringComparison.OrdinalIgnoreCase));
+        await inbox!.SetClientAsync(item.Data.Ref, client?.ClientPath, client is null ? "Détachée de son client" : $"Rattachée au client {client.DisplayName}");
+        if (inbox.Current.Items.TryGetValue(item.Data.Ref, out var saved)) known = Recognized(saved);
+        Notifications.Notify(client is null ? "Demande détachée de son client." : $"Demande rattachée à {client.DisplayName}.");
+    });
+
     /// <summary>The request entered by hand being corrected in the drawer; null when the drawer creates one.</summary>
     private string? editingRef;
 

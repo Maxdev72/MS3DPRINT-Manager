@@ -244,6 +244,22 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         finally { gate.Release(); Changed?.Invoke(); }
     }
 
+    /// <summary>Attaches any request, of the site or entered by hand, to a client sheet of the workshop; null or empty detaches it.</summary>
+    public async Task SetClientAsync(string reference, string? clientPath, string journal)
+    {
+        await gate.WaitAsync(stop.Token);
+        try
+        {
+            var state = Load();
+            if (!state.Items.TryGetValue(reference, out var item)) throw new InvalidOperationException("Cette demande n’existe plus.");
+            item.Journal.Add(new(DateTimeOffset.Now, journal));
+            state.Items[reference] = item with { ClientPath = NullIfEmpty(clientPath) };
+            Save(state);
+            Current = state;
+        }
+        finally { gate.Release(); Changed?.Invoke(); }
+    }
+
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     /// <summary>Corrects a request entered by hand (name, address, phone, type, text); a request of the site stays as the client sent it.</summary>
