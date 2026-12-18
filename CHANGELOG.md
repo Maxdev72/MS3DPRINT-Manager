@@ -2,6 +2,12 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.17.1 — 18 décembre 2026
+
+- **Plus léger** : le menu de gauche ne se redessine plus en boucle ; l'Accueil au repos demande dix fois moins de travail, Surveillance deux fois moins.
+- Accueil : dans « Demandes du site », les trois étapes restent alignées sur une ligne.
+- Demandes : la taille des fichiers joints s'écrit toujours à la française (140,5 Ko).
+
 ## Version 1.17.0 — 18 décembre 2026
 
 - **Demandes en pipeline** : trois étapes affichées (À traiter, Devis envoyé, Gagnée), en colonnes (glisser une carte pour changer d'étape) ou en liste groupée par étape. Le choix est retenu. Les étapes du site ne changent pas.
