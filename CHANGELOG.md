@@ -2,6 +2,14 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.17.0 — 18 décembre 2026
+
+- **Demandes en pipeline** : trois étapes affichées (À traiter, Devis envoyé, Gagnée), en colonnes (glisser une carte pour changer d'étape) ou en liste groupée par étape. Le choix est retenu. Les étapes du site ne changent pas.
+- Demandes : bandeau « Aujourd'hui » (relances, réponses, chiffrages, devis à clôturer), filtre par source et bouton « Commencer » qui ouvre la plus urgente.
+- Demandes : la fiche s'ouvre dans un panneau à droite, à côté du pipeline ; onglets « Demande » et « Suivi et historique ».
+- Demandes : relances à J+3 puis J+7, puis « Classer perdue » proposé, jamais automatique. Un mail envoyé au client quand une relance est due compte comme relance.
+- Demandes : on peut revenir à une étape précédente ; motifs de perte reformulés, « Autre » demande une précision.
+
 ## Version 1.16.0 — 16 décembre 2026
 
 - **Email, nouveau message** : il s'écrit dans la colonne de lecture, dans une fenêtre flottante, ou dans sa propre fenêtre pour un second écran (bouton « Détacher » ; « Rattacher » le ramène). Le choix est retenu.
