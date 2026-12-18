@@ -12,7 +12,7 @@ public sealed record DashTile(string Id, int C, int R, int W, int H);
 /// <summary>Interface choices kept between sessions and shared by every window (theme…), in the user's data folder.</summary>
 public sealed class UiPreferences
 {
-    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null, bool ComposeLarge = true, bool ComposeDocked = true, bool RequestLanes = true);
+    private sealed record Saved(bool Dark = true, int ProjectSort = -1, bool ProjectSortAscending = true, SurveillanceView? Surveillance = null, DashTile[]? Board = null, bool ComposeLarge = true, bool ComposeDocked = true, bool RequestColumns = false);
 
     private readonly string _path;
     private Saved _saved;
@@ -70,11 +70,11 @@ public sealed class UiPreferences
         set { if (value == _saved.ComposeDocked) return; _saved = _saved with { ComposeDocked = value }; Save(); }
     }
 
-    /// <summary>Demandes shows its columns (Colonnes), unless « Liste » was the last choice.</summary>
-    public bool RequestLanes
+    /// <summary>Demandes in columns rather than the list (18 December 2026: the list by default; « RequestLanes » of 1.17 is no longer read).</summary>
+    public bool RequestColumns
     {
-        get => _saved.RequestLanes;
-        set { if (value == _saved.RequestLanes) return; _saved = _saved with { RequestLanes = value }; Save(); }
+        get => _saved.RequestColumns;
+        set { if (value == _saved.RequestColumns) return; _saved = _saved with { RequestColumns = value }; Save(); }
     }
 
     private void Save()

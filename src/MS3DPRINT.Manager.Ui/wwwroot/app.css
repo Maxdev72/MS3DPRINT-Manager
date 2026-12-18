@@ -1504,28 +1504,6 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 .demandes-filtered { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
 .demandes-name { margin: 0; font-size: 26px; font-weight: 500; letter-spacing: -.02em; overflow-wrap: anywhere; }
 /* The sheet (lot 3): the way of the request, the client's answer as a proposal, one line per conversation, the history folded. */
-.demandes-steps { list-style: none; display: flex; gap: 4px; margin: 6px 0 0; padding: 0; }
-.demandes-steps li { flex: 1 1 0; min-width: 0; padding-top: 8px; border-top: 3px solid var(--line); font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.demandes-steps li.done { border-top-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--muted); }
-.demandes-steps li.on { border-top-color: var(--accent); color: var(--text); font-weight: 500; }
-.demandes-steps.closed li { border-top-color: var(--line); }
-/* The stage bar (17 December 2026): five steps, the way done in accent, each one a button to go there. */
-.demandes-stagebar { display: flex; align-items: flex-start; gap: 20px; }
-.demandes-stagebar .demandes-steps { flex: 1; min-width: 0; gap: 6px; margin: 0; }
-.demandes-stagebar .demandes-steps li { padding-top: 0; border-top: 0; font-size: 13.5px; }
-/* Each step as wide as its name (« Devis envoyé » whole in the panel); a very narrow sheet puts « Changer d’étape » under them. */
-.demandes-stagebar .demandes-steps li:not(.end) { flex: 1 1 auto; overflow: visible; }
-@container (max-width: 400px) { .demandes-stagebar { flex-wrap: wrap; } .demandes-stagebar .demandes-steps { flex-basis: 100%; } }
-.demandes-stagebar .demandes-step-pick { display: block; width: 100%; padding: 12px 2px 0; border-top: 4px solid var(--line); border-radius: 2px 2px 0 0;
-                                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: border-color var(--t, .15s), color var(--t, .15s); }
-.demandes-stagebar li.done .demandes-step-pick { border-top-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--muted); }
-.demandes-stagebar li.on .demandes-step-pick { border-top-color: var(--accent); color: var(--text); font-weight: 600; }
-.demandes-stagebar .demandes-steps.closed .demandes-step-pick { border-top-color: var(--line); color: var(--faint); font-weight: 400; }
-.demandes-stagebar li.end { padding-top: 16px; border-top: 4px solid var(--muted); }
-.demandes-stagebar .demandes-step-pick:hover:not(:disabled) { border-top-color: color-mix(in srgb, var(--accent) 80%, transparent); color: var(--text); }
-.demandes-stagebar > .btn { flex: none; margin-top: 4px; }
-@media (max-width: 760px) { .demandes-stagebar { flex-direction: column; gap: 12px; } .demandes-stagebar > .btn { margin-top: 0; } }
-.demandes-steps li.end { flex: 1.6 1 0; border-top-color: var(--muted); color: var(--muted); font-weight: 500; }
 .demandes-suggest { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 12px; font-size: 13.5px; }
 .demandes-suggest > span { flex: 1 1 240px; }
 .demandes-amount { margin: 0 0 8px; }
@@ -1618,11 +1596,6 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 .stage-pick:disabled { cursor: default; }
 .stage-pick:disabled svg { display: none; }
 .pop-head { padding: 8px 10px 4px; font-size: 12px; color: var(--muted); }
-.demandes-step-pick { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.demandes-step-pick:hover:not(:disabled) { color: var(--accent); }
-.demandes-step-pick:disabled { cursor: default; }
-.demandes-tabs { align-self: flex-start; }
-.demandes-tabs .tab-count { margin-left: 6px; color: var(--faint); }
 .demandes-journal { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .demandes-journal li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .demandes-journal li:last-child { border-bottom: 0; }
@@ -1669,13 +1642,16 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 /* A narrow window: the sheet takes the place of the pipeline, as before. */
 @media (max-width: 1100px) { .has-sheet .demandes-body > .demandes-list { display: none; } .demandes-body > .demandes-sheet { flex: 1 1 0 !important; margin-left: 0 !important; padding-left: 12px !important; border-left: 0 !important; } }
 .demandes-view button { min-width: 76px; }
-.demandes-today { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 9px 10px 9px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); }
+.demandes-today { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 0 0 14px; border-bottom: 1px solid var(--line); }
+.demandes-offline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warn); text-decoration: none; white-space: nowrap; }
+.demandes-offline:hover { text-decoration: underline; }
 .demandes-today-title { font-weight: 650; font-size: 15px; white-space: nowrap; }
 .demandes-today-items { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .demandes-today .demandes-chip { gap: 5px; height: 30px; white-space: nowrap; }
 .demandes-today .demandes-chip b { margin-right: 1px; }
 .demandes-source { height: 32px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .demandes-source:hover { color: var(--text); background: var(--hover); }
+.demandes-source option { background: var(--raised); color: var(--text); } /* the popup takes the select's colors: transparent + muted read grey on white */
 .demandes-lanes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(220px, .8fr); gap: 14px; min-height: 0; transition: grid-template-columns .25s ease; }
 .has-sheet .demandes-lanes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; }
 .demandes-lane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--bg) 55%, var(--panel)); transition: border-color .15s; }
@@ -1717,5 +1693,18 @@ html[data-halo="light"] .cursor-ring { border-color: color-mix(in srgb, #4A78F0 
 .demandes-stage-head { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 0; }
 .demandes-stage-head h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .demandes-stage-group .demandes-group > .section-head h2 { font-size: 14px; color: var(--muted); font-weight: 600; }
-.demandes-substage { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -14px; }
-.demandes-substage .demandes-chip:disabled { opacity: 1; cursor: default; }
+
+/* The sheet, 18 December 2026: the stage said in one line with one way to correct it; the follow-up at the bottom. */
+.demandes-stageline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.demandes-stageline .demandes-stage-now { font-weight: 600; }
+.demandes-history { display: flex; flex-direction: column; gap: 14px; padding-top: 24px; border-top: 1px solid var(--line); }
+.demandes-history h2 { margin: 0; font-size: 15px; font-weight: 650; display: flex; gap: 8px; align-items: baseline; }
+/* The list beside the sheet: the name whole on its line, what is asked under it, the date on the right; the reference is in the sheet. */
+.has-sheet .demandes-list .demandes-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 10px 12px; }
+.has-sheet .demandes-row .demandes-who .faint { display: none; }
+.has-sheet .demandes-row .demandes-when { grid-column: 2; grid-row: 1; }
+.has-sheet .demandes-row .demandes-what { grid-column: 1 / -1; grid-row: 2; -webkit-line-clamp: 1; font-size: 13px; color: var(--muted); }
+.has-sheet .demandes-row .demandes-todo { grid-column: 1 / -1; grid-row: 3; }
+.has-sheet .demandes-row .demandes-todo:empty { display: none; }
+.has-sheet .demandes-list .demandes-summary { display: none; }
+.demandes-list .demandes-row.on { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }

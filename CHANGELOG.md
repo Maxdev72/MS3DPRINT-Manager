@@ -2,6 +2,14 @@
 
 ## Prochaine version (non publiée)
 
+## Version 1.17.2 — 18 décembre 2026
+
+- **Demandes plus simples** : la fiche se lit de haut en bas sans onglets (étape, prochaine action, demande du client, contact et projet, puis « Suivi et historique » en bas).
+- Demandes : l’étape s’affiche en une ligne avec « Corriger » pour la changer ; « Infos demandées » est toujours proposé pour une nouvelle demande.
+- Demandes : après un geste qui termine le travail du jour (infos demandées, devis envoyé, perdue, relance), la fiche passe à la demande suivante ; « Annuler » la ramène.
+- Demandes : la liste est la vue par défaut, avec la demande ouverte surlignée ; en-tête plus compact, « Site non relié » devient un petit lien ; la source n’apparaît que si la demande ne vient pas du site.
+- Demandes : la liste « Source » est lisible en thème sombre.
+
 ## Version 1.17.1 — 18 décembre 2026
 
 - **Plus léger** : le menu de gauche ne se redessine plus en boucle ; l'Accueil au repos demande dix fois moins de travail, Surveillance deux fois moins.

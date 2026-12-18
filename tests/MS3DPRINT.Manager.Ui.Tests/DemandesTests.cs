@@ -81,7 +81,6 @@ public sealed class DemandesTests : BunitContext, IDisposable
     {
         var page = Render<Demandes>();
         page.Find("#request-MS3-000").Click();
-        page.Find("#tab-suivi").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("À conserver");
         var click = page.Find("button[aria-label='Fermer la fiche']").ClickAsync(new());
         page.WaitForAssertion(() => Assert.NotNull(Services.GetRequiredService<Dialogs>().Current));
@@ -120,7 +119,6 @@ public sealed class DemandesTests : BunitContext, IDisposable
     {
         var page = Render<Demandes>();
         page.Find("#request-MS3-000").Click();
-        page.Find("#tab-suivi").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("Ne pas perdre cette note");
         var old = inbox.Current.Items["MS3-000"];
         inbox.Current.Items[old.Data.Ref] = old with { Data = old.Data with { StageVersion = 2, Status = "a_chiffrer" } };
@@ -152,15 +150,14 @@ public sealed class DemandesTests : BunitContext, IDisposable
         PersistState();
         var page = Render<Demandes>();
         page.Find("#request-MS3-000").Click();
-        page.Find("#tab-suivi").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("Note enregistrée");
         await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter au journal")).ClickAsync(new());
         Assert.Contains(inbox.Current.Items["MS3-000"].Journal, entry => entry.Text == "Note enregistrée");
         await page.FindAll(".demandes-nextaction button").Single(x => x.TextContent.Contains("Infos demandées")).ClickAsync(new());
         Assert.Equal("infos_demandees", inbox.Current.Items["MS3-000"].Pending?.Update.Status);
+        page.Find("#request-MS3-000").Click();
         Assert.Contains("prochaine connexion", page.Markup);
-        Assert.Equal("À traiter", page.Find(".demandes-steps [aria-current=step]").TextContent.Trim());
-        Assert.Equal("En attente du client", page.Find(".demandes-substage [aria-pressed=true]").TextContent.Trim());
+        Assert.Equal("À traiter · En attente du client", page.Find(".demandes-stage-now").TextContent);
     }
 
     [Fact]
@@ -211,7 +208,6 @@ public sealed class DemandesTests : BunitContext, IDisposable
         PersistState();
         var page = Render<Demandes>();
         page.Find("#request-MS3-000").Click();
-        page.Find("#tab-suivi").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("Client rappelé hors ligne");
         await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter au journal")).ClickAsync(new());
         Assert.Equal(pending, inbox.Current.Items[item.Data.Ref].Pending);
@@ -303,10 +299,9 @@ public sealed class DemandesTests : BunitContext, IDisposable
         var page = Render<Demandes>();
         page.Find("#request-MS3-000").Click();
         // « Demande » first: what the client asked.
-        Assert.Contains("Une pièce", page.Find("#demande-panel").TextContent);
-        Assert.Contains("2", page.Find("#tab-suivi").TextContent);
+        Assert.Contains("Une pièce", page.Find(".demandes-sheet").TextContent);
+        Assert.Contains("2", page.Find("#history-title").TextContent);
         // « Suivi et historique »: the newest on top.
-        page.Find("#tab-suivi").Click();
         var journal = page.FindAll(".demandes-journal > li").Select(x => x.TextContent).ToList();
         Assert.Equal(2, journal.Count);
         Assert.Contains("Client rappelé", journal[0]);
@@ -342,6 +337,9 @@ public sealed class DemandesTests : BunitContext, IDisposable
         page.Find("#demande-amount").Change("1250.5");
         await page.FindAll(".demandes-step button").Single(x => x.TextContent.Contains("Enregistrer l’envoi")).ClickAsync(new());
         Assert.Equal(1250.5m, inbox.Current.Items["MS3-000"].Amount);
+        // The quote sent leaves today's work: the sheet goes on to the next request to deal with.
+        Assert.NotEqual("Client 000", page.Find("#demande-heading").TextContent);
+        page.Find("#request-MS3-000").Click();
         Assert.Contains("1 250,50", page.Find(".demandes-amount").TextContent.Replace('\u202F', ' ').Replace('\u00A0', ' '));
         await page.InvokeAsync(() => inbox.EditAsync("MS3-000", "Une note", null, null, null, null));
         Assert.Equal(1250.5m, inbox.Current.Items["MS3-000"].Amount);
@@ -382,7 +380,6 @@ public sealed class DemandesTests : BunitContext, IDisposable
         PersistState();
         var page = Render<Demandes>();
         page.Find("#request-MS3-000").Click();
-        page.Find("#tab-suivi").Click();
         page.Find("textarea[aria-label='Note au journal']").Input("Rappel du client");
         await page.FindAll("button").Single(x => x.TextContent.Contains("Ajouter au journal")).ClickAsync(new());
         Assert.Contains(inbox.Current.Items["MS3-000"].Journal, entry => entry.Text == "Rappel du client");
@@ -477,14 +474,16 @@ public sealed class DemandesTests : BunitContext, IDisposable
         PersistState();
         var page = Render<Demandes>();
         page.Find("#request-MS3-000").Click();
-        await page.FindAll(".demandes-substage button").Single(x => x.TextContent == "En attente du client").ClickAsync(new());
+        await page.FindAll(".demandes-nextaction button").Single(x => x.TextContent == "Infos demandées").ClickAsync(new());
         page.WaitForAssertion(() => Assert.Equal("infos_demandees", inbox.Current.Items["MS3-000"].Pending?.Update.Status));
-        // A mistake: the step before is still a button, and going back drops the change instead of sending it.
-        var back = page.FindAll(".demandes-substage button").Single(x => x.TextContent == "Nouvelle");
-        Assert.False(back.HasAttribute("disabled"));
-        await back.ClickAsync(new());
+        Assert.Equal("Client 001", page.Find("#demande-heading").TextContent);
+        // A mistake: back on the request, « Corriger » takes the step before, which drops the change instead of sending it.
+        page.Find("#request-MS3-000").Click();
+        Assert.Equal("À traiter · En attente du client", page.Find(".demandes-stage-now").TextContent);
+        await page.Find("#demande-stage").ClickAsync(new());
+        await page.FindAll("[role=menuitemradio]").Single(x => x.TextContent.Trim() == "Nouvelle").ClickAsync(new());
         page.WaitForAssertion(() => Assert.Null(inbox.Current.Items["MS3-000"].Pending));
-        Assert.Equal("Nouvelle", page.Find(".demandes-substage [aria-pressed=true]").TextContent.Trim());
+        Assert.Equal("À traiter · Nouvelle", page.Find(".demandes-stage-now").TextContent);
     }
 
     [Fact]
@@ -513,8 +512,10 @@ public sealed class DemandesTests : BunitContext, IDisposable
         done.Action!.Value.Run();
         page.WaitForAssertion(() => Assert.Null(inbox.Current.Items["MS3-000"].Pending));
         Assert.Contains(inbox.Current.Items["MS3-000"].Journal, e => e.Text == "Passage à « Infos demandées » annulé");
-        // The journey on the side is a way too.
-        await page.FindAll(".demandes-step-pick").Single(x => x.TextContent == "Devis envoyé").ClickAsync(new());
+        // « Annuler » brought the request back; a stage with a detail opens its fields.
+        Assert.Equal("Client 000", page.Find("#demande-heading").TextContent);
+        await page.Find("#demande-stage").ClickAsync(new());
+        await page.FindAll("[role=menuitemradio]").Single(x => x.TextContent.Contains("Devis envoyé")).ClickAsync(new());
         Assert.Contains("Devis envoyé", page.Find("#step-title").TextContent);
     }
 
@@ -534,6 +535,8 @@ public sealed class DemandesTests : BunitContext, IDisposable
         await page.FindAll(".demandes-step button").Single(x => x.TextContent.Contains("Marquer perdue")).ClickAsync(new());
         page.WaitForAssertion(() => Assert.Equal("perdu", inbox.Current.Items["MS3-000"].Pending?.Update.Status));
         Assert.Equal("autre", inbox.Current.Items["MS3-000"].Pending!.Update.LostReason);
+        page.Find(".demandes-folds .demandes-fold").Click();
+        page.Find("#request-MS3-000").Click();
         Assert.Contains("A imprimé lui-même", page.Find(".demandes-nextaction strong").TextContent);
     }
 
@@ -558,7 +561,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
             NextActionAt = new DateTimeOffset(DateTime.Today.AddDays(dueInDays)).ToUnixTimeSeconds() } };
     }
 
-    private void Columns() => Services.AddSingleton(new UiPreferences(Path.Combine(root, "interface.json")));
+    private void Columns() => Services.AddSingleton(new UiPreferences(Path.Combine(root, "interface.json")) { RequestColumns = true });
 
     [Fact]
     public void TheColumnsGroupTheStagesWithoutChangingThem()
@@ -576,7 +579,7 @@ public sealed class DemandesTests : BunitContext, IDisposable
         Assert.Equal("infos_demandees", inbox.Current.Items["MS3-001"].Data.Status);
         page.FindAll(".demandes-view button").Single(x => x.TextContent == "Liste").Click();
         Assert.Empty(page.FindAll(".demandes-lane"));
-        Assert.False(new UiPreferences(Path.Combine(root, "interface.json")).RequestLanes);
+        Assert.False(new UiPreferences(Path.Combine(root, "interface.json")).RequestColumns);
     }
 
     [Fact]
