@@ -21,6 +21,12 @@ public sealed class CameraFeed : IDisposable
     private readonly CancellationTokenSource _cancel = new();
     private readonly object _gate = new(), _encode = new();
     private byte[]? _jpeg;
+    // RTSP only: the last image taken from the player (stable until the next one is taken, both under _encode) and its
+    // JPEG for a card or a home tile: these show it a few hundred pixels wide, and a smaller JPEG costs far less to
+    // encode here and to decode in the page.
+    private (byte[] Pixels, int Width, int Height)? _raw;
+    private byte[]? _small;
+    private const int SmallWidth = 640;
     private long _jpegAt;
     private long _frames, _served;
     // Each image element waits for an image it has not shown yet; its id comes from camera.js. Forgotten a minute after
@@ -52,7 +58,8 @@ public sealed class CameraFeed : IDisposable
         Url = WebResources.Add(async query =>
         {
             var parameters = System.Web.HttpUtility.ParseQueryString(query);
-            return await NextAsync(parameters["viewer"] ?? "", parameters["still"] == "1") is { } jpeg ? new WebResource(jpeg, "image/jpeg") : null;
+            var small = int.TryParse(parameters["w"], out var shown) && shown <= SmallWidth;
+            return await NextAsync(parameters["viewer"] ?? "", parameters["still"] == "1", small) is { } jpeg ? new WebResource(jpeg, "image/jpeg") : null;
         });
         if (BambuLink.HasJpegCamera(model))
             _ = Task.Run(() => BambuLink.WatchJpegCameraAsync(connection, jpeg =>
@@ -89,12 +96,12 @@ public sealed class CameraFeed : IDisposable
     /// The first image this viewer has not shown yet, waiting up to 3 s for it; then the newest one anyway, or null when
     /// the camera has sent none.
     /// </summary>
-    public async Task<byte[]?> NextAsync(string viewer, bool still = false)
+    public async Task<byte[]?> NextAsync(string viewer, bool still = false, bool small = false)
     {
         var now = Environment.TickCount64;
         // A still: the newest image as it is (encoded if the video, kept awake by another page, brought a new one),
         // without keeping the video awake. Only a missing or old image wakes it, as an ordinary request does.
-        if (still && await Task.Run(Latest) is { } last && now - Interlocked.Read(ref _jpegAt) < StillAge.TotalMilliseconds) return last;
+        if (still && await Task.Run(() => Latest(small)) is { } last && now - Interlocked.Read(ref _jpegAt) < StillAge.TotalMilliseconds) return last;
         Interlocked.Exchange(ref _lastRequest, now);
         bool resume;
         lock (_gate) { resume = _videoIdle; _videoIdle = false; }
@@ -110,36 +117,55 @@ public sealed class CameraFeed : IDisposable
         _viewers[viewer] = (Frames, now);
         foreach (var (id, entry) in _viewers)
             if (now - entry.At > ForgetViewer.TotalMilliseconds) _viewers.TryRemove(id, out _);
-        return await Task.Run(Latest);
+        return await Task.Run(() => Latest(small));
     }
 
-    /// <summary>The newest image, or null before the first one. Encodes the RTSP image if it changed since the last call.</summary>
-    private byte[]? Latest()
+    /// <summary>
+    /// The newest image, or null before the first one: full size, or <see cref="SmallWidth"/> wide when <paramref name="small"/>.
+    /// An RTSP image is encoded at the size asked for, once per image and size.
+    /// </summary>
+    private byte[]? Latest(bool small)
     {
-        // One encode at a time: the image taken from the player stays untouched until it is encoded.
+        // One encode at a time: the image taken from the player stays untouched until the next one is taken.
         lock (_encode)
+        {
             if (_player?.TakeFrame() is { } raw)
             {
-                var jpeg = Encode(raw.Pixels, raw.Width, raw.Height);
-                lock (_gate) { _jpeg = jpeg; _jpegAt = Environment.TickCount64; }
+                _raw = raw;
+                lock (_gate) { _jpeg = null; _small = null; _jpegAt = Environment.TickCount64; }
             }
+            if (_raw is { } frame && (small ? Volatile.Read(ref _small) : Volatile.Read(ref _jpeg)) is null)
+            {
+                var jpeg = Encode(frame.Pixels, frame.Width, frame.Height, small ? SmallWidth : frame.Width);
+                lock (_gate) { if (small) _small = jpeg; else _jpeg = jpeg; }
+            }
+        }
         byte[]? latest;
-        lock (_gate) latest = _jpeg;
+        lock (_gate) latest = small ? _small ?? _jpeg : _jpeg ?? _small;
         if (latest is not null) Interlocked.Increment(ref _served);
         return latest;
     }
 
-    private static byte[] Encode(byte[] bgra, int width, int height)
+    private static byte[] Encode(byte[] bgra, int width, int height, int target)
     {
         var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
         var handle = GCHandle.Alloc(bgra, GCHandleType.Pinned);
         try
         {
             using var pixels = new SKPixmap(info, handle.AddrOfPinnedObject(), width * 4);
-            using var data = pixels.Encode(SKEncodedImageFormat.Jpeg, 80) ?? throw new InvalidOperationException("Image caméra non encodable.");
-            return data.ToArray();
+            if (target >= width) return Jpeg(pixels);
+            using var scaled = new SKBitmap(info.WithSize(target, Math.Max(1, height * target / width)));
+            using var into = scaled.PeekPixels();
+            pixels.ScalePixels(into, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+            return Jpeg(into);
         }
         finally { handle.Free(); }
+    }
+
+    private static byte[] Jpeg(SKPixmap pixels)
+    {
+        using var data = pixels.Encode(SKEncodedImageFormat.Jpeg, 80) ?? throw new InvalidOperationException("Image caméra non encodable.");
+        return data.ToArray();
     }
 
     private void StartVideo()
@@ -164,6 +190,7 @@ public sealed class CameraFeed : IDisposable
 
     private void StopVideo()
     {
+        lock (_encode) _raw = null;
         _player?.Dispose(); _player = null;
         _relay?.Dispose(); _relay = null;
     }

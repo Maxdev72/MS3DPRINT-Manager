@@ -8,7 +8,8 @@
         // The host holds the request until an image this element has not shown yet arrives.
         img.dataset.viewer ||= crypto.randomUUID();
         // data-still: the last image as it is, without keeping a video camera decoding (the home page's stills).
-        img.src = img.dataset.camera + "?viewer=" + img.dataset.viewer + (img.dataset.still ? "&still=1" : "") + "&n=" + performance.now().toFixed(0);
+        // w: the width shown, in screen pixels; the host sends a smaller image to a card than to the full screen.
+        img.src = img.dataset.camera + "?viewer=" + img.dataset.viewer + (img.dataset.still ? "&still=1" : "") + "&w=" + Math.ceil(img.clientWidth * devicePixelRatio) + "&n=" + performance.now().toFixed(0);
     }, delay);
     // At most data-fps images a second (15 by default): enough for a live card, and the PC stays quiet.
     document.addEventListener("load", e => {
