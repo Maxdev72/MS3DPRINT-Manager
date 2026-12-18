@@ -41,7 +41,7 @@ public partial class Demandes
         Load(item);
         if (value != "projet") SetStage(value);
         step = value;
-        if (NeedsProject(item)) FindClients(item.Data);
+        if (NeedsProject(item)) FindClients(item);
         baseline = Snapshot();
         focusAfterRender = value switch { "perdu" => "#demande-reason", "devis_envoye" => "#demande-expires", "gagne" => "#demande-deposit", _ => NeedsProject(item) ? "#demande-project" : "#step-title" };
     }

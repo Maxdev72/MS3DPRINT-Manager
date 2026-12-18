@@ -30,7 +30,8 @@ public sealed record ClientActivity(
         var asked = requests.Where(r => r.Data.Status != "spam" && (
                 (email.Length > 0 && Address(r.Data.Email) == email)
                 || (r.ProjectPath is { } path && paths.Contains(path))
-                || ignoreCase.Equals(r.ToConvert?.ClientPath, client.ClientPath)))
+                || ignoreCase.Equals(r.ToConvert?.ClientPath, client.ClientPath)
+                || ignoreCase.Equals(r.ClientPath, client.ClientPath)))
             .OrderByDescending(r => r.Data.CreatedAt).ToArray();
         var addresses = asked.Select(r => Address(r.Data.Email)).Append(email).Where(a => a.Length > 0).ToHashSet(ignoreCase);
 

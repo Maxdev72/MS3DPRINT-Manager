@@ -41,7 +41,9 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
     public sealed record Conversion(string ProjectName, string? ClientPath);
     public sealed record LocalQuote(Quote Data, List<Entry> Journal, Pending? Pending = null, string? Conflict = null,
         DateOnly? Expires = null, DateOnly? Deposit = null, string? ProjectPath = null, Conversion? ToConvert = null,
-        decimal? Amount = null);
+        decimal? Amount = null,
+        // The client sheet the request was attached to in Manager. Left out when empty: older files are written as before.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ClientPath = null);
     public sealed record State
     {
         public List<QuoteMail> Mail { get; init; } = [];
@@ -210,7 +212,8 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
     }
 
     /// <summary>Records a request that did not come through the site; the conversation of Discussions it came from is joined to it.</summary>
-    public async Task<string> CreateAsync(string source, string fullName, string email, string phone, string projectType, string details, IEnumerable<MailCenter.Message>? mails = null)
+    public async Task<string> CreateAsync(string source, string fullName, string email, string phone, string projectType, string details, IEnumerable<MailCenter.Message>? mails = null,
+        string? clientPath = null)
     {
         if (workspace is null) throw new InvalidOperationException("Ouvrez un atelier pour enregistrer une demande.");
         if (!Sources.ContainsKey(source)) throw new ArgumentException("Choisissez d’où vient la demande.");
@@ -230,7 +233,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             // Its first step is said and dated from the start: answering, today.
             var quote = new Quote(reference, DateTimeOffset.Now.ToUnixTimeSeconds(), projectType.Trim(), fullName.Trim(), email, phone.Trim(), details.Trim(), "",
                 "nouveau", "Répondre à la demande", new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds(), "", 1, [], Source: source);
-            var item = new LocalQuote(quote, [new(DateTimeOffset.Now, $"Demande saisie · {Sources[source]}")]);
+            var item = new LocalQuote(quote, [new(DateTimeOffset.Now, $"Demande saisie · {Sources[source]}")], ClientPath: NullIfEmpty(clientPath));
             state.Items[reference] = item;
             var linked = (mails ?? []).Where(m => m.Folder is not ("drafts" or "junk" or "trash")).Count(m => Link(state, reference, m, null));
             if (linked > 0) item.Journal.Add(new(DateTimeOffset.Now, linked == 1 ? "1 e-mail rattaché depuis Email" : $"{linked} e-mails rattachés depuis Email"));
@@ -241,8 +244,10 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
         finally { gate.Release(); Changed?.Invoke(); }
     }
 
+    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
     /// <summary>Corrects a request entered by hand (name, address, phone, type, text); a request of the site stays as the client sent it.</summary>
-    public async Task UpdateManualAsync(string reference, string source, string fullName, string email, string phone, string projectType, string details)
+    public async Task UpdateManualAsync(string reference, string source, string fullName, string email, string phone, string projectType, string details, string? clientPath)
     {
         if (!Sources.ContainsKey(source)) throw new ArgumentException("Choisissez d’où vient la demande.");
         if (string.IsNullOrWhiteSpace(fullName)) throw new ArgumentException("Indiquez le nom du demandeur.");
@@ -257,7 +262,7 @@ public sealed partial class QuoteInbox(string root, Func<byte[], byte[]> protect
             if (!item.Data.Manual) throw new InvalidOperationException("Une demande du site ne se modifie pas : elle reste telle que le client l’a envoyée.");
             item.Journal.Add(new(DateTimeOffset.Now, "Demande corrigée"));
             state.Items[reference] = item with { Data = item.Data with { Source = source, FullName = fullName.Trim(), Email = email, Phone = phone.Trim(),
-                ProjectType = projectType.Trim(), Details = details.Trim() } };
+                ProjectType = projectType.Trim(), Details = details.Trim() }, ClientPath = NullIfEmpty(clientPath) };
             Save(state);
             Current = state;
         }

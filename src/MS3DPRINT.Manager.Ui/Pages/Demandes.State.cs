@@ -342,7 +342,7 @@ public partial class Demandes
             paymentUrl = "";
             offerUntil = item.Expires?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddDays(30);
             offerBaseline = OfferSnapshot();
-            known = Recognized(data);
+            known = Recognized(item);
         }
         selected = data.Ref;
         conflictNotice = null;
@@ -386,20 +386,23 @@ public partial class Demandes
         baseline = Snapshot();
     }
 
-    private void FindClients(QuoteInbox.Quote data)
+    private void FindClients(QuoteInbox.LocalQuote item)
     {
-        matches = Recognized(data);
-        clientPath = matches.Count == 1 ? matches[0].ClientPath : "";
+        matches = Recognized(item);
+        clientPath = item.ClientPath ?? (matches.Count == 1 ? matches[0].ClientPath : "");
     }
 
-    private static List<ClientSummary> Recognized(QuoteInbox.Quote data)
+    /// <summary>The client the request was attached to; otherwise those whose address is the request’s.</summary>
+    private static List<ClientSummary> Recognized(QuoteInbox.LocalQuote item)
     {
-        if (string.IsNullOrWhiteSpace(data.Email)) return [];
-        try
-        {
-            return new WorkspaceClientReader().Load(new WorkspaceLocation().Resolve())
-                .Where(x => string.Equals(x.Profile?.PrimaryContact?.Email, data.Email, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
+        if (item.ClientPath is null && string.IsNullOrWhiteSpace(item.Data.Email)) return [];
+        return LoadClients().Where(x => item.ClientPath is { } path ? string.Equals(x.ClientPath, path, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(x.Profile?.PrimaryContact?.Email, item.Data.Email, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private static List<ClientSummary> LoadClients()
+    {
+        try { return new WorkspaceClientReader().Load(new WorkspaceLocation().Resolve()).OrderBy(x => x.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return []; }
     }
 }

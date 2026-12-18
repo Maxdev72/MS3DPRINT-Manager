@@ -67,6 +67,17 @@
                 <label class="field">E-mail <input type="email" @bind="draftEmail" @bind:event="oninput" maxlength="200" /></label>
                 <label class="field">Téléphone <input type="tel" @bind="draftPhone" @bind:event="oninput" maxlength="40" /></label>
             </div>
+            @{ var likely = DraftLikely; }
+            <label class="field">Client
+                <select id="draft-client" @bind="DraftClient">
+                    <option value="">Aucun pour l’instant</option>
+                    @if (likely.Count > 0)
+                    {
+                        <optgroup label="Reconnu">@foreach (var client in likely) { <option value="@client.ClientPath">@client.DisplayName · @client.ClientCode</option> }</optgroup>
+                    }
+                    <optgroup label="Tous les clients">@foreach (var client in AllClients.Except(likely)) { <option value="@client.ClientPath">@client.DisplayName · @client.ClientCode</option> }</optgroup>
+                </select>
+            </label>
             @if (editingRef is null && inbox?.OpenRequest(draftEmail) is { } running)
             {
                 @* The guard against a second request: this address already has one in progress. *@
@@ -677,7 +688,7 @@
                     @foreach (var client in known)
                     {
                         <a class="li" href="@("clients?fiche=" + (client.Profile is { } profile ? profile.Id.ToString() : Uri.EscapeDataString(client.ClientPath)))">
-                            <span class="li-text"><span class="li-title">@client.DisplayName</span><span class="li-sub">@client.ClientCode · reconnu par l’e-mail</span></span>
+                            <span class="li-text"><span class="li-title">@client.DisplayName</span><span class="li-sub">@client.ClientCode · @(item.ClientPath is null ? "reconnu par l’e-mail" : "rattaché à la demande")</span></span>
                             <span class="go"><Icon Name="chevron-right" Size="16" /></span>
                         </a>
                     }
